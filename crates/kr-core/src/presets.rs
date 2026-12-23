@@ -52,6 +52,54 @@ impl PresetStore {
     pub fn delete(&mut self, name: &str) -> bool {
         self.presets.remove(name).is_some()
     }
+
+    pub fn rename(&mut self, old: &str, new: &str) -> Result<String, String> {
+        let trimmed = new.trim();
+        if trimmed.is_empty() {
+            return Err("Preset name cannot be empty".to_owned());
+        }
+        if !self.presets.contains_key(old) {
+            return Err(format!("Preset \"{old}\" not found"));
+        }
+        if trimmed == old {
+            return Ok(trimmed.to_owned());
+        }
+        if self.presets.contains_key(trimmed) {
+            return Err(format!("Preset \"{trimmed}\" already exists"));
+        }
+        if let Some(val) = self.presets.remove(old) {
+            self.presets.insert(trimmed.to_owned(), val);
+        }
+        Ok(trimmed.to_owned())
+    }
+
+    /// Normalizes both sides through `Config` so newly added default fields
+    /// do not trigger a false dirty state on older presets.
+    pub fn matches_config(&self, name: &str, cfg: &Config) -> bool {
+        let Some(stored) = self.get_config(name) else {
+            return false;
+        };
+        let Ok(stored_json) = stored.to_json_pretty() else {
+            return false;
+        };
+        let Ok(current_json) = cfg.to_json_pretty() else {
+            return false;
+        };
+        let Ok(stored_val) = serde_json::from_str::<Value>(&stored_json) else {
+            return false;
+        };
+        let Ok(current_val) = serde_json::from_str::<Value>(&current_json) else {
+            return false;
+        };
+        stored_val == current_val
+    }
+
+    pub fn find_matching(&self, cfg: &Config) -> Option<String> {
+        self.presets
+            .keys()
+            .find(|name| self.matches_config(name, cfg))
+            .cloned()
+    }
 }
 
 #[cfg(test)]
@@ -89,5 +137,31 @@ mod tests {
         assert!(loaded.delete("Cinema"));
         assert!(loaded.names().is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn matches_and_renames_presets() {
+        let mut store = PresetStore::default();
+        let cfg = Config {
+            mode: DisplayMode::Classic,
+            scale: 1.15,
+            ..Default::default()
+        };
+        store.save_preset("Alpha", &cfg).unwrap();
+        store.save_preset("Beta", &Config::default()).unwrap();
+
+        assert!(store.matches_config("Alpha", &cfg));
+        assert_eq!(store.find_matching(&cfg).as_deref(), Some("Alpha"));
+
+        let mut modified = cfg.clone();
+        modified.scale = 1.4;
+        assert!(!store.matches_config("Alpha", &modified));
+        assert_eq!(store.find_matching(&modified), None);
+
+        assert!(store.rename("Alpha", "Beta").is_err());
+        assert!(store.rename("Alpha", "   ").is_err());
+        assert_eq!(store.rename("Alpha", "Gamma").unwrap(), "Gamma");
+        assert!(store.matches_config("Gamma", &cfg));
+        assert!(!store.presets.contains_key("Alpha"));
     }
 }

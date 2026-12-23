@@ -562,7 +562,7 @@ impl ZoneEditorState {
         ui.add_space(6.0);
         ui.label(
             egui::RichText::new(
-                "Drag empty area to draw a new zone. Drag any edge/corner to resize. Press Ctrl+Alt+E in-game to capture its HUD, Ctrl+Alt+Z to preview.",
+                "Applies in Edit mode only (Classic & Typewriter use your Position setting). Drag empty area to draw a new zone. Drag any edge/corner to resize. Press Ctrl+Alt+E in-game to capture its HUD, Ctrl+Alt+Z to preview.",
             )
             .size(11.5)
             .color(egui::Color32::from_rgb(0x77, 0x71, 0x69)),

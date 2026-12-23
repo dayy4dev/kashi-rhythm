@@ -3,101 +3,13 @@ use kr_core::config::{
 };
 
 use crate::SettingsApp;
-use crate::theme::{SMOKE, filled_pill_button, outline_pill_button, section_card};
+use crate::theme::{SMOKE, section_card};
 
 impl SettingsApp {
     pub fn render_general(&mut self, ui: &mut egui::Ui) {
         let tr = self.tr();
         let mut changed = false;
-        let preset_names = self.presets.names();
-        section_card(ui, tr.presets, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let selected_label = if self.selected_preset.is_empty() {
-                    "Select preset"
-                } else {
-                    self.selected_preset.as_str()
-                };
-                egui::ComboBox::from_id_salt("presets_combo")
-                    .selected_text(selected_label)
-                    .width(180.0)
-                    .show_ui(ui, |ui| {
-                        if preset_names.is_empty() {
-                            ui.label(
-                                egui::RichText::new("No saved presets")
-                                    .color(SMOKE)
-                                    .italics(),
-                            );
-                        } else {
-                            for name in &preset_names {
-                                if ui
-                                    .selectable_label(self.selected_preset == *name, name)
-                                    .clicked()
-                                {
-                                    self.selected_preset = name.clone();
-                                    self.new_preset_name = name.clone();
-                                }
-                            }
-                        }
-                    });
-                let has_selected = !self.selected_preset.is_empty()
-                    && self.presets.presets.contains_key(&self.selected_preset);
-                if ui
-                    .add_enabled_ui(has_selected, |ui| outline_pill_button(ui, "Apply"))
-                    .inner
-                    .clicked()
-                    && let Some(loaded) = self.presets.get_config(&self.selected_preset)
-                {
-                    self.cfg = loaded;
-                    self.save_now();
-                    self.status = format!("Applied preset \"{}\"", self.selected_preset);
-                    self.status_error = false;
-                }
-                if ui
-                    .add_enabled_ui(has_selected, |ui| outline_pill_button(ui, "Delete"))
-                    .inner
-                    .clicked()
-                    && self.presets.delete(&self.selected_preset)
-                {
-                    let removed = std::mem::take(&mut self.selected_preset);
-                    if let Err(err) = self.presets.save_atomic(&self.presets_path) {
-                        self.status = format!("Preset delete failed: {err}");
-                        self.status_error = true;
-                    } else {
-                        self.selected_preset =
-                            self.presets.names().into_iter().next().unwrap_or_default();
-                        self.status = format!("Deleted preset \"{removed}\"");
-                        self.status_error = false;
-                    }
-                }
-            });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_preset_name)
-                        .desired_width(220.0)
-                        .hint_text("Preset name (saves all except Game Zones)"),
-                );
-                if filled_pill_button(ui, "Save Preset").clicked() {
-                    let name = self.new_preset_name.trim().to_owned();
-                    match self.presets.save_preset(&name, &self.cfg) {
-                        Ok(()) => {
-                            if let Err(err) = self.presets.save_atomic(&self.presets_path) {
-                                self.status = format!("Preset save failed: {err}");
-                                self.status_error = true;
-                            } else {
-                                self.selected_preset = name.clone();
-                                self.status = format!("Saved preset \"{name}\"");
-                                self.status_error = false;
-                            }
-                        }
-                        Err(err) => {
-                            self.status = err;
-                            self.status_error = true;
-                        }
-                    }
-                }
-            });
-        });
+        self.render_presets_card(ui);
 
         ui.add_space(10.0);
         section_card(ui, tr.overlay_layout, |ui| {

@@ -121,8 +121,18 @@ pub(crate) fn handle_hotkey(
         "zones" => {
             *zones_until = now_secs + 3.0;
             renderer.show_zones(active_zones, eff_scale);
+            let note = if cfg.mode == DisplayMode::Edit {
+                ""
+            } else {
+                " - Edit mode only"
+            };
             stage.toast(
-                format!("Zones: {} ({})", active_profile_name, active_zones.len()),
+                format!(
+                    "Zones: {} ({}{})",
+                    active_profile_name,
+                    active_zones.len(),
+                    note
+                ),
                 now_secs,
             );
             *needs_redraw = true;

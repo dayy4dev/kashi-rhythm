@@ -272,4 +272,38 @@ mod tests {
         assert!((clamped.right() - 1920.0).abs() < 1.0);
         assert!((clamped.y + clamped.h - 1080.0).abs() < 1.0);
     }
+
+    #[test]
+    fn column_modes_ignore_deadzones() {
+        let lines = vec![Line::new(0.0, "Positioned manually")];
+        for mode in [DisplayMode::Classic, DisplayMode::Typewriter] {
+            let mut stage = Stage::new(11);
+            stage.zones = vec![RectF::new(0.0, 0.0, 1920.0, 1080.0)];
+            let cfg = Config {
+                mode,
+                column_custom: true,
+                column_x: 0.25,
+                column_y: 0.6,
+                column_width: 0.4,
+                ..Default::default()
+            };
+            let expected = stage.column_band(1920.0, 1080.0, &cfg, 1.0, 40.0);
+            stage.advance(
+                &lines,
+                Some(0),
+                0.0,
+                1920.0,
+                1080.0,
+                1.0,
+                40.0,
+                &cfg,
+                None,
+                true,
+                |_, _| (240.0, 50.0),
+            );
+            let placed = stage.cur.as_ref().expect("cur placed").place.rect;
+            assert!((placed.x - expected.x).abs() < 0.5);
+            assert!((placed.y - expected.y).abs() < 0.5);
+        }
+    }
 }

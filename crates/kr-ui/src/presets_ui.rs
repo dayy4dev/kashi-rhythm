@@ -1,0 +1,354 @@
+use crate::SettingsApp;
+use crate::theme::{
+    EMBER_ORANGE, bg_color, border_color, filled_pill_button, muted_color, outline_pill_button,
+    section_card,
+};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum PresetDialog {
+    #[default]
+    None,
+    SaveAs {
+        name: String,
+        error: Option<String>,
+    },
+    ConfirmOverwrite {
+        name: String,
+    },
+    ConfirmDelete {
+        name: String,
+    },
+    Rename {
+        old: String,
+        new_name: String,
+        error: Option<String>,
+    },
+    ConfirmSwitch {
+        target: String,
+    },
+}
+
+fn inline_prompt_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(8.0);
+    egui::Frame::new()
+        .fill(bg_color())
+        .stroke(egui::Stroke::new(1.0, border_color()))
+        .corner_radius(12.0)
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add_contents(ui);
+        });
+}
+
+impl SettingsApp {
+    pub(crate) fn active_preset_dirty(&self) -> bool {
+        self.active_preset
+            .as_deref()
+            .is_some_and(|name| !self.presets.matches_config(name, &self.cfg))
+    }
+
+    fn apply_preset(&mut self, name: &str) {
+        let Some(loaded) = self.presets.get_config(name) else {
+            return;
+        };
+        self.cfg = loaded;
+        self.active_preset = Some(name.to_owned());
+        self.save_now();
+        self.status = format!("Applied preset \"{name}\"");
+        self.status_error = false;
+    }
+
+    fn save_preset_as(&mut self, name: &str, status_verb: &str) -> bool {
+        if let Err(err) = self.presets.save_preset(name, &self.cfg) {
+            self.status = err;
+            self.status_error = true;
+            return false;
+        }
+        if let Err(err) = self.presets.save_atomic(&self.presets_path) {
+            self.status = format!("Preset save failed: {err}");
+            self.status_error = true;
+            return false;
+        }
+        self.active_preset = Some(name.to_owned());
+        self.status = format!("{status_verb} preset \"{name}\"");
+        self.status_error = false;
+        true
+    }
+
+    pub(crate) fn render_presets_card(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr();
+        let preset_names = self.presets.names();
+        let has_active = self
+            .active_preset
+            .as_deref()
+            .is_some_and(|name| self.presets.presets.contains_key(name));
+        let is_dirty = has_active && self.active_preset_dirty();
+
+        section_card(ui, tr.presets, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                let selected_label = match self.active_preset.as_deref() {
+                    Some(name) if is_dirty => format!("{name} *"),
+                    Some(name) => name.to_owned(),
+                    None => "Custom".to_owned(),
+                };
+                egui::ComboBox::from_id_salt("presets_combo")
+                    .selected_text(selected_label)
+                    .width(180.0)
+                    .show_ui(ui, |ui| {
+                        if preset_names.is_empty() {
+                            ui.label(
+                                egui::RichText::new("No saved presets")
+                                    .color(muted_color())
+                                    .italics(),
+                            );
+                        } else {
+                            for name in &preset_names {
+                                let selected = self.active_preset.as_deref() == Some(name.as_str());
+                                if ui.selectable_label(selected, name).clicked() && !selected {
+                                    if is_dirty {
+                                        self.preset_dialog = PresetDialog::ConfirmSwitch {
+                                            target: name.clone(),
+                                        };
+                                    } else {
+                                        self.apply_preset(name);
+                                    }
+                                }
+                            }
+                        }
+                    });
+
+                if is_dirty {
+                    ui.label(
+                        egui::RichText::new("Modified")
+                            .size(12.0)
+                            .color(EMBER_ORANGE),
+                    );
+                }
+
+                if ui
+                    .add_enabled_ui(is_dirty, |ui| filled_pill_button(ui, "Update"))
+                    .inner
+                    .clicked()
+                    && let Some(active) = self.active_preset.clone()
+                {
+                    self.save_preset_as(&active, "Updated");
+                }
+
+                if outline_pill_button(ui, "Save As...").clicked() {
+                    self.preset_dialog = PresetDialog::SaveAs {
+                        name: String::new(),
+                        error: None,
+                    };
+                }
+
+                if ui
+                    .add_enabled_ui(is_dirty, |ui| outline_pill_button(ui, "Revert"))
+                    .inner
+                    .clicked()
+                    && let Some(active) = self.active_preset.clone()
+                {
+                    self.apply_preset(&active);
+                    self.status = format!("Reverted to preset \"{active}\"");
+                }
+
+                if ui
+                    .add_enabled_ui(has_active, |ui| outline_pill_button(ui, "Rename"))
+                    .inner
+                    .clicked()
+                    && let Some(active) = self.active_preset.clone()
+                {
+                    self.preset_dialog = PresetDialog::Rename {
+                        old: active.clone(),
+                        new_name: active,
+                        error: None,
+                    };
+                }
+
+                if ui
+                    .add_enabled_ui(has_active, |ui| outline_pill_button(ui, "Delete"))
+                    .inner
+                    .clicked()
+                    && let Some(active) = self.active_preset.clone()
+                {
+                    self.preset_dialog = PresetDialog::ConfirmDelete { name: active };
+                }
+            });
+
+            self.render_preset_dialog(ui);
+        });
+    }
+
+    fn render_preset_dialog(&mut self, ui: &mut egui::Ui) {
+        let mut next_dialog: Option<PresetDialog> = None;
+
+        match self.preset_dialog.clone() {
+            PresetDialog::None => {}
+            PresetDialog::SaveAs { mut name, error } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut name)
+                                .desired_width(220.0)
+                                .hint_text("New preset name"),
+                        );
+                        let submit_key =
+                            resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let save_clicked = filled_pill_button(ui, "Save").clicked() || submit_key;
+                        if save_clicked {
+                            let trimmed = name.trim().to_owned();
+                            if trimmed.is_empty() {
+                                next_dialog = Some(PresetDialog::SaveAs {
+                                    name,
+                                    error: Some("Preset name cannot be empty".to_owned()),
+                                });
+                            } else if self.presets.presets.contains_key(&trimmed) {
+                                next_dialog =
+                                    Some(PresetDialog::ConfirmOverwrite { name: trimmed });
+                            } else if self.save_preset_as(&trimmed, "Saved") {
+                                next_dialog = Some(PresetDialog::None);
+                            }
+                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                            next_dialog = Some(PresetDialog::None);
+                        } else {
+                            next_dialog = Some(PresetDialog::SaveAs { name, error });
+                        }
+                    });
+                    if let Some(PresetDialog::SaveAs {
+                        error: Some(ref msg),
+                        ..
+                    }) = next_dialog
+                    {
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(msg).size(12.0).color(EMBER_ORANGE));
+                    }
+                });
+            }
+            PresetDialog::ConfirmOverwrite { name } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("Preset \"{name}\" already exists. Overwrite it?"));
+                        if filled_pill_button(ui, "Overwrite").clicked() {
+                            if self.save_preset_as(&name, "Overwrote") {
+                                next_dialog = Some(PresetDialog::None);
+                            }
+                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                            next_dialog = Some(PresetDialog::None);
+                        }
+                    });
+                });
+            }
+            PresetDialog::ConfirmDelete { name } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("Delete preset \"{name}\"?"));
+                        if filled_pill_button(ui, "Delete").clicked() {
+                            if self.presets.delete(&name) {
+                                if let Err(err) = self.presets.save_atomic(&self.presets_path) {
+                                    self.status = format!("Preset delete failed: {err}");
+                                    self.status_error = true;
+                                } else {
+                                    if self.active_preset.as_deref() == Some(name.as_str()) {
+                                        self.active_preset = None;
+                                    }
+                                    self.status = format!("Deleted preset \"{name}\"");
+                                    self.status_error = false;
+                                }
+                            }
+                            next_dialog = Some(PresetDialog::None);
+                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                            next_dialog = Some(PresetDialog::None);
+                        }
+                    });
+                });
+            }
+            PresetDialog::Rename {
+                old,
+                mut new_name,
+                error,
+            } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut new_name)
+                                .desired_width(220.0)
+                                .hint_text("New name"),
+                        );
+                        let submit_key =
+                            resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let confirm = filled_pill_button(ui, "Rename").clicked() || submit_key;
+                        if confirm {
+                            match self.presets.rename(&old, &new_name) {
+                                Ok(renamed) => {
+                                    if let Err(err) = self.presets.save_atomic(&self.presets_path) {
+                                        self.status = format!("Preset rename failed: {err}");
+                                        self.status_error = true;
+                                    } else {
+                                        if self.active_preset.as_deref() == Some(old.as_str()) {
+                                            self.active_preset = Some(renamed.clone());
+                                        }
+                                        self.status =
+                                            format!("Renamed preset \"{old}\" to \"{renamed}\"");
+                                        self.status_error = false;
+                                    }
+                                    next_dialog = Some(PresetDialog::None);
+                                }
+                                Err(msg) => {
+                                    next_dialog = Some(PresetDialog::Rename {
+                                        old,
+                                        new_name,
+                                        error: Some(msg),
+                                    });
+                                }
+                            }
+                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                            next_dialog = Some(PresetDialog::None);
+                        } else {
+                            next_dialog = Some(PresetDialog::Rename {
+                                old,
+                                new_name,
+                                error,
+                            });
+                        }
+                    });
+                    if let Some(PresetDialog::Rename {
+                        error: Some(ref msg),
+                        ..
+                    }) = next_dialog
+                    {
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(msg).size(12.0).color(EMBER_ORANGE));
+                    }
+                });
+            }
+            PresetDialog::ConfirmSwitch { target } => {
+                let current = self
+                    .active_preset
+                    .clone()
+                    .unwrap_or_else(|| "current preset".to_owned());
+                inline_prompt_frame(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("Save changes to \"{current}\" before switching?"));
+                        if filled_pill_button(ui, "Save & Switch").clicked() {
+                            if let Some(active) = self.active_preset.clone() {
+                                self.save_preset_as(&active, "Updated");
+                            }
+                            self.apply_preset(&target);
+                            next_dialog = Some(PresetDialog::None);
+                        } else if outline_pill_button(ui, "Discard & Switch").clicked() {
+                            self.apply_preset(&target);
+                            next_dialog = Some(PresetDialog::None);
+                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                            next_dialog = Some(PresetDialog::None);
+                        }
+                    });
+                });
+            }
+        }
+
+        if let Some(dialog) = next_dialog {
+            self.preset_dialog = dialog;
+        }
+    }
+}

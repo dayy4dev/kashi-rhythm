@@ -1,6 +1,7 @@
 mod i18n;
 pub mod logs_panel;
 pub mod position_editor;
+mod presets_ui;
 mod tabs;
 mod theme;
 mod title_bar;
@@ -43,8 +44,8 @@ pub(crate) struct SettingsApp {
     pub(crate) profiles_path: PathBuf,
     pub(crate) presets_path: PathBuf,
     pub(crate) presets: PresetStore,
-    pub(crate) selected_preset: String,
-    pub(crate) new_preset_name: String,
+    pub(crate) active_preset: Option<String>,
+    pub(crate) preset_dialog: presets_ui::PresetDialog,
     pub(crate) monitors: Vec<kr_platform::MonitorInfo>,
     pub(crate) installed_fonts: Vec<String>,
     pub(crate) font_search: String,
@@ -74,8 +75,8 @@ impl SettingsApp {
         let profiles_path = data_dir.join("profiles.json");
         let presets_path = data_dir.join("presets.json");
         let presets = PresetStore::load(&presets_path);
-        let selected_preset = presets.names().into_iter().next().unwrap_or_default();
         let cfg = Config::load_from_path(&cfg_path);
+        let active_preset = presets.find_matching(&cfg);
         apply_theme(&cc.egui_ctx, cfg.settings_dark);
         let platform = kr_platform::current_platform();
         let monitors = platform.monitors();
@@ -91,8 +92,8 @@ impl SettingsApp {
             profiles_path,
             presets_path,
             presets,
-            selected_preset,
-            new_preset_name: String::new(),
+            active_preset,
+            preset_dialog: presets_ui::PresetDialog::None,
             monitors,
             installed_fonts,
             font_search: String::new(),
