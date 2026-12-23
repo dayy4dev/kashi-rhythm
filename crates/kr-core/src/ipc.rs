@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::config::write_atomic;
 
 pub const PREVIEW_SIGNAL_FILE: &str = "ipc-preview.stamp";
+pub const OVERLAY_STATE_FILE: &str = "ipc-overlay.state";
 
 pub fn default_data_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("KR_DATA_DIR")
@@ -57,4 +58,28 @@ pub fn read_preview_signal(data_dir: &Path) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
+}
+
+pub fn overlay_state_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(OVERLAY_STATE_FILE)
+}
+
+/// Writes the desired overlay visibility (`"1"` = shown, `"0"` = hidden) for live IPC.
+pub fn send_overlay_enabled(data_dir: &Path, enabled: bool) -> io::Result<()> {
+    write_atomic(
+        &overlay_state_path(data_dir),
+        if enabled { b"1" } else { b"0" },
+    )
+}
+
+/// Reads the desired overlay visibility from the IPC state file, if written.
+pub fn read_overlay_enabled(data_dir: &Path) -> Option<bool> {
+    match fs::read_to_string(overlay_state_path(data_dir))
+        .ok()?
+        .trim()
+    {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
 }

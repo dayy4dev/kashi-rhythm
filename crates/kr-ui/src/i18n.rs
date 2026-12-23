@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub(crate) struct Strings {
     pub tab_general: &'static str,

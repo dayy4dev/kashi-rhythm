@@ -1,5 +1,10 @@
 use kr_core::config::{Config, Position};
 
+use crate::theme::{
+    ACCENT, ACCENT_INK, BORDER_HOVER, BORDER_SUBTLE, INNER_RADIUS, STAGE_DARK, SURFACE_ELEVATED,
+    SURFACE_STRONG, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, WARN, ghost_button_sm,
+};
+
 const BAND_H_FRAC: f32 = 0.14;
 const MIN_WIDTH: f32 = 0.18;
 const MAX_WIDTH: f32 = 0.90;
@@ -8,16 +13,8 @@ const SNAP_THRESHOLD: f32 = 0.022;
 const HANDLE_HIT_PX: f32 = 8.0;
 const GRID_STEP_PX: f32 = 12.0;
 
-const INK: egui::Color32 = egui::Color32::from_rgb(0x00, 0x00, 0x00);
-const EGGSHELL: egui::Color32 = egui::Color32::from_rgb(0xFD, 0xFC, 0xFC);
-const STONE: egui::Color32 = egui::Color32::from_rgb(0xEB, 0xE8, 0xE4);
-const STONE_DARK: egui::Color32 = egui::Color32::from_rgb(0xD6, 0xD2, 0xCC);
-const SMOKE: egui::Color32 = egui::Color32::from_rgb(0x77, 0x71, 0x69);
-const GRAPHITE: egui::Color32 = egui::Color32::from_rgb(0x44, 0x40, 0x3B);
-const CANVAS_BG: egui::Color32 = egui::Color32::from_rgb(0x1E, 0x1F, 0x23);
 const GRID_LINE: egui::Color32 = egui::Color32::from_rgba_premultiplied(18, 18, 18, 18);
-const BOX_FILL: egui::Color32 = egui::Color32::from_rgba_premultiplied(64, 64, 64, 64);
-const EMBER: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x47, 0x04);
+const BOX_FILL: egui::Color32 = egui::Color32::from_rgba_premultiplied(54, 54, 54, 96);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DragKind {
@@ -184,7 +181,7 @@ impl PositionEditorState {
             }
 
             let painter = ui.painter_at(canvas_rect);
-            painter.rect_filled(canvas_rect, 10.0, CANVAS_BG);
+            painter.rect_filled(canvas_rect, 8.0, STAGE_DARK);
 
             let stroke_grid = egui::Stroke::new(0.8, GRID_LINE);
             let mut gx = canvas_rect.left() + GRID_STEP_PX;
@@ -217,7 +214,7 @@ impl PositionEditorState {
                         egui::pos2(x, canvas_rect.top()),
                         egui::pos2(x, canvas_rect.bottom()),
                     ],
-                    egui::Stroke::new(1.0, EMBER),
+                    egui::Stroke::new(1.0, WARN),
                 );
             }
             if let Some(sy) = self.snap_h {
@@ -227,7 +224,7 @@ impl PositionEditorState {
                         egui::pos2(canvas_rect.left(), y),
                         egui::pos2(canvas_rect.right(), y),
                     ],
-                    egui::Stroke::new(1.0, EMBER),
+                    egui::Stroke::new(1.0, WARN),
                 );
             }
 
@@ -242,7 +239,7 @@ impl PositionEditorState {
             painter.rect_stroke(
                 draw_box,
                 6.0,
-                egui::Stroke::new(1.8, EGGSHELL),
+                egui::Stroke::new(1.5, TEXT_PRIMARY),
                 egui::StrokeKind::Inside,
             );
 
@@ -251,7 +248,7 @@ impl PositionEditorState {
                     egui::pos2(hx, draw_box.center().y),
                     egui::vec2(4.0, (draw_box.height() * 0.45).max(8.0)),
                 );
-                painter.rect_filled(handle, 2.0, EGGSHELL);
+                painter.rect_filled(handle, 2.0, TEXT_PRIMARY);
             }
 
             let (tx, align) = match cfg.position {
@@ -264,13 +261,13 @@ impl PositionEditorState {
                 align,
                 "Sample lyric line",
                 egui::FontId::proportional(11.0),
-                EGGSHELL,
+                TEXT_PRIMARY,
             );
 
             painter.rect_stroke(
                 canvas_rect,
-                10.0,
-                egui::Stroke::new(1.0, STONE_DARK),
+                8.0,
+                egui::Stroke::new(1.0, BORDER_SUBTLE),
                 egui::StrokeKind::Inside,
             );
 
@@ -279,7 +276,7 @@ impl PositionEditorState {
                 ui.label(
                     egui::RichText::new("Quick anchor")
                         .size(12.0)
-                        .color(GRAPHITE),
+                        .color(TEXT_SECONDARY),
                 );
                 ui.add_space(4.0);
                 type Anchor = (f32, f32, Position, i8, i8);
@@ -346,19 +343,19 @@ impl PositionEditorState {
                             let (rect, resp) = ui
                                 .allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::click());
                             let fill = if active {
-                                INK
+                                ACCENT
                             } else if resp.hovered() {
-                                STONE
+                                SURFACE_STRONG
                             } else {
-                                EGGSHELL
+                                SURFACE_ELEVATED
                             };
-                            let border = if active { INK } else { STONE_DARK };
-                            let dot_col = if active { EGGSHELL } else { GRAPHITE };
+                            let border = if active { ACCENT } else { BORDER_HOVER };
+                            let dot_col = if active { ACCENT_INK } else { TEXT_SECONDARY };
                             let p = ui.painter();
-                            p.rect_filled(rect, 6.0, fill);
+                            p.rect_filled(rect, INNER_RADIUS, fill);
                             p.rect_stroke(
                                 rect,
-                                6.0,
+                                INNER_RADIUS,
                                 egui::Stroke::new(1.0, border),
                                 egui::StrokeKind::Inside,
                             );
@@ -385,12 +382,7 @@ impl PositionEditorState {
                     });
                 }
                 ui.add_space(6.0);
-                let reset_btn =
-                    egui::Button::new(egui::RichText::new("Reset").size(12.0).color(INK))
-                        .fill(EGGSHELL)
-                        .stroke(egui::Stroke::new(1.0, STONE_DARK))
-                        .corner_radius(9999.0);
-                if ui.add_sized([98.0, 26.0], reset_btn).clicked() {
+                if ghost_button_sm(ui, "Reset").clicked() {
                     cfg.column_custom = false;
                     cfg.column_x = 0.02;
                     cfg.column_y = 0.04;
@@ -401,7 +393,7 @@ impl PositionEditorState {
                 ui.label(
                     egui::RichText::new("Drag edges to resize\nShift disables snap")
                         .size(10.5)
-                        .color(SMOKE),
+                        .color(TEXT_MUTED),
                 );
             });
         });

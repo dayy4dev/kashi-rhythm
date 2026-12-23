@@ -1,5 +1,6 @@
 mod i18n;
 pub mod logs_panel;
+mod now_playing;
 pub mod position_editor;
 mod presets_ui;
 mod tabs;
@@ -16,8 +17,9 @@ use kr_core::ipc::{default_data_dir, send_preview_signal};
 use kr_core::presets::PresetStore;
 
 use crate::theme::{
-    EMBER_ORANGE, PILL_RADIUS, apply_theme, apply_visuals, bg_color, filled_pill_button, hairline,
-    hairline_color, ink_color, muted_color, outline_pill_button, section_card,
+    BG_BASE, BORDER_FOCUS, BORDER_SUBTLE, CONTROL_RADIUS, DANGER_TEXT, NAV_HOVER, SIDEBAR_WIDTH,
+    SUCCESS, SURFACE_ELEVATED, SURFACE_SIDEBAR, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    accent_button, apply_theme, draw_brand_mark, ghost_button, hairline, section_card,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +40,21 @@ enum Tab {
     CyberLogs,
 }
 
+impl Tab {
+    fn subtitle(self) -> &'static str {
+        match self {
+            Tab::General => "Presets, overlay layout, and animation behavior.",
+            Tab::TextFx => "Tune shadow, soft glow halo, and outline readability.",
+            Tab::Language => "App language, pronunciation guides, and lyric translation.",
+            Tab::CoverCard => "Customize the Dynamic Island notch card appearance.",
+            Tab::ScreenSaver => "Dedicated fullscreen lyric stage and OLED burn-in protection.",
+            Tab::Sources => "Lyrics providers, browser site filters, and blocked media apps.",
+            Tab::Zones => "Define forbidden HUD regions so lyrics avoid covering game UI.",
+            Tab::CyberLogs => "Check for releases and inspect runtime diagnostics.",
+        }
+    }
+}
+
 pub(crate) struct SettingsApp {
     pub(crate) cfg: Config,
     pub(crate) data_dir: PathBuf,
@@ -56,6 +73,7 @@ pub(crate) struct SettingsApp {
     pub(crate) zone_editor: zone_editor::ZoneEditorState,
     pub(crate) logs_panel: logs_panel::LogsPanelState,
     pub(crate) updates: updates::UpdatesState,
+    now_playing: now_playing::NowPlayingCard,
     pub(crate) tab: Tab,
     pub(crate) dirty_since: Option<Instant>,
     pub(crate) status: String,
@@ -78,12 +96,13 @@ impl SettingsApp {
         let presets = PresetStore::load(&presets_path);
         let cfg = Config::load_from_path(&cfg_path);
         let active_preset = presets.find_matching(&cfg);
-        apply_theme(&cc.egui_ctx, cfg.settings_dark);
+        apply_theme(&cc.egui_ctx);
         let platform = kr_platform::current_platform();
         let monitors = platform.monitors();
         let installed_fonts = platform.list_fonts();
         let detected_sources = fetch_media_sources();
         let zone_editor = zone_editor::ZoneEditorState::load(&profiles_path);
+        let now_playing = now_playing::NowPlayingCard::new(&data_dir);
         let mut updates = updates::UpdatesState::default();
         updates.maybe_auto_check(cfg.auto_update_check);
         Self {
@@ -104,9 +123,10 @@ impl SettingsApp {
             zone_editor,
             logs_panel: logs_panel::LogsPanelState::default(),
             updates,
+            now_playing,
             tab: Tab::General,
             dirty_since: None,
-            status: "Ready".to_owned(),
+            status: "Saved to config.json".to_owned(),
             status_error: false,
         }
     }
@@ -150,6 +170,20 @@ impl SettingsApp {
             }
         }
     }
+
+    fn tab_title(&self, tab: Tab) -> &'static str {
+        let tr = self.tr();
+        match tab {
+            Tab::General => tr.tab_general,
+            Tab::TextFx => tr.tab_text_fx,
+            Tab::Language => tr.tab_language,
+            Tab::CoverCard => tr.tab_cover_card,
+            Tab::ScreenSaver => "Screen Saver",
+            Tab::Sources => tr.tab_sources,
+            Tab::Zones => tr.tab_zones,
+            Tab::CyberLogs => tr.tab_cyber_logs,
+        }
+    }
 }
 
 impl eframe::App for SettingsApp {
@@ -163,6 +197,8 @@ impl eframe::App for SettingsApp {
             self.status = msg;
             self.status_error = err;
         }
+        self.now_playing.poll(ui.ctx(), &self.data_dir);
+
         if let Some(since) = self.dirty_since
             && since.elapsed() >= Duration::from_millis(120)
         {
@@ -170,161 +206,288 @@ impl eframe::App for SettingsApp {
         } else if self.dirty_since.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(60));
         }
+        ui.ctx().request_repaint_after(Duration::from_millis(1000));
 
-        let tr = self.tr();
         title_bar::edge_resize(ui.ctx());
+        let tr = self.tr();
 
-        let bg = bg_color();
-        let ink = ink_color();
-        let muted = muted_color();
-        let line = hairline_color();
-
-        egui::Panel::top("kr_header")
-            .frame(egui::Frame::new().fill(bg))
-            .show(ui, |ui| {
-                if title_bar::show(ui, self.cfg.settings_dark) {
-                    self.cfg.settings_dark = !self.cfg.settings_dark;
-                    apply_visuals(ui.ctx(), self.cfg.settings_dark);
-                    self.mark_dirty();
-                }
-                egui::Frame::new()
-                    .inner_margin(egui::Margin {
-                        left: 24,
-                        right: 24,
-                        top: 12,
-                        bottom: 12,
-                    })
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                            for (tab, label) in [
-                                (Tab::General, tr.tab_general),
-                                (Tab::TextFx, tr.tab_text_fx),
-                                (Tab::Language, tr.tab_language),
-                                (Tab::CoverCard, tr.tab_cover_card),
-                                (Tab::ScreenSaver, "Screen Saver"),
-                                (Tab::Sources, tr.tab_sources),
-                                (Tab::Zones, tr.tab_zones),
-                                (Tab::CyberLogs, tr.tab_cyber_logs),
-                            ] {
-                                let active = self.tab == tab;
-                                let btn = egui::Button::new(
-                                    egui::RichText::new(label).size(13.0).color(if active {
-                                        bg
-                                    } else {
-                                        muted
-                                    }),
-                                )
-                                .fill(if active {
-                                    ink
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                })
-                                .stroke(egui::Stroke::new(1.0, if active { ink } else { line }))
-                                .min_size(egui::vec2(0.0, 30.0))
-                                .corner_radius(PILL_RADIUS);
-                                if ui.add(btn).clicked() {
-                                    self.tab = tab;
-                                }
-                            }
-                        });
-                    });
-                hairline(ui);
-            });
-
-        egui::Panel::bottom("kr_footer")
+        // Fixed left sidebar (220px).
+        egui::Panel::left("kr_sidebar")
+            .exact_size(SIDEBAR_WIDTH)
+            .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(bg)
-                    .inner_margin(egui::Margin::symmetric(24, 14)),
+                    .fill(SURFACE_SIDEBAR)
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 12,
+                        top: 18,
+                        bottom: 14,
+                    }),
             )
             .show(ui, |ui| {
-                hairline(ui);
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    let status_color = if self.status_error {
-                        EMBER_ORANGE
-                    } else {
-                        muted
-                    };
-                    let display_status = if self.status == "Ready" {
-                        tr.ready
-                    } else {
-                        self.status.as_str()
-                    };
-                    ui.label(
-                        egui::RichText::new(display_status)
-                            .color(status_color)
-                            .size(12.5),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        if filled_pill_button(ui, tr.save_apply).clicked() {
-                            self.save_now();
-                        }
-                        if outline_pill_button(ui, tr.reset_defaults).clicked() {
-                            let keep_lang = self.cfg.lang.clone();
-                            self.cfg = Config::default();
-                            self.cfg.lang = keep_lang;
-                            self.save_now();
-                            self.status = self.tr().saved.to_owned();
-                        }
+                // Right border hairline.
+                let panel_rect = ui.max_rect().expand2(egui::vec2(12.0, 18.0));
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(panel_rect.right() - 0.5, panel_rect.top()),
+                        egui::pos2(panel_rect.right() - 0.5, panel_rect.bottom()),
+                    ],
+                    egui::Stroke::new(1.0, BORDER_SUBTLE),
+                );
+
+                // Brand header (also acts as window drag handle).
+                let brand_resp = ui.horizontal(|ui| {
+                    draw_brand_mark(ui, 26.0);
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(
+                            egui::RichText::new("Kashi Rhythm")
+                                .size(13.0)
+                                .strong()
+                                .color(TEXT_PRIMARY),
+                        );
+                        ui.label(egui::RichText::new("Settings").size(11.0).color(TEXT_MUTED));
                     });
+                });
+                let drag = ui.interact(
+                    brand_resp.response.rect,
+                    egui::Id::unique("kr_sidebar_drag"),
+                    egui::Sense::drag(),
+                );
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+
+                ui.add_space(18.0);
+
+                // 8 navigation tabs.
+                let tabs = [
+                    Tab::General,
+                    Tab::TextFx,
+                    Tab::Language,
+                    Tab::CoverCard,
+                    Tab::ScreenSaver,
+                    Tab::Sources,
+                    Tab::Zones,
+                    Tab::CyberLogs,
+                ];
+                for tab in tabs {
+                    let active = self.tab == tab;
+                    let label = self.tab_title(tab);
+                    let desired = egui::vec2(ui.available_width(), 31.0);
+                    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+                    let activated = resp.clicked()
+                        || (resp.has_focus()
+                            && ui.input(|i| {
+                                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)
+                            }));
+                    let p = ui.painter();
+                    if active {
+                        p.rect_filled(rect, CONTROL_RADIUS, SURFACE_ELEVATED);
+                    } else if resp.hovered() {
+                        p.rect_filled(rect, CONTROL_RADIUS, NAV_HOVER);
+                    }
+                    if resp.has_focus() {
+                        p.rect_stroke(
+                            rect,
+                            CONTROL_RADIUS,
+                            egui::Stroke::new(1.5, BORDER_FOCUS),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let fg = if active || resp.hovered() {
+                        TEXT_PRIMARY
+                    } else {
+                        TEXT_SECONDARY
+                    };
+                    let font = egui::FontId::proportional(13.0);
+                    p.text(
+                        egui::pos2(rect.left() + 10.0, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        font,
+                        fg,
+                    );
+                    if active {
+                        // Subtle left indicator bar paired with bold text weight for non-color active state.
+                        p.rect_filled(
+                            egui::Rect::from_center_size(
+                                egui::pos2(rect.left() + 2.5, rect.center().y),
+                                egui::vec2(2.5, 14.0),
+                            ),
+                            1.5,
+                            TEXT_PRIMARY,
+                        );
+                    }
+                    let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if activated {
+                        self.tab = tab;
+                    }
+                    ui.add_space(2.0);
+                }
+
+                // Bottom Now Playing card + master overlay toggle.
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
+                        self.status = msg;
+                        self.status_error = err;
+                    }
                 });
             });
 
+        // Main workspace top window strip.
+        egui::Panel::top("kr_window_strip")
+            .frame(egui::Frame::new().fill(BG_BASE))
+            .show(ui, |ui| {
+                title_bar::show(ui);
+            });
+
+        // Sticky bottom action bar.
+        egui::Panel::bottom("kr_footer")
+            .frame(egui::Frame::new().fill(BG_BASE))
+            .show(ui, |ui| {
+                hairline(ui);
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(28, 12))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let dot_color = if self.status_error {
+                                DANGER_TEXT
+                            } else if self.dirty_since.is_some() {
+                                crate::theme::WARN
+                            } else {
+                                SUCCESS
+                            };
+                            let (dot_rect, _) =
+                                ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+                            ui.painter()
+                                .circle_filled(dot_rect.center(), 3.2, dot_color);
+                            ui.add_space(2.0);
+                            let display_status = if self.status == "Ready" {
+                                tr.saved
+                            } else {
+                                self.status.as_str()
+                            };
+                            ui.label(
+                                egui::RichText::new(display_status)
+                                    .color(if self.status_error {
+                                        DANGER_TEXT
+                                    } else {
+                                        TEXT_MUTED
+                                    })
+                                    .size(12.0),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    if accent_button(ui, tr.save_apply).clicked() {
+                                        self.save_now();
+                                    }
+                                    if ghost_button(ui, tr.reset_defaults).clicked() {
+                                        let keep_lang = self.cfg.lang.clone();
+                                        self.cfg = Config::default();
+                                        self.cfg.lang = keep_lang;
+                                        self.save_now();
+                                        self.status = self.tr().saved.to_owned();
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+
+        // Centered scrollable workspace content.
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(bg)
-                    .inner_margin(egui::Margin::symmetric(24, 16)),
+                    .fill(BG_BASE)
+                    .inner_margin(egui::Margin::symmetric(28, 6)),
             )
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                    Tab::General => self.render_general(ui),
-                    Tab::TextFx => self.render_text_fx(ui),
-                    Tab::Language => self.render_language(ui),
-                    Tab::CoverCard => self.render_cover_card(ui),
-                    Tab::ScreenSaver => self.render_screensaver(ui),
-                    Tab::Sources => self.render_sources(ui),
-                    Tab::Zones => {
-                        let mut saved = None;
-                        section_card(ui, tr.game_zones_title, |ui| {
-                            saved = self
-                                .zone_editor
-                                .show(ui, &self.data_dir, &self.profiles_path);
-                        });
-                        if let Some(msg) = saved {
-                            self.status_error = msg.contains("failed");
-                            self.status = msg;
-                        }
-                    }
-                    Tab::CyberLogs => {
-                        let mut changed = false;
-                        let mut feedback = None;
-                        section_card(ui, "Updates", |ui| {
-                            let res = self.updates.show(ui, &mut self.cfg.auto_update_check);
-                            changed = res.0;
-                            feedback = res.1;
-                        });
-                        if changed {
-                            self.mark_dirty();
-                        }
-                        if let Some((msg, err)) = feedback {
-                            self.status = msg;
-                            self.status_error = err;
-                        }
-                        ui.add_space(12.0);
-                        section_card(ui, tr.logs_title, |ui| {
-                            if let Some((msg, err)) = self.logs_panel.show(ui, &self.data_dir) {
-                                self.status = msg;
-                                self.status_error = err;
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let max_w = 820.0_f32;
+                    let avail = ui.available_width();
+                    let pad_x = ((avail - max_w) * 0.5).max(0.0);
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: pad_x as i8,
+                            right: pad_x as i8,
+                            top: 4,
+                            bottom: 24,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width((avail - pad_x * 2.0).max(200.0));
+                            // Single page header (no duplicate breadcrumb).
+                            ui.label(
+                                egui::RichText::new(self.tab_title(self.tab))
+                                    .size(22.0)
+                                    .strong()
+                                    .color(TEXT_PRIMARY),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new(self.tab.subtitle())
+                                    .size(12.5)
+                                    .color(TEXT_MUTED),
+                            );
+                            ui.add_space(18.0);
+
+                            match self.tab {
+                                Tab::General => self.render_general(ui),
+                                Tab::TextFx => self.render_text_fx(ui),
+                                Tab::Language => self.render_language(ui),
+                                Tab::CoverCard => self.render_cover_card(ui),
+                                Tab::ScreenSaver => self.render_screensaver(ui),
+                                Tab::Sources => self.render_sources(ui),
+                                Tab::Zones => {
+                                    let mut saved = None;
+                                    section_card(ui, tr.game_zones_title, |ui| {
+                                        saved = self.zone_editor.show(
+                                            ui,
+                                            &self.data_dir,
+                                            &self.profiles_path,
+                                        );
+                                    });
+                                    if let Some(msg) = saved {
+                                        self.status_error = msg.contains("failed");
+                                        self.status = msg;
+                                    }
+                                }
+                                Tab::CyberLogs => {
+                                    let mut changed = false;
+                                    let mut feedback = None;
+                                    section_card(ui, "Updates", |ui| {
+                                        let res =
+                                            self.updates.show(ui, &mut self.cfg.auto_update_check);
+                                        changed = res.0;
+                                        feedback = res.1;
+                                    });
+                                    if changed {
+                                        self.mark_dirty();
+                                    }
+                                    if let Some((msg, err)) = feedback {
+                                        self.status = msg;
+                                        self.status_error = err;
+                                    }
+                                    ui.add_space(14.0);
+                                    section_card(ui, tr.logs_title, |ui| {
+                                        if let Some((msg, err)) =
+                                            self.logs_panel.show(ui, &self.data_dir)
+                                        {
+                                            self.status = msg;
+                                            self.status_error = err;
+                                        }
+                                    });
+                                }
                             }
                         });
-                    }
                 });
             });
 
+        // Subtle outer window border.
         let border = ui.ctx().content_rect();
         ui.ctx()
             .layer_painter(egui::LayerId::new(
@@ -334,7 +497,7 @@ impl eframe::App for SettingsApp {
             .rect_stroke(
                 border,
                 0.0,
-                egui::Stroke::new(1.0, crate::theme::border_color()),
+                egui::Stroke::new(1.0, BORDER_SUBTLE),
                 egui::StrokeKind::Inside,
             );
     }
@@ -355,8 +518,8 @@ pub fn run_settings_panel() -> i32 {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Kashi Rhythm Settings")
         .with_decorations(false)
-        .with_inner_size([780.0, 640.0])
-        .with_min_inner_size([620.0, 480.0]);
+        .with_inner_size([1020.0, 680.0])
+        .with_min_inner_size([760.0, 520.0]);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }

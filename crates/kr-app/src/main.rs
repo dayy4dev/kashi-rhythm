@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
 use kr_core::animation::{LineMotion, compute_line_motion};
 use kr_core::config::Config;
-use kr_core::ipc::{default_data_dir, read_preview_signal};
+use kr_core::ipc::{
+    default_data_dir, read_overlay_enabled, read_preview_signal, send_overlay_enabled,
+};
 use kr_core::logs::log_line;
 use kr_core::lyrics::analysis::prepare_lines;
 use kr_core::lyrics::model::Line;
@@ -67,6 +69,8 @@ fn main() {
     let mut cfg = Config::load_from_path(&cfg_path);
     let mut last_cfg_mtime = file_mtime(&cfg_path);
     let mut last_preview_sig = read_preview_signal(&dir);
+    let _ = send_overlay_enabled(&dir, true);
+    let mut last_overlay_ipc = Some(true);
     if demo_translation.is_some() {
         cfg.translation.enabled = true;
     }
@@ -840,8 +844,10 @@ fn main() {
                         overlay_visible = !overlay_visible;
                         #[cfg(not(feature = "software-render"))]
                         overlay.set_visible(overlay_visible);
-                        renderer.set_visible(overlay_visible);
+                        renderer.set_visible(overlay_visible && !screensaver.open);
                         overlay.set_tray_visible_label(overlay_visible);
+                        let _ = send_overlay_enabled(&dir, overlay_visible);
+                        last_overlay_ipc = Some(overlay_visible);
                         needs_redraw = overlay_visible;
                     }
                     TrayAction::ToggleScreensaver => {
@@ -1063,6 +1069,20 @@ fn main() {
                     }
                     card_since = Some(started.elapsed().as_secs_f64());
                     needs_redraw = true;
+                }
+            }
+            let cur_overlay_ipc = read_overlay_enabled(&dir);
+            if cur_overlay_ipc != last_overlay_ipc {
+                last_overlay_ipc = cur_overlay_ipc;
+                if let Some(enabled) = cur_overlay_ipc
+                    && enabled != overlay_visible
+                {
+                    overlay_visible = enabled;
+                    #[cfg(not(feature = "software-render"))]
+                    overlay.set_visible(overlay_visible);
+                    renderer.set_visible(overlay_visible && !screensaver.open);
+                    overlay.set_tray_visible_label(overlay_visible);
+                    needs_redraw = overlay_visible;
                 }
             }
         }

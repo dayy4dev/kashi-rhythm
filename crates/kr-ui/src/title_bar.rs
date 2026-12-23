@@ -1,37 +1,18 @@
-use egui::{
-    Align2, CursorIcon, Id, Pos2, Rect, ResizeDirection, Sense, Stroke, Vec2, ViewportCommand,
-};
+use egui::{CursorIcon, Id, Pos2, Rect, ResizeDirection, Sense, Stroke, Vec2, ViewportCommand};
 
-use crate::theme::{
-    EGGSHELL, EMBER_ORANGE, bg_color, hairline_color, hover_color, ink_color, muted_color,
-    title_color,
-};
+use crate::theme::{BORDER_FOCUS, DANGER_HOVER_BG, SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY};
 
-const TITLE_BAR_H: f32 = 42.0;
-const BTN_W: f32 = 44.0;
+const STRIP_H: f32 = 34.0;
+const BTN_W: f32 = 30.0;
+const BTN_H: f32 = 24.0;
 const RESIZE_MARGIN: f32 = 5.0;
 
-fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let cache_id = Id::unique("kr_title_icon_tex");
-    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(cache_id)) {
-        return Some(tex);
-    }
-    let bytes = include_bytes!("../../../assets/icon_64.png");
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    let (w, h) = img.dimensions();
-    let color_img =
-        egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw());
-    let tex = ctx.load_texture("kr_app_icon", color_img, egui::TextureOptions::LINEAR);
-    ctx.data_mut(|d| d.insert_temp(cache_id, tex.clone()));
-    Some(tex)
-}
-
-pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
+pub(crate) fn show(ui: &mut egui::Ui) {
     let is_maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
     let full_w = ui.available_width();
-    let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(full_w, TITLE_BAR_H), Sense::hover());
+    let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(full_w, STRIP_H), Sense::hover());
 
-    let controls_w = BTN_W * 4.0;
+    let controls_w = BTN_W * 3.0 + 24.0;
     let drag_rect = Rect::from_min_max(
         bar_rect.min,
         Pos2::new(
@@ -51,142 +32,100 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
 
+    let cy = bar_rect.center().y + 1.0;
+    let close_rect = Rect::from_center_size(
+        Pos2::new(bar_rect.max.x - 14.0 - BTN_W * 0.5, cy),
+        Vec2::new(BTN_W, BTN_H),
+    );
+    let max_rect = Rect::from_center_size(
+        Pos2::new(close_rect.min.x - 4.0 - BTN_W * 0.5, cy),
+        Vec2::new(BTN_W, BTN_H),
+    );
+    let min_rect = Rect::from_center_size(
+        Pos2::new(max_rect.min.x - 4.0 - BTN_W * 0.5, cy),
+        Vec2::new(BTN_W, BTN_H),
+    );
+
     let p = ui.painter();
-    let dot_y = bar_rect.center().y;
-    let mark_x = bar_rect.min.x + 18.0;
-    let text_x = if let Some(tex) = icon_texture(ui.ctx()) {
-        let icon_rect = Rect::from_center_size(Pos2::new(mark_x + 9.0, dot_y), Vec2::splat(20.0));
-        p.image(
-            tex.id(),
-            icon_rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
-        mark_x + 26.0
+
+    let min_resp = ui
+        .interact(min_rect, Id::unique("kr_win_min"), Sense::click())
+        .on_hover_text("Minimize")
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let min_fg = if min_resp.hovered() {
+        p.rect_filled(min_rect, 5.0, SURFACE_ELEVATED);
+        TEXT_PRIMARY
     } else {
-        mark_x
+        TEXT_MUTED
     };
-
-    let ink = ink_color();
-    let muted = muted_color();
-    let title_fg = title_color();
-    let hover = hover_color();
-    let bg = bg_color();
-
-    let title_galley = p.layout_no_wrap(
-        "Kashi Rhythm".to_owned(),
-        egui::FontId::proportional(14.5),
-        ink,
-    );
-    let title_w = title_galley.size().x;
-    p.galley(
-        Pos2::new(text_x, dot_y - title_galley.size().y * 0.5),
-        title_galley,
-        ink,
-    );
-    p.text(
-        Pos2::new(text_x + 6.0 + title_w, dot_y),
-        Align2::LEFT_CENTER,
-        "Settings",
-        egui::FontId::proportional(12.5),
-        muted,
-    );
-
-    let btn_y0 = bar_rect.min.y;
-    let btn_y1 = bar_rect.max.y;
-    let close_rect = Rect::from_min_max(Pos2::new(bar_rect.max.x - BTN_W, btn_y0), bar_rect.max);
-    let max_rect = Rect::from_min_max(
-        Pos2::new(close_rect.min.x - BTN_W, btn_y0),
-        Pos2::new(close_rect.min.x, btn_y1),
-    );
-    let min_rect = Rect::from_min_max(
-        Pos2::new(max_rect.min.x - BTN_W, btn_y0),
-        Pos2::new(max_rect.min.x, btn_y1),
-    );
-    let theme_rect = Rect::from_min_max(
-        Pos2::new(min_rect.min.x - BTN_W, btn_y0),
-        Pos2::new(min_rect.min.x, btn_y1),
-    );
-
-    let theme_resp = ui
-        .interact(theme_rect, Id::unique("kr_win_theme"), Sense::click())
-        .on_hover_text(if dark {
-            "Switch to light mode"
-        } else {
-            "Switch to dark mode"
-        });
-    if theme_resp.hovered() {
-        p.rect_filled(theme_rect, 0.0, hover);
-    }
-    let tc = theme_rect.center();
-    if dark {
-        // Sun icon when dark mode is active.
-        p.circle_stroke(tc, 4.0, Stroke::new(1.3, title_fg));
-        for i in 0..8 {
-            let ang = i as f32 * std::f32::consts::FRAC_PI_4;
-            let (sa, ca) = ang.sin_cos();
-            p.line_segment(
-                [
-                    Pos2::new(tc.x + ca * 5.8, tc.y + sa * 5.8),
-                    Pos2::new(tc.x + ca * 7.6, tc.y + sa * 7.6),
-                ],
-                Stroke::new(1.2, title_fg),
-            );
-        }
-    } else {
-        // Crescent moon icon when light mode is active.
-        p.circle_filled(tc, 5.6, title_fg);
-        p.circle_filled(
-            Pos2::new(tc.x + 2.4, tc.y - 1.8),
-            4.8,
-            if theme_resp.hovered() { hover } else { bg },
-        );
-    }
-    let toggled_theme = theme_resp.clicked();
-
-    let min_resp = ui.interact(min_rect, Id::unique("kr_win_min"), Sense::click());
-    if min_resp.hovered() {
-        p.rect_filled(min_rect, 0.0, hover);
-    }
     let mc = min_rect.center();
     p.line_segment(
         [
-            Pos2::new(mc.x - 5.5, mc.y + 0.5),
-            Pos2::new(mc.x + 5.5, mc.y + 0.5),
+            Pos2::new(mc.x - 5.0, mc.y + 0.5),
+            Pos2::new(mc.x + 5.0, mc.y + 0.5),
         ],
-        Stroke::new(1.3, title_fg),
+        Stroke::new(1.3, min_fg),
     );
+    if min_resp.has_focus() {
+        p.rect_stroke(
+            min_rect,
+            5.0,
+            Stroke::new(1.5, BORDER_FOCUS),
+            egui::StrokeKind::Inside,
+        );
+    }
     if min_resp.clicked() {
         ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
     }
 
-    let max_resp = ui.interact(max_rect, Id::unique("kr_win_max"), Sense::click());
-    if max_resp.hovered() {
-        p.rect_filled(max_rect, 0.0, hover);
-    }
+    let max_resp = ui
+        .interact(max_rect, Id::unique("kr_win_max"), Sense::click())
+        .on_hover_text(if is_maximized { "Restore" } else { "Maximize" })
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let max_fg = if max_resp.hovered() {
+        p.rect_filled(max_rect, 5.0, SURFACE_ELEVATED);
+        TEXT_PRIMARY
+    } else {
+        TEXT_MUTED
+    };
     let xc = max_rect.center();
     if is_maximized {
-        let back = Rect::from_center_size(Pos2::new(xc.x + 1.5, xc.y - 1.5), Vec2::splat(8.0));
-        let front = Rect::from_center_size(Pos2::new(xc.x - 1.5, xc.y + 1.5), Vec2::splat(8.0));
+        let back = Rect::from_center_size(Pos2::new(xc.x + 1.5, xc.y - 1.5), Vec2::splat(7.5));
+        let front = Rect::from_center_size(Pos2::new(xc.x - 1.5, xc.y + 1.5), Vec2::splat(7.5));
         p.rect_stroke(
             back,
             1.0,
-            Stroke::new(1.2, title_fg),
+            Stroke::new(1.2, max_fg),
             egui::StrokeKind::Inside,
         );
-        p.rect_filled(front, 1.0, if max_resp.hovered() { hover } else { bg });
+        p.rect_filled(
+            front,
+            1.0,
+            if max_resp.hovered() {
+                SURFACE_ELEVATED
+            } else {
+                crate::theme::BG_BASE
+            },
+        );
         p.rect_stroke(
             front,
             1.0,
-            Stroke::new(1.2, title_fg),
+            Stroke::new(1.2, max_fg),
             egui::StrokeKind::Inside,
         );
     } else {
-        let box_r = Rect::from_center_size(xc, Vec2::splat(9.5));
         p.rect_stroke(
-            box_r,
+            Rect::from_center_size(xc, Vec2::splat(9.0)),
             1.2,
-            Stroke::new(1.2, title_fg),
+            Stroke::new(1.2, max_fg),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if max_resp.has_focus() {
+        p.rect_stroke(
+            max_rect,
+            5.0,
+            Stroke::new(1.5, BORDER_FOCUS),
             egui::StrokeKind::Inside,
         );
     }
@@ -195,15 +134,18 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
             .send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
     }
 
-    let close_resp = ui.interact(close_rect, Id::unique("kr_win_close"), Sense::click());
+    let close_resp = ui
+        .interact(close_rect, Id::unique("kr_win_close"), Sense::click())
+        .on_hover_text("Close")
+        .on_hover_cursor(CursorIcon::PointingHand);
     let close_fg = if close_resp.hovered() {
-        p.rect_filled(close_rect, 0.0, EMBER_ORANGE);
-        EGGSHELL
+        p.rect_filled(close_rect, 5.0, DANGER_HOVER_BG);
+        egui::Color32::from_rgb(0xFF, 0xB4, 0xB4)
     } else {
-        title_fg
+        TEXT_MUTED
     };
     let cc = close_rect.center();
-    let d = 4.75;
+    let d = 4.5;
     p.line_segment(
         [Pos2::new(cc.x - d, cc.y - d), Pos2::new(cc.x + d, cc.y + d)],
         Stroke::new(1.3, close_fg),
@@ -212,19 +154,17 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         [Pos2::new(cc.x + d, cc.y - d), Pos2::new(cc.x - d, cc.y + d)],
         Stroke::new(1.3, close_fg),
     );
+    if close_resp.has_focus() {
+        p.rect_stroke(
+            close_rect,
+            5.0,
+            Stroke::new(1.5, BORDER_FOCUS),
+            egui::StrokeKind::Inside,
+        );
+    }
     if close_resp.clicked() {
         ui.ctx().send_viewport_cmd(ViewportCommand::Close);
     }
-
-    p.line_segment(
-        [
-            Pos2::new(bar_rect.min.x, bar_rect.max.y),
-            Pos2::new(bar_rect.max.x, bar_rect.max.y),
-        ],
-        Stroke::new(1.0, hairline_color()),
-    );
-
-    toggled_theme
 }
 
 pub(crate) fn edge_resize(ctx: &egui::Context) {

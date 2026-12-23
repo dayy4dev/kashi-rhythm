@@ -1,7 +1,7 @@
 use crate::SettingsApp;
 use crate::theme::{
-    EMBER_ORANGE, bg_color, border_color, filled_pill_button, muted_color, outline_pill_button,
-    section_card,
+    BG_BASE, BORDER_SUBTLE, CONTROL_RADIUS, DANGER_TEXT, TEXT_MUTED, TEXT_PRIMARY, accent_button,
+    card_frame, danger_ghost_button, ghost_button, status_badge,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,11 +29,11 @@ pub(crate) enum PresetDialog {
 }
 
 fn inline_prompt_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space(8.0);
+    ui.add_space(10.0);
     egui::Frame::new()
-        .fill(bg_color())
-        .stroke(egui::Stroke::new(1.0, border_color()))
-        .corner_radius(12.0)
+        .fill(BG_BASE)
+        .stroke(egui::Stroke::new(1.0, BORDER_SUBTLE))
+        .corner_radius(CONTROL_RADIUS)
         .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -85,9 +85,34 @@ impl SettingsApp {
             .is_some_and(|name| self.presets.presets.contains_key(name));
         let is_dirty = has_active && self.active_preset_dirty();
 
-        section_card(ui, tr.presets, |ui| {
+        card_frame(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(
+                        egui::RichText::new(tr.presets)
+                            .size(13.5)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Switch between saved configurations or update the active one.",
+                        )
+                        .size(12.0)
+                        .color(TEXT_MUTED),
+                    );
+                });
+                if is_dirty {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        status_badge(ui, "Modified");
+                    });
+                }
+            });
+
+            ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                 let selected_label = match self.active_preset.as_deref() {
                     Some(name) if is_dirty => format!("{name} *"),
                     Some(name) => name.to_owned(),
@@ -95,12 +120,12 @@ impl SettingsApp {
                 };
                 egui::ComboBox::from_id_salt("presets_combo")
                     .selected_text(selected_label)
-                    .width(180.0)
+                    .width(195.0)
                     .show_ui(ui, |ui| {
                         if preset_names.is_empty() {
                             ui.label(
                                 egui::RichText::new("No saved presets")
-                                    .color(muted_color())
+                                    .color(TEXT_MUTED)
                                     .italics(),
                             );
                         } else {
@@ -119,16 +144,9 @@ impl SettingsApp {
                         }
                     });
 
-                if is_dirty {
-                    ui.label(
-                        egui::RichText::new("Modified")
-                            .size(12.0)
-                            .color(EMBER_ORANGE),
-                    );
-                }
-
+                ui.add_space(2.0);
                 if ui
-                    .add_enabled_ui(is_dirty, |ui| filled_pill_button(ui, "Update"))
+                    .add_enabled_ui(is_dirty, |ui| accent_button(ui, "Update"))
                     .inner
                     .clicked()
                     && let Some(active) = self.active_preset.clone()
@@ -136,7 +154,7 @@ impl SettingsApp {
                     self.save_preset_as(&active, "Updated");
                 }
 
-                if outline_pill_button(ui, "Save As...").clicked() {
+                if ghost_button(ui, "Save As...").clicked() {
                     self.preset_dialog = PresetDialog::SaveAs {
                         name: String::new(),
                         error: None,
@@ -144,7 +162,7 @@ impl SettingsApp {
                 }
 
                 if ui
-                    .add_enabled_ui(is_dirty, |ui| outline_pill_button(ui, "Revert"))
+                    .add_enabled_ui(is_dirty, |ui| ghost_button(ui, "Revert"))
                     .inner
                     .clicked()
                     && let Some(active) = self.active_preset.clone()
@@ -154,7 +172,7 @@ impl SettingsApp {
                 }
 
                 if ui
-                    .add_enabled_ui(has_active, |ui| outline_pill_button(ui, "Rename"))
+                    .add_enabled_ui(has_active, |ui| ghost_button(ui, "Rename"))
                     .inner
                     .clicked()
                     && let Some(active) = self.active_preset.clone()
@@ -167,7 +185,7 @@ impl SettingsApp {
                 }
 
                 if ui
-                    .add_enabled_ui(has_active, |ui| outline_pill_button(ui, "Delete"))
+                    .add_enabled_ui(has_active, |ui| danger_ghost_button(ui, "Delete"))
                     .inner
                     .clicked()
                     && let Some(active) = self.active_preset.clone()
@@ -195,7 +213,7 @@ impl SettingsApp {
                         );
                         let submit_key =
                             resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let save_clicked = filled_pill_button(ui, "Save").clicked() || submit_key;
+                        let save_clicked = accent_button(ui, "Save").clicked() || submit_key;
                         if save_clicked {
                             let trimmed = name.trim().to_owned();
                             if trimmed.is_empty() {
@@ -209,7 +227,7 @@ impl SettingsApp {
                             } else if self.save_preset_as(&trimmed, "Saved") {
                                 next_dialog = Some(PresetDialog::None);
                             }
-                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                        } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
                         } else {
                             next_dialog = Some(PresetDialog::SaveAs { name, error });
@@ -221,7 +239,7 @@ impl SettingsApp {
                     }) = next_dialog
                     {
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new(msg).size(12.0).color(EMBER_ORANGE));
+                        ui.label(egui::RichText::new(msg).size(12.0).color(DANGER_TEXT));
                     }
                 });
             }
@@ -229,11 +247,11 @@ impl SettingsApp {
                 inline_prompt_frame(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("Preset \"{name}\" already exists. Overwrite it?"));
-                        if filled_pill_button(ui, "Overwrite").clicked() {
+                        if accent_button(ui, "Overwrite").clicked() {
                             if self.save_preset_as(&name, "Overwrote") {
                                 next_dialog = Some(PresetDialog::None);
                             }
-                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                        } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
                         }
                     });
@@ -243,7 +261,7 @@ impl SettingsApp {
                 inline_prompt_frame(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("Delete preset \"{name}\"?"));
-                        if filled_pill_button(ui, "Delete").clicked() {
+                        if danger_ghost_button(ui, "Delete").clicked() {
                             if self.presets.delete(&name) {
                                 if let Err(err) = self.presets.save_atomic(&self.presets_path) {
                                     self.status = format!("Preset delete failed: {err}");
@@ -257,7 +275,7 @@ impl SettingsApp {
                                 }
                             }
                             next_dialog = Some(PresetDialog::None);
-                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                        } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
                         }
                     });
@@ -277,7 +295,7 @@ impl SettingsApp {
                         );
                         let submit_key =
                             resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let confirm = filled_pill_button(ui, "Rename").clicked() || submit_key;
+                        let confirm = accent_button(ui, "Rename").clicked() || submit_key;
                         if confirm {
                             match self.presets.rename(&old, &new_name) {
                                 Ok(renamed) => {
@@ -302,7 +320,7 @@ impl SettingsApp {
                                     });
                                 }
                             }
-                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                        } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
                         } else {
                             next_dialog = Some(PresetDialog::Rename {
@@ -318,7 +336,7 @@ impl SettingsApp {
                     }) = next_dialog
                     {
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new(msg).size(12.0).color(EMBER_ORANGE));
+                        ui.label(egui::RichText::new(msg).size(12.0).color(DANGER_TEXT));
                     }
                 });
             }
@@ -330,16 +348,16 @@ impl SettingsApp {
                 inline_prompt_frame(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("Save changes to \"{current}\" before switching?"));
-                        if filled_pill_button(ui, "Save & Switch").clicked() {
+                        if accent_button(ui, "Save & Switch").clicked() {
                             if let Some(active) = self.active_preset.clone() {
                                 self.save_preset_as(&active, "Updated");
                             }
                             self.apply_preset(&target);
                             next_dialog = Some(PresetDialog::None);
-                        } else if outline_pill_button(ui, "Discard & Switch").clicked() {
+                        } else if ghost_button(ui, "Discard & Switch").clicked() {
                             self.apply_preset(&target);
                             next_dialog = Some(PresetDialog::None);
-                        } else if outline_pill_button(ui, "Cancel").clicked() {
+                        } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
                         }
                     });

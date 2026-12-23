@@ -3,6 +3,10 @@ use std::time::SystemTime;
 
 use kr_core::profiles::{ForbiddenZone, GameProfile, ProfileStore, capture_path};
 
+use crate::theme::{
+    BORDER_SUBTLE, STAGE_DARK, TEXT_MUTED, accent_button_sm, ghost_button_sm, kbd_badge,
+};
+
 const MIN_ZONE_SIZE: f32 = 0.04;
 const EDGE_HIT_PX: f32 = 8.0;
 
@@ -163,7 +167,7 @@ impl ZoneEditorState {
                     }
                 });
 
-            if ui.button("Capture Screen").clicked() {
+            if ghost_button_sm(ui, "Capture Screen").clicked() {
                 let platform = kr_platform::current_platform();
                 let mons = platform.monitors();
                 let rect = mons
@@ -208,7 +212,7 @@ impl ZoneEditorState {
                 }
             }
 
-            if ui.button("Reload Profiles").clicked() {
+            if ghost_button_sm(ui, "Reload Profiles").clicked() {
                 self.profiles = ProfileStore::load_or_create(profiles_path);
                 self.bg_loaded_mtime = None;
                 self.selected_zone = None;
@@ -216,7 +220,7 @@ impl ZoneEditorState {
                 status_msg = Some("Reloaded profiles.json".to_owned());
             }
 
-            if ui.button("+ Add Zone").clicked() {
+            if accent_button_sm(ui, "+ Add Zone").clicked() {
                 let prof = self.current_profile_mut();
                 let idx = prof.zones_interdites.len() + 1;
                 prof.zones_interdites.push(ForbiddenZone {
@@ -230,13 +234,15 @@ impl ZoneEditorState {
                 self.dirty = true;
             }
 
-            if ui
-                .button(if self.dirty {
+            if ghost_button_sm(
+                ui,
+                if self.dirty {
                     "Save Zones *"
                 } else {
                     "Save Zones"
-                })
-                .clicked()
+                },
+            )
+            .clicked()
             {
                 match self.profiles.save_atomic(profiles_path) {
                     Ok(()) => {
@@ -258,7 +264,7 @@ impl ZoneEditorState {
                     .desired_width(180.0)
                     .hint_text("MyGame.exe"),
             );
-            if ui.button("+ Add Profile").clicked() {
+            if ghost_button_sm(ui, "+ Add Profile").clicked() {
                 let trimmed = self.new_exe.trim();
                 if !trimmed.is_empty() {
                     let exe = if trimmed.to_lowercase().ends_with(".exe") {
@@ -296,7 +302,7 @@ impl ZoneEditorState {
             ui.allocate_exact_size(egui::vec2(avail_w, canvas_h), egui::Sense::drag());
 
         let painter = ui.painter_at(canvas_rect);
-        painter.rect_filled(canvas_rect, 4.0, egui::Color32::from_rgb(0x0F, 0x11, 0x16));
+        painter.rect_filled(canvas_rect, 8.0, STAGE_DARK);
         if let Some(ref tex) = self.bg_texture {
             painter.image(
                 tex.id(),
@@ -321,8 +327,8 @@ impl ZoneEditorState {
         }
         painter.rect_stroke(
             canvas_rect,
-            4.0,
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(0x38, 0x3E, 0x4C)),
+            8.0,
+            egui::Stroke::new(1.0, BORDER_SUBTLE),
             egui::StrokeKind::Inside,
         );
 
@@ -560,13 +566,26 @@ impl ZoneEditorState {
         }
 
         ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(
-                "Applies in Edit mode only (Classic & Typewriter use your Position setting). Drag empty area to draw a new zone. Drag any edge/corner to resize. Press Ctrl+Alt+E in-game to capture its HUD, Ctrl+Alt+Z to preview.",
-            )
-            .size(11.5)
-            .color(egui::Color32::from_rgb(0x77, 0x71, 0x69)),
-        );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            ui.label(
+                egui::RichText::new("Applies in Edit mode only. Press")
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+            );
+            kbd_badge(ui, "Ctrl+Alt+E");
+            ui.label(
+                egui::RichText::new("in-game to capture its HUD,")
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+            );
+            kbd_badge(ui, "Ctrl+Alt+Z");
+            ui.label(
+                egui::RichText::new("to preview.")
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+            );
+        });
 
         let mut delete_idx = None;
         let mut inspector_dirty = false;

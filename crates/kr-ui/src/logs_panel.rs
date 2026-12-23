@@ -2,7 +2,9 @@ use std::path::Path;
 
 use kr_core::logs::{cache_file_count, clear_logs, log_path, log_size_bytes, read_tail};
 
-use crate::theme::{bg_color, hairline_color, muted_color, outline_pill_button, title_color};
+use crate::theme::{
+    BORDER_SUBTLE, STAGE_DARK, TEXT_MUTED, TEXT_SECONDARY, danger_ghost_button_sm, ghost_button_sm,
+};
 
 #[derive(Default)]
 pub struct LogsPanelState {
@@ -27,57 +29,81 @@ impl LogsPanelState {
         let mut msg = None;
         let path = log_path(data_dir);
         let kb = self.log_bytes as f64 / 1024.0;
-        let muted = muted_color();
 
-        egui::Grid::new("grid_diag")
-            .num_columns(2)
-            .spacing([18.0, 6.0])
-            .show(ui, |ui| {
-                ui.label(egui::RichText::new("Data folder").color(muted));
-                ui.label(egui::RichText::new(data_dir.display().to_string()).monospace());
-                ui.end_row();
-
-                ui.label(egui::RichText::new("Log file").color(muted));
-                ui.label(
-                    egui::RichText::new(format!("{} ({kb:.1} KB)", path.display())).monospace(),
-                );
-                ui.end_row();
-
-                ui.label(egui::RichText::new("Cached lyrics").color(muted));
-                ui.label(format!("{} files", self.cache_count));
-                ui.end_row();
-
-                ui.label(egui::RichText::new("Platform").color(muted));
-                ui.label(kr_platform::current_platform().name());
-                ui.end_row();
-            });
-
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if outline_pill_button(ui, "Refresh").clicked() {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            if ghost_button_sm(ui, "Refresh").clicked() {
                 self.refresh_logs(data_dir);
             }
-            if outline_pill_button(ui, "Copy Log Path").clicked() {
+            if ghost_button_sm(ui, "Copy Log Path").clicked() {
                 ui.ctx().copy_text(path.display().to_string());
                 msg = Some(("Log path copied".to_owned(), false));
             }
-            if outline_pill_button(ui, "Clear Log").clicked() {
+            if danger_ghost_button_sm(ui, "Clear Log").clicked() {
                 clear_logs(data_dir);
                 self.refresh_logs(data_dir);
                 msg = Some(("Logs cleared".to_owned(), false));
             }
         });
 
-        ui.add_space(10.0);
+        ui.add_space(12.0);
+        egui::Grid::new("grid_diag")
+            .num_columns(2)
+            .spacing([18.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("Data folder")
+                        .size(12.0)
+                        .color(TEXT_MUTED),
+                );
+                ui.label(
+                    egui::RichText::new(data_dir.display().to_string())
+                        .size(11.5)
+                        .color(TEXT_SECONDARY)
+                        .monospace(),
+                );
+                ui.end_row();
+
+                ui.label(egui::RichText::new("Log file").size(12.0).color(TEXT_MUTED));
+                ui.label(
+                    egui::RichText::new(format!("{} ({kb:.1} KB)", path.display()))
+                        .size(11.5)
+                        .color(TEXT_SECONDARY)
+                        .monospace(),
+                );
+                ui.end_row();
+
+                ui.label(
+                    egui::RichText::new("Cached lyrics")
+                        .size(12.0)
+                        .color(TEXT_MUTED),
+                );
+                ui.label(
+                    egui::RichText::new(format!("{} files", self.cache_count))
+                        .size(12.0)
+                        .color(TEXT_SECONDARY),
+                );
+                ui.end_row();
+
+                ui.label(egui::RichText::new("Platform").size(12.0).color(TEXT_MUTED));
+                ui.label(
+                    egui::RichText::new(kr_platform::current_platform().name())
+                        .size(12.0)
+                        .color(TEXT_SECONDARY),
+                );
+                ui.end_row();
+            });
+
+        ui.add_space(12.0);
         egui::Frame::new()
-            .fill(bg_color())
-            .stroke(egui::Stroke::new(1.0, hairline_color()))
-            .corner_radius(10.0)
-            .inner_margin(egui::Margin::same(10))
+            .fill(STAGE_DARK)
+            .stroke(egui::Stroke::new(1.0, BORDER_SUBTLE))
+            .corner_radius(8.0)
+            .inner_margin(egui::Margin::symmetric(14, 12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 egui::ScrollArea::vertical()
-                    .max_height(180.0)
+                    .max_height(210.0)
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         let content = if self.log_text.is_empty() {
@@ -88,8 +114,8 @@ impl LogsPanelState {
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(content)
-                                    .size(11.5)
-                                    .color(title_color())
+                                    .size(11.0)
+                                    .color(TEXT_SECONDARY)
                                     .monospace(),
                             )
                             .selectable(true),

@@ -6,9 +6,7 @@ use kr_core::updater::{
     open_url, releases_page_url,
 };
 
-use crate::theme::{
-    EMBER_ORANGE, filled_pill_button, muted_color, outline_pill_button, title_color,
-};
+use crate::theme::{DANGER_TEXT, TEXT_MUTED, accent_button_sm, ghost_button_sm, toggle_row};
 
 pub struct UpdatesState {
     rx: Option<Receiver<UpdateStatus>>,
@@ -111,43 +109,46 @@ impl UpdatesState {
         ui: &mut egui::Ui,
         auto_check: &mut bool,
     ) -> (bool, Option<(String, bool)>) {
-        let mut cfg_changed = false;
         let mut feedback = None;
 
-        cfg_changed |= ui
-            .checkbox(auto_check, "Automatically check for updates on startup")
-            .changed();
-        ui.add_space(6.0);
-
-        let status_color = if self.status_error {
-            EMBER_ORANGE
+        let sub = if self.status_error {
+            None
         } else {
-            title_color()
+            Some(self.status_text.as_str())
         };
-        ui.label(
-            egui::RichText::new(&self.status_text)
-                .color(status_color)
-                .size(12.5),
+        let cfg_changed = toggle_row(
+            ui,
+            auto_check,
+            "Automatically check for updates on startup",
+            sub,
         );
+        if self.status_error {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(&self.status_text)
+                    .color(DANGER_TEXT)
+                    .size(12.0),
+            );
+        }
 
         if let Some(info) = &self.available {
             if !info.notes.is_empty() {
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new(&info.notes)
-                        .color(muted_color())
+                        .color(TEXT_MUTED)
                         .size(12.0),
                 );
             }
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             let info_clone = info.clone();
             let html_url = info_clone.html_url.clone();
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = 6.0;
                 if info_clone.asset_url.is_some()
                     && ui
                         .add_enabled_ui(!self.installing, |ui| {
-                            filled_pill_button(
+                            accent_button_sm(
                                 ui,
                                 if self.installing {
                                     "Downloading..."
@@ -171,19 +172,19 @@ impl UpdatesState {
                             let _ = tx.send(res);
                         });
                 }
-                if outline_pill_button(ui, "Open Release Page").clicked()
+                if ghost_button_sm(ui, "Open Release Page").clicked()
                     && let Err(err) = open_url(&html_url)
                 {
                     feedback = Some((err, true));
                 }
             });
         } else {
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = 6.0;
                 if ui
                     .add_enabled_ui(!self.checking, |ui| {
-                        outline_pill_button(
+                        accent_button_sm(
                             ui,
                             if self.checking {
                                 "Checking..."
@@ -197,7 +198,7 @@ impl UpdatesState {
                 {
                     self.start_check();
                 }
-                if outline_pill_button(ui, "Open Releases").clicked()
+                if ghost_button_sm(ui, "Open Releases").clicked()
                     && let Err(err) = open_url(&releases_page_url())
                 {
                     feedback = Some((err, true));
