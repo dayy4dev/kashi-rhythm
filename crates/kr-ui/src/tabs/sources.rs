@@ -2,8 +2,8 @@ use kr_core::config::{LyricSource, source_label};
 use kr_core::sites::SITES;
 
 use crate::theme::{
-    TEXT_MUTED, TEXT_PRIMARY, chip_button, form_row, ghost_button, ghost_button_sm, section_card,
-    section_card_with_desc, segmented_bar, toggle_row,
+    chip_button, form_row, ghost_button, ghost_button_sm, section_card, section_card_with_desc,
+    segmented_bar, text_muted, text_primary, toggle_row,
 };
 use crate::{SettingsApp, fetch_media_sources};
 
@@ -73,12 +73,12 @@ impl SettingsApp {
                         egui::RichText::new(tr.media_app_filter)
                             .size(13.5)
                             .strong()
-                            .color(TEXT_PRIMARY),
+                            .color(text_primary()),
                     );
                     ui.label(
                         egui::RichText::new("Checked apps are ignored by the overlay.")
                             .size(12.0)
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -100,7 +100,7 @@ impl SettingsApp {
             if all_sources.is_empty() {
                 ui.label(
                     egui::RichText::new("No active media apps detected right now.")
-                        .color(TEXT_MUTED)
+                        .color(text_muted())
                         .italics()
                         .size(12.0),
                 );

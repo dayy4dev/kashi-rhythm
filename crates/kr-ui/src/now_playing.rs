@@ -1,29 +1,39 @@
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{Color32, Margin, Stroke, TextureHandle, Vec2};
 use kr_core::ipc::{read_overlay_enabled, send_overlay_enabled};
 
 use crate::theme::{
-    BORDER_SUBTLE, CARD_RADIUS, SURFACE_CARD, SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY,
+    CARD_RADIUS, border_subtle, surface_card, surface_elevated, text_muted, text_primary,
     toggle_switch,
 };
 
 struct TrackSnapshot {
     title: String,
     artist: String,
+    position_secs: f64,
+    duration_secs: f64,
+    playing: bool,
+    cover_bytes: Option<Vec<u8>>,
     cover_rgba: Option<(u32, u32, Vec<u8>)>,
+    cover_changed: bool,
 }
 
 pub(crate) struct NowPlayingCard {
     rx: Receiver<Option<TrackSnapshot>>,
-    title: Option<String>,
-    artist: Option<String>,
+    pub(crate) title: Option<String>,
+    pub(crate) artist: Option<String>,
+    pub(crate) position_secs: f64,
+    pub(crate) duration_secs: f64,
+    pub(crate) playing: bool,
+    pub(crate) cover_bytes: Option<Vec<u8>>,
+    pub(crate) cover_rev: u64,
     cover_tex: Option<TextureHandle>,
     overlay_enabled: bool,
-    last_ipc_poll: std::time::Instant,
+    last_ipc_poll: Instant,
 }
 
 impl NowPlayingCard {
@@ -41,25 +51,33 @@ impl NowPlayingCard {
                             return None;
                         }
                         let key = format!("{}|{}", np.title, np.artist);
-                        let cover_rgba = if key != last_key {
+                        let cover_changed = key != last_key;
+                        let (cover_bytes, cover_rgba) = if cover_changed {
                             last_key = key;
-                            s.cover_bytes(&[]).and_then(|bytes| {
-                                let img = image::load_from_memory(&bytes).ok()?;
-                                let thumb = img.resize_to_fill(
+                            let bytes = s.cover_bytes(&[]);
+                            let thumb = bytes.as_deref().and_then(|raw| {
+                                let img = image::load_from_memory(raw).ok()?;
+                                let t = img.resize_to_fill(
                                     64,
                                     64,
                                     image::imageops::FilterType::Triangle,
                                 );
-                                let rgba = thumb.to_rgba8();
+                                let rgba = t.to_rgba8();
                                 Some((rgba.width(), rgba.height(), rgba.into_raw()))
-                            })
+                            });
+                            (bytes, thumb)
                         } else {
-                            None
+                            (None, None)
                         };
                         Some(TrackSnapshot {
                             title: np.title,
                             artist: np.artist,
+                            position_secs: np.position_secs,
+                            duration_secs: np.duration_secs,
+                            playing: np.playing,
+                            cover_bytes,
                             cover_rgba,
+                            cover_changed,
                         })
                     });
                     if snap.is_none() {
@@ -68,7 +86,7 @@ impl NowPlayingCard {
                     if tx.send(snap).is_err() {
                         break;
                     }
-                    thread::sleep(Duration::from_secs(2));
+                    thread::sleep(Duration::from_millis(1200));
                 }
             });
         let overlay_enabled = read_overlay_enabled(data_dir).unwrap_or(true);
@@ -76,9 +94,14 @@ impl NowPlayingCard {
             rx,
             title: None,
             artist: None,
+            position_secs: 0.0,
+            duration_secs: 0.0,
+            playing: false,
+            cover_bytes: None,
+            cover_rev: 0,
             cover_tex: None,
             overlay_enabled,
-            last_ipc_poll: std::time::Instant::now(),
+            last_ipc_poll: Instant::now(),
         }
     }
 
@@ -90,33 +113,46 @@ impl NowPlayingCard {
         if let Some(opt) = latest {
             match opt {
                 Some(snap) => {
-                    let track_changed = self.title.as_deref() != Some(snap.title.as_str())
-                        || self.artist.as_deref() != Some(snap.artist.as_str());
                     self.title = Some(snap.title);
                     self.artist = Some(snap.artist);
-                    if let Some((w, h, raw)) = snap.cover_rgba {
-                        let img = egui::ColorImage::from_rgba_unmultiplied(
-                            [w as usize, h as usize],
-                            &raw,
-                        );
-                        self.cover_tex = Some(ctx.load_texture(
-                            "kr_sidebar_cover",
-                            img,
-                            egui::TextureOptions::LINEAR,
-                        ));
-                    } else if track_changed {
-                        self.cover_tex = None;
+                    self.position_secs = snap.position_secs;
+                    self.duration_secs = snap.duration_secs;
+                    self.playing = snap.playing;
+                    if snap.cover_changed {
+                        self.cover_bytes = snap.cover_bytes;
+                        self.cover_rev = self.cover_rev.wrapping_add(1);
+                        if let Some((w, h, raw)) = snap.cover_rgba {
+                            let img = egui::ColorImage::from_rgba_unmultiplied(
+                                [w as usize, h as usize],
+                                &raw,
+                            );
+                            self.cover_tex = Some(ctx.load_texture(
+                                "kr_sidebar_cover",
+                                img,
+                                egui::TextureOptions::LINEAR,
+                            ));
+                        } else {
+                            self.cover_tex = None;
+                        }
                     }
                 }
                 None => {
+                    let had_track = self.title.is_some();
                     self.title = None;
                     self.artist = None;
+                    self.position_secs = 0.0;
+                    self.duration_secs = 0.0;
+                    self.playing = false;
+                    self.cover_bytes = None;
                     self.cover_tex = None;
+                    if had_track {
+                        self.cover_rev = self.cover_rev.wrapping_add(1);
+                    }
                 }
             }
         }
         if self.last_ipc_poll.elapsed() >= Duration::from_secs(1) {
-            self.last_ipc_poll = std::time::Instant::now();
+            self.last_ipc_poll = Instant::now();
             if let Some(on) = read_overlay_enabled(data_dir) {
                 self.overlay_enabled = on;
             }
@@ -126,8 +162,8 @@ impl NowPlayingCard {
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, data_dir: &Path) -> Option<(String, bool)> {
         let mut feedback = None;
         egui::Frame::new()
-            .fill(SURFACE_CARD)
-            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+            .fill(surface_card())
+            .stroke(Stroke::new(1.0, border_subtle()))
             .corner_radius(CARD_RADIUS)
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
@@ -142,21 +178,16 @@ impl NowPlayingCard {
                             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                             Color32::WHITE,
                         );
-                        ui.painter().rect_stroke(
-                            cover_rect,
-                            5.0,
-                            Stroke::new(1.0, BORDER_SUBTLE),
-                            egui::StrokeKind::Inside,
-                        );
                     } else {
-                        ui.painter().rect_filled(cover_rect, 5.0, SURFACE_ELEVATED);
-                        ui.painter().rect_stroke(
-                            cover_rect,
-                            5.0,
-                            Stroke::new(1.0, BORDER_SUBTLE),
-                            egui::StrokeKind::Inside,
-                        );
+                        ui.painter()
+                            .rect_filled(cover_rect, 5.0, surface_elevated());
                     }
+                    ui.painter().rect_stroke(
+                        cover_rect,
+                        5.0,
+                        Stroke::new(1.0, border_subtle()),
+                        egui::StrokeKind::Inside,
+                    );
                     ui.add_space(2.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -169,16 +200,16 @@ impl NowPlayingCard {
                         ui.add(
                             egui::Label::new(egui::RichText::new(title).size(12.0).strong().color(
                                 if self.title.is_some() {
-                                    TEXT_PRIMARY
+                                    text_primary()
                                 } else {
-                                    TEXT_MUTED
+                                    text_muted()
                                 },
                             ))
                             .truncate(),
                         );
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(artist).size(11.0).color(TEXT_MUTED),
+                                egui::RichText::new(artist).size(11.0).color(text_muted()),
                             )
                             .truncate(),
                         );
@@ -187,7 +218,7 @@ impl NowPlayingCard {
 
                 ui.add_space(8.0);
                 let line = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-                ui.painter().rect_filled(line, 0.0, BORDER_SUBTLE);
+                ui.painter().rect_filled(line, 0.0, border_subtle());
                 ui.add_space(8.0);
 
                 ui.horizontal(|ui| {
@@ -199,7 +230,7 @@ impl NowPlayingCard {
                     ui.label(
                         egui::RichText::new(status_label)
                             .size(11.0)
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let resp = toggle_switch(ui, &mut self.overlay_enabled, true);

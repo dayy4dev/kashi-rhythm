@@ -6,7 +6,7 @@ use kr_core::updater::{
     open_url, releases_page_url,
 };
 
-use crate::theme::{DANGER_TEXT, TEXT_MUTED, accent_button_sm, ghost_button_sm, toggle_row};
+use crate::theme::{accent_button_sm, danger_text, ghost_button_sm, text_muted, toggle_row};
 
 pub struct UpdatesState {
     rx: Option<Receiver<UpdateStatus>>,
@@ -126,7 +126,7 @@ impl UpdatesState {
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(&self.status_text)
-                    .color(DANGER_TEXT)
+                    .color(danger_text())
                     .size(12.0),
             );
         }
@@ -136,7 +136,7 @@ impl UpdatesState {
                 ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new(&info.notes)
-                        .color(TEXT_MUTED)
+                        .color(text_muted())
                         .size(12.0),
                 );
             }

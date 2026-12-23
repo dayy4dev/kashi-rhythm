@@ -3,7 +3,7 @@ use std::path::Path;
 use kr_core::logs::{cache_file_count, clear_logs, log_path, log_size_bytes, read_tail};
 
 use crate::theme::{
-    BORDER_SUBTLE, STAGE_DARK, TEXT_MUTED, TEXT_SECONDARY, danger_ghost_button_sm, ghost_button_sm,
+    border_subtle, danger_ghost_button_sm, ghost_button_sm, stage_dark, text_muted, text_secondary,
 };
 
 #[derive(Default)]
@@ -54,21 +54,25 @@ impl LogsPanelState {
                 ui.label(
                     egui::RichText::new("Data folder")
                         .size(12.0)
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.label(
                     egui::RichText::new(data_dir.display().to_string())
                         .size(11.5)
-                        .color(TEXT_SECONDARY)
+                        .color(text_secondary())
                         .monospace(),
                 );
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Log file").size(12.0).color(TEXT_MUTED));
+                ui.label(
+                    egui::RichText::new("Log file")
+                        .size(12.0)
+                        .color(text_muted()),
+                );
                 ui.label(
                     egui::RichText::new(format!("{} ({kb:.1} KB)", path.display()))
                         .size(11.5)
-                        .color(TEXT_SECONDARY)
+                        .color(text_secondary())
                         .monospace(),
                 );
                 ui.end_row();
@@ -76,28 +80,32 @@ impl LogsPanelState {
                 ui.label(
                     egui::RichText::new("Cached lyrics")
                         .size(12.0)
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.label(
                     egui::RichText::new(format!("{} files", self.cache_count))
                         .size(12.0)
-                        .color(TEXT_SECONDARY),
+                        .color(text_secondary()),
                 );
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Platform").size(12.0).color(TEXT_MUTED));
+                ui.label(
+                    egui::RichText::new("Platform")
+                        .size(12.0)
+                        .color(text_muted()),
+                );
                 ui.label(
                     egui::RichText::new(kr_platform::current_platform().name())
                         .size(12.0)
-                        .color(TEXT_SECONDARY),
+                        .color(text_secondary()),
                 );
                 ui.end_row();
             });
 
         ui.add_space(12.0);
         egui::Frame::new()
-            .fill(STAGE_DARK)
-            .stroke(egui::Stroke::new(1.0, BORDER_SUBTLE))
+            .fill(stage_dark())
+            .stroke(egui::Stroke::new(1.0, border_subtle()))
             .corner_radius(8.0)
             .inner_margin(egui::Margin::symmetric(14, 12))
             .show(ui, |ui| {
@@ -115,7 +123,7 @@ impl LogsPanelState {
                             egui::Label::new(
                                 egui::RichText::new(content)
                                     .size(11.0)
-                                    .color(TEXT_SECONDARY)
+                                    .color(text_secondary())
                                     .monospace(),
                             )
                             .selectable(true),

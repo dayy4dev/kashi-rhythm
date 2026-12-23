@@ -1,6 +1,6 @@
 use crate::SettingsApp;
 use crate::theme::{
-    TEXT_MUTED, color_row, form_row, preview_stage_frame, section_card_toggle, slider_value_badge,
+    CARD_RADIUS, border_subtle, color_row, form_row, section_card_toggle, slider_value_badge,
 };
 
 impl SettingsApp {
@@ -8,77 +8,129 @@ impl SettingsApp {
         let tr = self.tr();
         let mut changed = false;
 
-        // Live Text FX Preview stage matching the prototype.
-        preview_stage_frame(ui, 108.0, |ui| {
-            ui.label(
-                egui::RichText::new("LIVE TEXT FX PREVIEW")
-                    .size(10.5)
-                    .color(TEXT_MUTED),
-            );
-            ui.add_space(10.0);
-            let sample = "Sample lyric line";
-            let font_id = egui::FontId::proportional(28.0);
-            let galley = ui.painter().layout_no_wrap(
-                sample.to_owned(),
-                font_id.clone(),
-                egui::Color32::WHITE,
-            );
-            let (rect, _) = ui
-                .allocate_exact_size(galley.size() + egui::vec2(24.0, 12.0), egui::Sense::hover());
-            let center = rect.center();
-            let p = ui.painter();
-
-            if self.cfg.glow.enabled && self.cfg.glow.intensity > 0.01 {
-                let a = (self.cfg.glow.intensity * 32.0).round().clamp(4.0, 72.0) as u8;
-                let glow_col = egui::Color32::from_rgba_unmultiplied(242, 211, 79, a);
-                for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0), (0.0, 0.0)] {
-                    p.text(
-                        center + egui::vec2(dx, dy),
-                        egui::Align2::CENTER_CENTER,
-                        sample,
-                        font_id.clone(),
-                        glow_col,
+        // Live Text FX Preview over a mid-tone stage so dark shadows, glow, and outline stay clearly visible.
+        let sample = self
+            .now_playing
+            .title
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Kashi Rhythm");
+        egui::Frame::new()
+            .fill(egui::Color32::from_rgb(0x2F, 0x33, 0x3B))
+            .stroke(egui::Stroke::new(1.0, border_subtle()))
+            .corner_radius(CARD_RADIUS)
+            .inner_margin(egui::Margin::symmetric(20, 18))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(108.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new("LIVE TEXT FX PREVIEW")
+                            .size(10.5)
+                            .color(egui::Color32::from_rgb(0xC8, 0xCC, 0xD4)),
                     );
-                }
-            }
-            if self.cfg.shadow.enabled && self.cfg.shadow.opacity > 0.01 {
-                let sc = self.cfg.shadow.color;
-                let sa = (self.cfg.shadow.opacity * 255.0).round().clamp(0.0, 255.0) as u8;
-                let s_col = egui::Color32::from_rgba_unmultiplied(sc.r, sc.g, sc.b, sa);
-                p.text(
-                    center
-                        + egui::vec2(
+                    ui.add_space(10.0);
+                    let font_id = egui::FontId::proportional(28.0);
+                    let galley = ui.painter().layout_no_wrap(
+                        sample.to_owned(),
+                        font_id.clone(),
+                        egui::Color32::WHITE,
+                    );
+                    let (rect, _) = ui.allocate_exact_size(
+                        galley.size() + egui::vec2(28.0, 16.0),
+                        egui::Sense::hover(),
+                    );
+                    let center = rect.center();
+                    let p = ui.painter();
+
+                    if self.cfg.glow.enabled && self.cfg.glow.intensity > 0.01 {
+                        let a = (self.cfg.glow.intensity * 36.0).round().clamp(6.0, 96.0) as u8;
+                        let spread = (self.cfg.glow.intensity * 2.5).clamp(1.0, 5.0);
+                        let glow_col = egui::Color32::from_rgba_unmultiplied(242, 211, 79, a);
+                        for (dx, dy) in [
+                            (-spread, 0.0),
+                            (spread, 0.0),
+                            (0.0, -spread),
+                            (0.0, spread),
+                            (-spread * 0.7, -spread * 0.7),
+                            (spread * 0.7, spread * 0.7),
+                        ] {
+                            p.text(
+                                center + egui::vec2(dx, dy),
+                                egui::Align2::CENTER_CENTER,
+                                sample,
+                                font_id.clone(),
+                                glow_col,
+                            );
+                        }
+                    }
+                    if self.cfg.shadow.enabled && self.cfg.shadow.opacity > 0.01 {
+                        let sc = self.cfg.shadow.color;
+                        let base_offset = egui::vec2(
                             self.cfg.shadow.offset_x as f32,
                             self.cfg.shadow.offset_y as f32,
-                        ),
-                    egui::Align2::CENTER_CENTER,
-                    sample,
-                    font_id.clone(),
-                    s_col,
-                );
-            }
-            if self.cfg.outline.enabled && self.cfg.outline.width > 0.05 {
-                let oc = self.cfg.outline.color;
-                let o_col = egui::Color32::from_rgb(oc.r, oc.g, oc.b);
-                let w = self.cfg.outline.width.min(3.0);
-                for (dx, dy) in [(-w, 0.0), (w, 0.0), (0.0, -w), (0.0, w)] {
+                        );
+                        let blur = self.cfg.shadow.blur.clamp(0.0, 2.0);
+                        if blur < 0.15 {
+                            let sa =
+                                (self.cfg.shadow.opacity * 255.0).round().clamp(0.0, 255.0) as u8;
+                            p.text(
+                                center + base_offset,
+                                egui::Align2::CENTER_CENTER,
+                                sample,
+                                font_id.clone(),
+                                egui::Color32::from_rgba_unmultiplied(sc.r, sc.g, sc.b, sa),
+                            );
+                        } else {
+                            let r = blur * 2.8;
+                            let per_tap_a =
+                                (self.cfg.shadow.opacity * 55.0).round().clamp(4.0, 90.0) as u8;
+                            let s_col =
+                                egui::Color32::from_rgba_unmultiplied(sc.r, sc.g, sc.b, per_tap_a);
+                            for (dx, dy) in [
+                                (0.0, 0.0),
+                                (-r, 0.0),
+                                (r, 0.0),
+                                (0.0, -r),
+                                (0.0, r),
+                                (-r * 0.7, -r * 0.7),
+                                (r * 0.7, -r * 0.7),
+                                (-r * 0.7, r * 0.7),
+                                (r * 0.7, r * 0.7),
+                            ] {
+                                p.text(
+                                    center + base_offset + egui::vec2(dx, dy),
+                                    egui::Align2::CENTER_CENTER,
+                                    sample,
+                                    font_id.clone(),
+                                    s_col,
+                                );
+                            }
+                        }
+                    }
+                    if self.cfg.outline.enabled && self.cfg.outline.width > 0.05 {
+                        let oc = self.cfg.outline.color;
+                        let o_col = egui::Color32::from_rgb(oc.r, oc.g, oc.b);
+                        let w = self.cfg.outline.width.min(3.0);
+                        for (dx, dy) in [(-w, 0.0), (w, 0.0), (0.0, -w), (0.0, w)] {
+                            p.text(
+                                center + egui::vec2(dx, dy),
+                                egui::Align2::CENTER_CENTER,
+                                sample,
+                                font_id.clone(),
+                                o_col,
+                            );
+                        }
+                    }
                     p.text(
-                        center + egui::vec2(dx, dy),
+                        center,
                         egui::Align2::CENTER_CENTER,
                         sample,
-                        font_id.clone(),
-                        o_col,
+                        font_id,
+                        egui::Color32::WHITE,
                     );
-                }
-            }
-            p.text(
-                center,
-                egui::Align2::CENTER_CENTER,
-                sample,
-                font_id,
-                egui::Color32::WHITE,
-            );
-        });
+                });
+            });
 
         ui.add_space(14.0);
         let (toggled, reset) = section_card_toggle(

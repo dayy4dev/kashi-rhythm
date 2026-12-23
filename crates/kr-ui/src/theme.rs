@@ -1,56 +1,229 @@
-use egui::{Color32, CornerRadius, Margin, Rect, Sense, Stroke, Vec2};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use egui::{Color32, CornerRadius, Id, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 use kr_core::config::RgbColor;
 
-// Neutral Studio Dark tokens (WCAG AA verified across all text pairings).
-pub const BG_BASE: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
-pub const SURFACE_SIDEBAR: Color32 = Color32::from_rgb(0x17, 0x17, 0x17);
-pub const SURFACE_CARD: Color32 = Color32::from_rgb(0x1B, 0x1B, 0x1B);
-pub const SURFACE_ELEVATED: Color32 = Color32::from_rgb(0x23, 0x23, 0x23);
-pub const SURFACE_STRONG: Color32 = Color32::from_rgb(0x2B, 0x2B, 0x2B);
-pub const STAGE_DARK: Color32 = Color32::from_rgb(0x10, 0x10, 0x10);
-pub const PREVIEW_BG: Color32 = Color32::from_rgb(0x11, 0x11, 0x11);
-
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 19);
-pub const BORDER_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
-pub const BORDER_FOCUS: Color32 = Color32::from_rgba_unmultiplied_const(237, 237, 237, 170);
-
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xED, 0xED, 0xED);
-pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xB4, 0xB4, 0xB4);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x94, 0x94, 0x94);
-
-pub const ACCENT: Color32 = Color32::from_rgb(0xED, 0xED, 0xED);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-pub const ACCENT_INK: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
-
-pub const DANGER_TEXT: Color32 = Color32::from_rgb(0xE9, 0x9A, 0x9C);
-pub const DANGER_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(229, 107, 111, 72);
-pub const DANGER_HOVER_BG: Color32 = Color32::from_rgba_unmultiplied_const(229, 107, 111, 31);
-
-pub const SUCCESS: Color32 = Color32::from_rgb(0x6F, 0xCF, 0x97);
-pub const WARN: Color32 = Color32::from_rgb(0xD9, 0xA4, 0x41);
-pub const WARN_BG: Color32 = Color32::from_rgba_unmultiplied_const(217, 164, 65, 36);
-pub const WARN_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(217, 164, 65, 72);
+static DARK_MODE: AtomicBool = AtomicBool::new(true);
 
 pub const SIDEBAR_WIDTH: f32 = 220.0;
 pub const CARD_RADIUS: f32 = 10.0;
 pub const CONTROL_RADIUS: f32 = 7.0;
 pub const INNER_RADIUS: f32 = 5.0;
-pub const PILL_RADIUS: f32 = 999.0;
 
-pub const SWITCH_TRACK_OFF: Color32 = Color32::from_rgb(0x2E, 0x2E, 0x2E);
-pub const SWITCH_THUMB_OFF: Color32 = Color32::from_rgb(0x9A, 0x9A, 0x9A);
-pub const NAV_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 12);
+pub fn is_dark() -> bool {
+    DARK_MODE.load(Ordering::Relaxed)
+}
+
+pub fn bg_base() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x14, 0x14, 0x14)
+    } else {
+        Color32::from_rgb(0xF7, 0xF6, 0xF4)
+    }
+}
+
+pub fn surface_sidebar() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x17, 0x17, 0x17)
+    } else {
+        Color32::from_rgb(0xEF, 0xEC, 0xE8)
+    }
+}
+
+pub fn surface_card() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x1B, 0x1B, 0x1B)
+    } else {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    }
+}
+
+pub fn surface_elevated() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x23, 0x23, 0x23)
+    } else {
+        Color32::from_rgb(0xF1, 0xEF, 0xEA)
+    }
+}
+
+pub fn surface_strong() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x2B, 0x2B, 0x2B)
+    } else {
+        Color32::from_rgb(0xE5, 0xE1, 0xDA)
+    }
+}
+
+pub fn stage_dark() -> Color32 {
+    Color32::from_rgb(0x10, 0x10, 0x10)
+}
+
+pub fn preview_bg() -> Color32 {
+    Color32::from_rgb(0x1A, 0x1A, 0x1E)
+}
+
+pub fn border_subtle() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 19)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 22)
+    }
+}
+
+pub fn border_hover() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 36)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 44)
+    }
+}
+
+pub fn border_focus() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(237, 237, 237, 170)
+    } else {
+        Color32::from_rgba_unmultiplied(24, 24, 24, 150)
+    }
+}
+
+pub fn text_primary() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0xED, 0xED, 0xED)
+    } else {
+        Color32::from_rgb(0x18, 0x18, 0x18)
+    }
+}
+
+pub fn text_secondary() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0xB4, 0xB4, 0xB4)
+    } else {
+        Color32::from_rgb(0x4A, 0x4A, 0x4A)
+    }
+}
+
+pub fn text_muted() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x94, 0x94, 0x94)
+    } else {
+        Color32::from_rgb(0x63, 0x63, 0x63)
+    }
+}
+
+pub fn accent() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0xED, 0xED, 0xED)
+    } else {
+        Color32::from_rgb(0x18, 0x18, 0x18)
+    }
+}
+
+pub fn accent_hover() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    } else {
+        Color32::from_rgb(0x00, 0x00, 0x00)
+    }
+}
+
+pub fn accent_ink() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x14, 0x14, 0x14)
+    } else {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    }
+}
+
+pub fn danger_text() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0xE9, 0x9A, 0x9C)
+    } else {
+        Color32::from_rgb(0xB4, 0x23, 0x18)
+    }
+}
+
+pub fn danger_border() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(229, 107, 111, 72)
+    } else {
+        Color32::from_rgba_unmultiplied(180, 35, 24, 90)
+    }
+}
+
+pub fn danger_hover_bg() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(229, 107, 111, 31)
+    } else {
+        Color32::from_rgba_unmultiplied(180, 35, 24, 24)
+    }
+}
+
+pub fn success() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x6F, 0xCF, 0x97)
+    } else {
+        Color32::from_rgb(0x06, 0x76, 0x47)
+    }
+}
+
+pub fn warn() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0xD9, 0xA4, 0x41)
+    } else {
+        Color32::from_rgb(0x9A, 0x67, 0x00)
+    }
+}
+
+pub fn warn_bg() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(217, 164, 65, 36)
+    } else {
+        Color32::from_rgba_unmultiplied(154, 103, 0, 24)
+    }
+}
+
+pub fn warn_border() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(217, 164, 65, 72)
+    } else {
+        Color32::from_rgba_unmultiplied(154, 103, 0, 80)
+    }
+}
+
+pub fn switch_track_off() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x2E, 0x2E, 0x2E)
+    } else {
+        Color32::from_rgb(0xD6, 0xD2, 0xCC)
+    }
+}
+
+pub fn switch_thumb_off() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x9A, 0x9A, 0x9A)
+    } else {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    }
+}
+
+pub fn nav_hover() -> Color32 {
+    if is_dark() {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 12)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+    }
+}
 
 pub fn divider(ui: &mut egui::Ui) {
     ui.add_space(6.0);
     let rect = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-    ui.painter().rect_filled(rect, 0.0, BORDER_SUBTLE);
+    ui.painter().rect_filled(rect, 0.0, border_subtle());
     ui.add_space(6.0);
 }
 
 pub fn hairline(ui: &mut egui::Ui) {
     let rect = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-    ui.painter().rect_filled(rect, 0.0, BORDER_SUBTLE);
+    ui.painter().rect_filled(rect, 0.0, border_subtle());
 }
 
 pub fn accent_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
@@ -64,12 +237,12 @@ pub fn accent_button_sm(ui: &mut egui::Ui, label: &str) -> egui::Response {
 fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egui::Response {
     let enabled = ui.is_enabled();
     let (fill, fg, stroke) = if enabled {
-        (ACCENT, ACCENT_INK, Stroke::NONE)
+        (accent(), accent_ink(), Stroke::NONE)
     } else {
         (
-            SURFACE_ELEVATED,
-            TEXT_MUTED,
-            Stroke::new(1.0, BORDER_SUBTLE),
+            surface_elevated(),
+            text_muted(),
+            Stroke::new(1.0, border_subtle()),
         )
     };
     let resp = ui.add(
@@ -83,7 +256,7 @@ fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egu
         ui.painter().rect_stroke(
             resp.rect,
             CONTROL_RADIUS,
-            Stroke::new(1.0, ACCENT_HOVER),
+            Stroke::new(1.0, accent_hover()),
             egui::StrokeKind::Inside,
         );
     }
@@ -91,7 +264,7 @@ fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egu
         ui.painter().rect_stroke(
             resp.rect.expand(1.5),
             CONTROL_RADIUS + 1.0,
-            Stroke::new(1.5, BORDER_FOCUS),
+            Stroke::new(1.5, border_focus()),
             egui::StrokeKind::Outside,
         );
     }
@@ -112,11 +285,19 @@ pub fn ghost_button_sm(ui: &mut egui::Ui, label: &str) -> egui::Response {
 
 fn ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egui::Response {
     let enabled = ui.is_enabled();
-    let fg = if enabled { TEXT_PRIMARY } else { TEXT_MUTED };
+    let fg = if enabled {
+        text_primary()
+    } else {
+        text_muted()
+    };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(size).color(fg))
-            .fill(if enabled { SURFACE_ELEVATED } else { BG_BASE })
-            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+            .fill(if enabled {
+                surface_elevated()
+            } else {
+                bg_base()
+            })
+            .stroke(Stroke::new(1.0, border_subtle()))
             .min_size(Vec2::new(0.0, h))
             .corner_radius(CONTROL_RADIUS),
     );
@@ -124,7 +305,7 @@ fn ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egui
         ui.painter().rect_stroke(
             resp.rect.expand(1.5),
             CONTROL_RADIUS + 1.0,
-            Stroke::new(1.5, BORDER_FOCUS),
+            Stroke::new(1.5, border_focus()),
             egui::StrokeKind::Outside,
         );
     }
@@ -146,9 +327,9 @@ pub fn danger_ghost_button_sm(ui: &mut egui::Ui, label: &str) -> egui::Response 
 fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egui::Response {
     let enabled = ui.is_enabled();
     let (fg, stroke) = if enabled {
-        (DANGER_TEXT, Stroke::new(1.0, DANGER_BORDER))
+        (danger_text(), Stroke::new(1.0, danger_border()))
     } else {
-        (TEXT_MUTED, Stroke::new(1.0, BORDER_SUBTLE))
+        (text_muted(), Stroke::new(1.0, border_subtle()))
     };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(size).color(fg))
@@ -159,20 +340,20 @@ fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) 
     );
     if enabled && resp.hovered() {
         ui.painter()
-            .rect_filled(resp.rect, CONTROL_RADIUS, DANGER_HOVER_BG);
+            .rect_filled(resp.rect, CONTROL_RADIUS, danger_hover_bg());
         ui.painter().text(
             resp.rect.center(),
             egui::Align2::CENTER_CENTER,
             label,
             egui::FontId::proportional(size),
-            DANGER_TEXT,
+            danger_text(),
         );
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(
             resp.rect.expand(1.5),
             CONTROL_RADIUS + 1.0,
-            Stroke::new(1.5, BORDER_FOCUS),
+            Stroke::new(1.5, border_focus()),
             egui::StrokeKind::Outside,
         );
     }
@@ -185,9 +366,13 @@ fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) 
 
 pub fn chip_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
     let (fill, fg, stroke) = if active {
-        (SURFACE_STRONG, TEXT_PRIMARY, Stroke::new(1.0, BORDER_HOVER))
+        (
+            surface_strong(),
+            text_primary(),
+            Stroke::new(1.0, border_hover()),
+        )
     } else {
-        (BG_BASE, TEXT_MUTED, Stroke::new(1.0, BORDER_SUBTLE))
+        (bg_base(), text_muted(), Stroke::new(1.0, border_subtle()))
     };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(11.5).color(fg))
@@ -200,7 +385,7 @@ pub fn chip_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Respon
         ui.painter().rect_stroke(
             resp.rect.expand(1.5),
             CONTROL_RADIUS + 1.0,
-            Stroke::new(1.5, BORDER_FOCUS),
+            Stroke::new(1.5, border_focus()),
             egui::StrokeKind::Outside,
         );
     }
@@ -209,18 +394,18 @@ pub fn chip_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Respon
 
 pub fn status_badge(ui: &mut egui::Ui, label: &str) {
     egui::Frame::new()
-        .fill(WARN_BG)
-        .stroke(Stroke::new(1.0, WARN_BORDER))
+        .fill(warn_bg())
+        .stroke(Stroke::new(1.0, warn_border()))
         .corner_radius(INNER_RADIUS)
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(label).size(11.0).strong().color(WARN));
+            ui.label(egui::RichText::new(label).size(11.0).strong().color(warn()));
         });
 }
 
 pub fn pill_tag(ui: &mut egui::Ui, label: &str) {
     egui::Frame::new()
-        .fill(SURFACE_STRONG)
+        .fill(surface_strong())
         .corner_radius(INNER_RADIUS)
         .inner_margin(Margin::symmetric(9, 3))
         .show(ui, |ui| {
@@ -228,12 +413,11 @@ pub fn pill_tag(ui: &mut egui::Ui, label: &str) {
                 egui::RichText::new(label)
                     .size(11.5)
                     .strong()
-                    .color(TEXT_PRIMARY),
+                    .color(text_primary()),
             );
         });
 }
 
-/// Accessible pill toggle switch matching the Neutral Studio Dark prototype.
 pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Response {
     let desired = if small {
         Vec2::new(30.0, 17.0)
@@ -250,20 +434,20 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
     }
     let anim = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
     let track_fill = if !enabled {
-        SURFACE_ELEVATED
+        surface_elevated()
     } else if *on {
-        ACCENT
+        accent()
     } else {
-        SWITCH_TRACK_OFF
+        switch_track_off()
     };
     let track_stroke = if !enabled {
-        Stroke::new(1.0, BORDER_SUBTLE)
+        Stroke::new(1.0, border_subtle())
     } else if *on {
-        Stroke::new(1.0, ACCENT)
+        Stroke::new(1.0, accent())
     } else if resp.hovered() {
-        Stroke::new(1.0, BORDER_HOVER)
+        Stroke::new(1.0, border_hover())
     } else {
-        Stroke::new(1.0, BORDER_SUBTLE)
+        Stroke::new(1.0, border_subtle())
     };
     let p = ui.painter();
     p.rect_filled(rect, desired.y * 0.5, track_fill);
@@ -281,11 +465,11 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
         anim,
     );
     let thumb_col = if !enabled {
-        TEXT_MUTED
+        text_muted()
     } else if *on {
-        ACCENT_INK
+        accent_ink()
     } else {
-        SWITCH_THUMB_OFF
+        switch_thumb_off()
     };
     p.circle_filled(egui::pos2(cx, rect.center().y), thumb_d * 0.5, thumb_col);
 
@@ -293,7 +477,7 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
         p.rect_stroke(
             rect.expand(2.0),
             desired.y * 0.5 + 2.0,
-            Stroke::new(1.5, BORDER_FOCUS),
+            Stroke::new(1.5, border_focus()),
             egui::StrokeKind::Outside,
         );
     }
@@ -304,7 +488,6 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
     })
 }
 
-/// Label + optional description on the left, toggle switch on the right.
 pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Option<&str>) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -314,13 +497,13 @@ pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Optio
                 egui::RichText::new(title)
                     .size(12.5)
                     .color(if ui.is_enabled() {
-                        TEXT_PRIMARY
+                        text_primary()
                     } else {
-                        TEXT_MUTED
+                        text_muted()
                     }),
             );
             if let Some(sub) = subtitle {
-                ui.label(egui::RichText::new(sub).size(11.5).color(TEXT_MUTED));
+                ui.label(egui::RichText::new(sub).size(11.5).color(text_muted()));
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -330,7 +513,6 @@ pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Optio
     changed
 }
 
-/// Two-column form row with a consistent 180px label column.
 pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         let label_w = 176.0_f32.min((ui.available_width() * 0.34).max(110.0));
@@ -338,7 +520,11 @@ pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut eg
             Vec2::new(label_w, 28.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.label(egui::RichText::new(label).size(12.5).color(TEXT_SECONDARY));
+                ui.label(
+                    egui::RichText::new(label)
+                        .size(12.5)
+                        .color(text_secondary()),
+                );
             },
         );
         ui.add_space(12.0);
@@ -348,7 +534,6 @@ pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut eg
     });
 }
 
-/// Segmented control bar matching `.segmented` from the prototype.
 pub fn segmented_bar<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     current: &mut T,
@@ -356,8 +541,8 @@ pub fn segmented_bar<T: Copy + PartialEq>(
 ) -> bool {
     let mut changed = false;
     egui::Frame::new()
-        .fill(BG_BASE)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .fill(bg_base())
+        .stroke(Stroke::new(1.0, border_subtle()))
         .corner_radius(CONTROL_RADIUS)
         .inner_margin(Margin::same(2))
         .show(ui, |ui| {
@@ -366,9 +551,9 @@ pub fn segmented_bar<T: Copy + PartialEq>(
                 for &(value, label) in options {
                     let active = *current == value;
                     let (fill, fg) = if active {
-                        (SURFACE_STRONG, TEXT_PRIMARY)
+                        (surface_strong(), text_primary())
                     } else {
-                        (Color32::TRANSPARENT, TEXT_SECONDARY)
+                        (Color32::TRANSPARENT, text_secondary())
                     };
                     let resp = ui
                         .add(
@@ -383,7 +568,7 @@ pub fn segmented_bar<T: Copy + PartialEq>(
                         ui.painter().rect_stroke(
                             resp.rect,
                             INNER_RADIUS,
-                            Stroke::new(1.5, BORDER_FOCUS),
+                            Stroke::new(1.5, border_focus()),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -412,18 +597,17 @@ pub fn section_card_with_desc(
             egui::RichText::new(title)
                 .size(13.5)
                 .strong()
-                .color(TEXT_PRIMARY),
+                .color(text_primary()),
         );
         if let Some(d) = desc {
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(d).size(12.0).color(TEXT_MUTED));
+            ui.label(egui::RichText::new(d).size(12.0).color(text_muted()));
         }
         ui.add_space(12.0);
         add_contents(ui);
     });
 }
 
-/// Card header with title + inline toggle on the left and a Reset button on the right.
 pub fn section_card_toggle(
     ui: &mut egui::Ui,
     title: &str,
@@ -439,7 +623,7 @@ pub fn section_card_toggle(
                 egui::RichText::new(title)
                     .size(13.5)
                     .strong()
-                    .color(TEXT_PRIMARY),
+                    .color(text_primary()),
             );
             ui.add_space(6.0);
             toggled = toggle_switch(ui, enabled, false).changed();
@@ -459,8 +643,8 @@ pub fn section_card_toggle(
 
 pub fn card_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(SURFACE_CARD)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .fill(surface_card())
+        .stroke(Stroke::new(1.0, border_subtle()))
         .corner_radius(CARD_RADIUS)
         .inner_margin(Margin::symmetric(20, 18))
         .show(ui, |ui| {
@@ -475,10 +659,10 @@ pub fn preview_stage_frame(
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
     egui::Frame::new()
-        .fill(PREVIEW_BG)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .fill(preview_bg())
+        .stroke(Stroke::new(1.0, border_subtle()))
         .corner_radius(CARD_RADIUS)
-        .inner_margin(Margin::symmetric(20, 18))
+        .inner_margin(Margin::symmetric(20, 16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.set_min_height(min_h);
@@ -498,7 +682,7 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
         }
         ui.label(
             egui::RichText::new(color.to_hex())
-                .color(TEXT_SECONDARY)
+                .color(text_secondary())
                 .size(11.5)
                 .monospace(),
         );
@@ -508,15 +692,15 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
 
 pub fn slider_value_badge(ui: &mut egui::Ui, text: &str) {
     egui::Frame::new()
-        .fill(BG_BASE)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .fill(bg_base())
+        .stroke(Stroke::new(1.0, border_subtle()))
         .corner_radius(INNER_RADIUS)
         .inner_margin(Margin::symmetric(7, 2))
         .show(ui, |ui| {
             ui.label(
                 egui::RichText::new(text)
                     .size(11.5)
-                    .color(TEXT_SECONDARY)
+                    .color(text_secondary())
                     .monospace(),
             );
         });
@@ -524,32 +708,52 @@ pub fn slider_value_badge(ui: &mut egui::Ui, text: &str) {
 
 pub fn kbd_badge(ui: &mut egui::Ui, label: &str) {
     egui::Frame::new()
-        .fill(SURFACE_ELEVATED)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .fill(surface_elevated())
+        .stroke(Stroke::new(1.0, border_subtle()))
         .corner_radius(4.0)
         .inner_margin(Margin::symmetric(5, 1))
         .show(ui, |ui| {
             ui.label(
                 egui::RichText::new(label)
                     .size(10.5)
-                    .color(TEXT_SECONDARY)
+                    .color(text_secondary())
                     .monospace(),
             );
         });
 }
 
-/// Draw a small play-triangle brand mark inside a rounded `#EDEDED` square.
-pub fn draw_brand_mark(ui: &mut egui::Ui, size: f32) -> Rect {
+/// Renders the real embedded Kashi Rhythm icon (`assets/icon_64.png`).
+pub fn draw_app_icon(ui: &mut egui::Ui, size: f32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(rect, 6.0, ACCENT);
-    let c = rect.center();
-    let tri = vec![
-        egui::pos2(c.x - size * 0.16, c.y - size * 0.24),
-        egui::pos2(c.x + size * 0.24, c.y),
-        egui::pos2(c.x - size * 0.16, c.y + size * 0.24),
-    ];
-    p.add(egui::Shape::convex_polygon(tri, ACCENT_INK, Stroke::NONE));
+    let cache_id = Id::unique("kr_sidebar_icon_tex");
+    let tex = if let Some(existing) = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureHandle>(cache_id))
+    {
+        Some(existing)
+    } else {
+        let bytes = include_bytes!("../../../assets/icon_64.png");
+        image::load_from_memory(bytes).ok().map(|img| {
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            let ci =
+                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw());
+            let handle = ui
+                .ctx()
+                .load_texture("kr_app_icon", ci, egui::TextureOptions::LINEAR);
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(cache_id, handle.clone()));
+            handle
+        })
+    };
+    if let Some(t) = tex {
+        ui.painter().image(
+            t.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
     rect
 }
 
@@ -601,49 +805,64 @@ fn load_cjk_fallbacks(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-pub fn apply_theme(ctx: &egui::Context) {
+pub fn apply_theme(ctx: &egui::Context, dark: bool) {
     load_cjk_fallbacks(ctx);
-    apply_visuals(ctx);
+    apply_visuals(ctx, dark);
 }
 
-pub fn apply_visuals(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = BG_BASE;
-    visuals.window_fill = SURFACE_CARD;
-    visuals.extreme_bg_color = BG_BASE;
-    visuals.faint_bg_color = SURFACE_ELEVATED;
-    visuals.window_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.window_corner_radius = CornerRadius::same(10);
-    visuals.selection.bg_fill = SURFACE_STRONG;
-    visuals.selection.stroke = Stroke::new(1.0, TEXT_PRIMARY);
+pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
+    DARK_MODE.store(dark, Ordering::Relaxed);
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    let bg = bg_base();
+    let card = surface_card();
+    let elev = surface_elevated();
+    let strong = surface_strong();
+    let b_sub = border_subtle();
+    let b_hov = border_hover();
+    let b_foc = border_focus();
+    let tx_p = text_primary();
+    let tx_s = text_secondary();
 
-    visuals.widgets.noninteractive.bg_fill = SURFACE_CARD;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_SECONDARY);
+    visuals.panel_fill = bg;
+    visuals.window_fill = card;
+    visuals.extreme_bg_color = bg;
+    visuals.faint_bg_color = elev;
+    visuals.window_stroke = Stroke::new(1.0, b_sub);
+    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.selection.bg_fill = strong;
+    visuals.selection.stroke = Stroke::new(1.0, tx_p);
+
+    visuals.widgets.noninteractive.bg_fill = card;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, b_sub);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, tx_s);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
 
-    visuals.widgets.inactive.bg_fill = BG_BASE;
-    visuals.widgets.inactive.weak_bg_fill = SURFACE_ELEVATED;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.inactive.bg_fill = bg;
+    visuals.widgets.inactive.weak_bg_fill = elev;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, b_sub);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, tx_p);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
 
-    visuals.widgets.hovered.bg_fill = SURFACE_STRONG;
-    visuals.widgets.hovered.weak_bg_fill = SURFACE_STRONG;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, BORDER_HOVER);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.hovered.bg_fill = strong;
+    visuals.widgets.hovered.weak_bg_fill = strong;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, b_hov);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, tx_p);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
 
-    visuals.widgets.active.bg_fill = SURFACE_STRONG;
-    visuals.widgets.active.weak_bg_fill = SURFACE_STRONG;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, BORDER_FOCUS);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.active.bg_fill = strong;
+    visuals.widgets.active.weak_bg_fill = strong;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, b_foc);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, tx_p);
     visuals.widgets.active.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
 
-    visuals.widgets.open.bg_fill = SURFACE_ELEVATED;
-    visuals.widgets.open.weak_bg_fill = SURFACE_ELEVATED;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, BORDER_HOVER);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.open.bg_fill = elev;
+    visuals.widgets.open.weak_bg_fill = elev;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, b_hov);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0, tx_p);
     visuals.widgets.open.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
 
     visuals.slider_trailing_fill = true;

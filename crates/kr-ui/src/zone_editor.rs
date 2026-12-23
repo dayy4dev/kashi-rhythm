@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use kr_core::profiles::{ForbiddenZone, GameProfile, ProfileStore, capture_path};
 
 use crate::theme::{
-    BORDER_SUBTLE, STAGE_DARK, TEXT_MUTED, accent_button_sm, ghost_button_sm, kbd_badge,
+    accent_button_sm, border_subtle, ghost_button_sm, kbd_badge, stage_dark, text_muted,
 };
 
 const MIN_ZONE_SIZE: f32 = 0.04;
@@ -302,7 +302,7 @@ impl ZoneEditorState {
             ui.allocate_exact_size(egui::vec2(avail_w, canvas_h), egui::Sense::drag());
 
         let painter = ui.painter_at(canvas_rect);
-        painter.rect_filled(canvas_rect, 8.0, STAGE_DARK);
+        painter.rect_filled(canvas_rect, 8.0, stage_dark());
         if let Some(ref tex) = self.bg_texture {
             painter.image(
                 tex.id(),
@@ -328,7 +328,7 @@ impl ZoneEditorState {
         painter.rect_stroke(
             canvas_rect,
             8.0,
-            egui::Stroke::new(1.0, BORDER_SUBTLE),
+            egui::Stroke::new(1.0, border_subtle()),
             egui::StrokeKind::Inside,
         );
 
@@ -571,19 +571,19 @@ impl ZoneEditorState {
             ui.label(
                 egui::RichText::new("Applies in Edit mode only. Press")
                     .size(11.5)
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
             kbd_badge(ui, "Ctrl+Alt+E");
             ui.label(
                 egui::RichText::new("in-game to capture its HUD,")
                     .size(11.5)
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
             kbd_badge(ui, "Ctrl+Alt+Z");
             ui.label(
                 egui::RichText::new("to preview.")
                     .size(11.5)
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
         });
 

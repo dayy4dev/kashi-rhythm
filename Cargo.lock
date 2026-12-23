@@ -2013,6 +2013,7 @@ dependencies = [
  "image",
  "kr-core",
  "kr-platform",
+ "kr-render",
 ]
 
 [[package]]

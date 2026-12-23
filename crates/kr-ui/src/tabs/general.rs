@@ -4,8 +4,8 @@ use kr_core::config::{
 
 use crate::SettingsApp;
 use crate::theme::{
-    TEXT_MUTED, chip_button, divider, form_row, pill_tag, section_card, segmented_bar,
-    slider_value_badge, toggle_row,
+    chip_button, divider, form_row, pill_tag, section_card, segmented_bar, slider_value_badge,
+    text_muted, toggle_row,
 };
 
 impl SettingsApp {
@@ -92,7 +92,7 @@ impl SettingsApp {
                                     ui.label(
                                         egui::RichText::new("Recommended")
                                             .size(11.5)
-                                            .color(TEXT_MUTED),
+                                            .color(text_muted()),
                                     );
                                     for &font in RECOMMENDED_FONTS {
                                         if self
@@ -111,7 +111,7 @@ impl SettingsApp {
                                     ui.label(
                                         egui::RichText::new("All installed fonts")
                                             .size(11.5)
-                                            .color(TEXT_MUTED),
+                                            .color(text_muted()),
                                     );
                                 }
                                 let mut any = false;
@@ -131,7 +131,7 @@ impl SettingsApp {
                                 if !any {
                                     ui.label(
                                         egui::RichText::new("No matching fonts")
-                                            .color(TEXT_MUTED)
+                                            .color(text_muted())
                                             .italics(),
                                     );
                                 }
@@ -175,7 +175,7 @@ impl SettingsApp {
                             ui.label(
                                 egui::RichText::new(&self.monitors[0].label)
                                     .size(12.0)
-                                    .color(TEXT_MUTED),
+                                    .color(text_muted()),
                             );
                         } else {
                             if chip_button(ui, "Primary", self.cfg.screen.is_empty()).clicked() {

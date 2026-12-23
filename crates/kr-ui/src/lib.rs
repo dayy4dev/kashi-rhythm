@@ -3,6 +3,7 @@ pub mod logs_panel;
 mod now_playing;
 pub mod position_editor;
 mod presets_ui;
+mod preview;
 mod tabs;
 mod theme;
 mod title_bar;
@@ -17,9 +18,10 @@ use kr_core::ipc::{default_data_dir, send_preview_signal};
 use kr_core::presets::PresetStore;
 
 use crate::theme::{
-    BG_BASE, BORDER_FOCUS, BORDER_SUBTLE, CONTROL_RADIUS, DANGER_TEXT, NAV_HOVER, SIDEBAR_WIDTH,
-    SUCCESS, SURFACE_ELEVATED, SURFACE_SIDEBAR, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-    accent_button, apply_theme, draw_brand_mark, ghost_button, hairline, section_card,
+    CONTROL_RADIUS, SIDEBAR_WIDTH, accent_button, apply_theme, apply_visuals, bg_base,
+    border_focus, border_subtle, danger_text, draw_app_icon, ghost_button, hairline, nav_hover,
+    section_card, success, surface_elevated, surface_sidebar, text_muted, text_primary,
+    text_secondary, warn,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +76,7 @@ pub(crate) struct SettingsApp {
     pub(crate) logs_panel: logs_panel::LogsPanelState,
     pub(crate) updates: updates::UpdatesState,
     now_playing: now_playing::NowPlayingCard,
+    notch_preview: preview::LiveNotchPreview,
     pub(crate) tab: Tab,
     pub(crate) dirty_since: Option<Instant>,
     pub(crate) status: String,
@@ -96,7 +99,7 @@ impl SettingsApp {
         let presets = PresetStore::load(&presets_path);
         let cfg = Config::load_from_path(&cfg_path);
         let active_preset = presets.find_matching(&cfg);
-        apply_theme(&cc.egui_ctx);
+        apply_theme(&cc.egui_ctx, cfg.settings_dark);
         let platform = kr_platform::current_platform();
         let monitors = platform.monitors();
         let installed_fonts = platform.list_fonts();
@@ -124,6 +127,7 @@ impl SettingsApp {
             logs_panel: logs_panel::LogsPanelState::default(),
             updates,
             now_playing,
+            notch_preview: preview::LiveNotchPreview::new(),
             tab: Tab::General,
             dirty_since: None,
             status: "Saved to config.json".to_owned(),
@@ -217,7 +221,7 @@ impl eframe::App for SettingsApp {
             .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(SURFACE_SIDEBAR)
+                    .fill(surface_sidebar())
                     .inner_margin(egui::Margin {
                         left: 12,
                         right: 12,
@@ -233,22 +237,26 @@ impl eframe::App for SettingsApp {
                         egui::pos2(panel_rect.right() - 0.5, panel_rect.top()),
                         egui::pos2(panel_rect.right() - 0.5, panel_rect.bottom()),
                     ],
-                    egui::Stroke::new(1.0, BORDER_SUBTLE),
+                    egui::Stroke::new(1.0, border_subtle()),
                 );
 
                 // Brand header (also acts as window drag handle).
                 let brand_resp = ui.horizontal(|ui| {
-                    draw_brand_mark(ui, 26.0);
-                    ui.add_space(2.0);
+                    draw_app_icon(ui, 26.0);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
                             egui::RichText::new("Kashi Rhythm")
                                 .size(13.0)
                                 .strong()
-                                .color(TEXT_PRIMARY),
+                                .color(text_primary()),
                         );
-                        ui.label(egui::RichText::new("Settings").size(11.0).color(TEXT_MUTED));
+                        ui.label(
+                            egui::RichText::new("Settings")
+                                .size(11.0)
+                                .color(text_muted()),
+                        );
                     });
                 });
                 let drag = ui.interact(
@@ -285,22 +293,22 @@ impl eframe::App for SettingsApp {
                             }));
                     let p = ui.painter();
                     if active {
-                        p.rect_filled(rect, CONTROL_RADIUS, SURFACE_ELEVATED);
+                        p.rect_filled(rect, CONTROL_RADIUS, surface_elevated());
                     } else if resp.hovered() {
-                        p.rect_filled(rect, CONTROL_RADIUS, NAV_HOVER);
+                        p.rect_filled(rect, CONTROL_RADIUS, nav_hover());
                     }
                     if resp.has_focus() {
                         p.rect_stroke(
                             rect,
                             CONTROL_RADIUS,
-                            egui::Stroke::new(1.5, BORDER_FOCUS),
+                            egui::Stroke::new(1.5, border_focus()),
                             egui::StrokeKind::Inside,
                         );
                     }
                     let fg = if active || resp.hovered() {
-                        TEXT_PRIMARY
+                        text_primary()
                     } else {
-                        TEXT_SECONDARY
+                        text_secondary()
                     };
                     let font = egui::FontId::proportional(13.0);
                     p.text(
@@ -318,7 +326,7 @@ impl eframe::App for SettingsApp {
                                 egui::vec2(2.5, 14.0),
                             ),
                             1.5,
-                            TEXT_PRIMARY,
+                            text_primary(),
                         );
                     }
                     let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -339,14 +347,18 @@ impl eframe::App for SettingsApp {
 
         // Main workspace top window strip.
         egui::Panel::top("kr_window_strip")
-            .frame(egui::Frame::new().fill(BG_BASE))
+            .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
-                title_bar::show(ui);
+                if title_bar::show(ui, self.cfg.settings_dark) {
+                    self.cfg.settings_dark = !self.cfg.settings_dark;
+                    apply_visuals(ui.ctx(), self.cfg.settings_dark);
+                    self.mark_dirty();
+                }
             });
 
         // Sticky bottom action bar.
         egui::Panel::bottom("kr_footer")
-            .frame(egui::Frame::new().fill(BG_BASE))
+            .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
                 hairline(ui);
                 egui::Frame::new()
@@ -354,11 +366,11 @@ impl eframe::App for SettingsApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let dot_color = if self.status_error {
-                                DANGER_TEXT
+                                danger_text()
                             } else if self.dirty_since.is_some() {
-                                crate::theme::WARN
+                                warn()
                             } else {
-                                SUCCESS
+                                success()
                             };
                             let (dot_rect, _) =
                                 ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
@@ -373,9 +385,9 @@ impl eframe::App for SettingsApp {
                             ui.label(
                                 egui::RichText::new(display_status)
                                     .color(if self.status_error {
-                                        DANGER_TEXT
+                                        danger_text()
                                     } else {
-                                        TEXT_MUTED
+                                        text_muted()
                                     })
                                     .size(12.0),
                             );
@@ -403,7 +415,7 @@ impl eframe::App for SettingsApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(BG_BASE)
+                    .fill(bg_base())
                     .inner_margin(egui::Margin::symmetric(28, 6)),
             )
             .show(ui, |ui| {
@@ -425,13 +437,13 @@ impl eframe::App for SettingsApp {
                                 egui::RichText::new(self.tab_title(self.tab))
                                     .size(22.0)
                                     .strong()
-                                    .color(TEXT_PRIMARY),
+                                    .color(text_primary()),
                             );
                             ui.add_space(2.0);
                             ui.label(
                                 egui::RichText::new(self.tab.subtitle())
                                     .size(12.5)
-                                    .color(TEXT_MUTED),
+                                    .color(text_muted()),
                             );
                             ui.add_space(18.0);
 
@@ -497,7 +509,7 @@ impl eframe::App for SettingsApp {
             .rect_stroke(
                 border,
                 0.0,
-                egui::Stroke::new(1.0, BORDER_SUBTLE),
+                egui::Stroke::new(1.0, border_subtle()),
                 egui::StrokeKind::Inside,
             );
     }

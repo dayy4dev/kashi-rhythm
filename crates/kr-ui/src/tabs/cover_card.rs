@@ -1,7 +1,7 @@
 use crate::SettingsApp;
 use crate::theme::{
-    BORDER_SUBTLE, PILL_RADIUS, SURFACE_STRONG, TEXT_MUTED, TEXT_PRIMARY, divider, form_row,
-    ghost_button, preview_stage_frame, section_card_toggle, slider_value_badge, toggle_row,
+    divider, form_row, ghost_button, preview_stage_frame, section_card_toggle, slider_value_badge,
+    toggle_row,
 };
 
 impl SettingsApp {
@@ -10,61 +10,46 @@ impl SettingsApp {
         let mut changed = false;
         let mut preview_clicked = false;
 
-        preview_stage_frame(ui, 112.0, |ui| {
+        let title = self
+            .now_playing
+            .title
+            .as_deref()
+            .unwrap_or("Nothing playing");
+        let artist = self
+            .now_playing
+            .artist
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Play music to preview real track");
+
+        // Render the exact real Dynamic Island Notch via `kr_render::SoftwareRenderer`.
+        let notch_frame = self.notch_preview.render(
+            ui.ctx(),
+            &self.cfg,
+            title,
+            artist,
+            self.now_playing.cover_bytes.as_deref(),
+            self.now_playing.cover_rev,
+            self.now_playing.position_secs,
+            self.now_playing.duration_secs.max(1.0),
+            self.now_playing.playing,
+        );
+        if self.now_playing.playing {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(80));
+        }
+
+        preview_stage_frame(ui, 138.0, |ui| {
             ui.label(
-                egui::RichText::new("DYNAMIC ISLAND NOTCH PREVIEW")
+                egui::RichText::new("LIVE NOTCH PREVIEW")
                     .size(10.5)
-                    .color(TEXT_MUTED),
+                    .color(egui::Color32::from_rgb(0xA8, 0xA8, 0xB0)),
             );
-            ui.add_space(12.0);
-            let card_alpha = (self.cfg.card.opacity * 255.0).round().clamp(60.0, 255.0) as u8;
-            let notch_bg = egui::Color32::from_rgba_unmultiplied(24, 24, 28, card_alpha);
-            egui::Frame::new()
-                .fill(notch_bg)
-                .stroke(egui::Stroke::new(
-                    1.0,
-                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 30),
-                ))
-                .corner_radius(PILL_RADIUS)
-                .inner_margin(egui::Margin::symmetric(14, 9))
-                .show(ui, |ui| {
-                    ui.set_min_width(270.0);
-                    ui.horizontal(|ui| {
-                        let (art_rect, _) =
-                            ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
-                        ui.painter().rect_filled(art_rect, 7.0, SURFACE_STRONG);
-                        ui.painter().rect_stroke(
-                            art_rect,
-                            7.0,
-                            egui::Stroke::new(1.0, BORDER_SUBTLE),
-                            egui::StrokeKind::Inside,
-                        );
-                        ui.add_space(4.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(
-                                egui::RichText::new("Track Title")
-                                    .size(12.5)
-                                    .strong()
-                                    .color(TEXT_PRIMARY),
-                            );
-                            ui.label(egui::RichText::new("Artist").size(11.0).color(TEXT_MUTED));
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (wave_rect, _) = ui
-                                .allocate_exact_size(egui::vec2(20.0, 16.0), egui::Sense::hover());
-                            let heights = [5.0, 10.0, 14.0, 7.0];
-                            for (i, h) in heights.iter().enumerate() {
-                                let x = wave_rect.left() + i as f32 * 5.0;
-                                let bar = egui::Rect::from_center_size(
-                                    egui::pos2(x + 1.25, wave_rect.center().y),
-                                    egui::vec2(2.5, *h),
-                                );
-                                ui.painter().rect_filled(bar, 1.2, TEXT_PRIMARY);
-                            }
-                        });
-                    });
-                });
+            ui.add_space(6.0);
+            if let Some((tex, size)) = notch_frame {
+                let scale = (ui.available_width() / size.x).min(1.0);
+                ui.add(egui::Image::new((tex.id(), size * scale)));
+            }
         });
 
         ui.add_space(14.0);

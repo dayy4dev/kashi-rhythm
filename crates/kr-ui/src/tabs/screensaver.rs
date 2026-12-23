@@ -2,8 +2,8 @@ use kr_core::config::{RgbColor, ScreensaverBgMode};
 
 use crate::SettingsApp;
 use crate::theme::{
-    TEXT_MUTED, chip_button, color_row, divider, form_row, section_card, section_card_with_desc,
-    segmented_bar, slider_value_badge, toggle_row,
+    chip_button, color_row, divider, form_row, section_card, section_card_with_desc, segmented_bar,
+    slider_value_badge, text_muted, toggle_row,
 };
 
 const BG_SWATCHES: [(&str, RgbColor); 4] = [
@@ -158,7 +158,7 @@ impl SettingsApp {
                     "Right-click the Stage window for Fullscreen (F11), Background Mode, Clock, Track Info, and Close. Auto-open only triggers while music is playing.",
                 )
                 .size(11.5)
-                .color(TEXT_MUTED),
+                .color(text_muted()),
             );
         });
 

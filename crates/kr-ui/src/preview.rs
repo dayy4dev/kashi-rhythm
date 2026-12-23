@@ -1,0 +1,96 @@
+use std::time::Instant;
+
+use egui::{ColorImage, TextureHandle, TextureOptions};
+use kr_core::config::Config;
+use kr_core::notch::compute_notch_frame;
+use kr_render::{NotchInput, SoftwareRenderer};
+
+pub(crate) struct LiveNotchPreview {
+    renderer: SoftwareRenderer,
+    last_cover_rev: u64,
+    tex: Option<TextureHandle>,
+    started: Instant,
+}
+
+impl LiveNotchPreview {
+    pub(crate) fn new() -> Self {
+        Self {
+            renderer: SoftwareRenderer::new(420, 140, 1.0),
+            last_cover_rev: u64::MAX,
+            tex: None,
+            started: Instant::now(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render(
+        &mut self,
+        ctx: &egui::Context,
+        cfg: &Config,
+        title: &str,
+        artist: &str,
+        cover_bytes: Option<&[u8]>,
+        cover_rev: u64,
+        position_secs: f64,
+        duration_secs: f64,
+        playing: bool,
+    ) -> Option<(TextureHandle, egui::Vec2)> {
+        if cover_rev != self.last_cover_rev {
+            self.last_cover_rev = cover_rev;
+            self.renderer.set_cover(cover_bytes, cfg.card.blur_radius);
+        }
+        // Render at full expanded notch size so concave ears and layout match live overlay.
+        let mut preview_cfg = cfg.clone();
+        preview_cfg.card.enabled = true;
+        preview_cfg.card.always_show = true;
+        preview_cfg.scale = 1.0;
+
+        let frame = compute_notch_frame(420.0, 1.0, 10.0, true, 5.0);
+        let now_secs = self.started.elapsed().as_secs_f32();
+        let notch_in = NotchInput {
+            frame,
+            title,
+            artist,
+            now_secs,
+        };
+        let layer = self.renderer.render_stage_notch(
+            &preview_cfg,
+            Some(&notch_in),
+            position_secs,
+            duration_secs,
+            playing,
+            if playing {
+                ((now_secs * 3.0).sin().abs()) * 0.35
+            } else {
+                0.0
+            },
+        )?;
+        let w = layer.width as usize;
+        let h = layer.height as usize;
+        // `render_stage_notch` outputs premultiplied BGRA; convert to premultiplied RGBA for egui.
+        let mut rgba = vec![0u8; w * h * 4];
+        for (src, dst) in layer
+            .bgra_premul
+            .chunks_exact(4)
+            .zip(rgba.chunks_exact_mut(4))
+        {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+        let img = ColorImage::from_rgba_premultiplied([w, h], &rgba);
+        let tex = match self.tex.as_mut() {
+            Some(existing) => {
+                existing.set(img, TextureOptions::LINEAR);
+                existing.clone()
+            }
+            None => {
+                let handle = ctx.load_texture("kr_real_notch_preview", img, TextureOptions::LINEAR);
+                self.tex = Some(handle.clone());
+                handle
+            }
+        };
+        Some((tex, egui::vec2(layer.width as f32, layer.height as f32)))
+    }
+}

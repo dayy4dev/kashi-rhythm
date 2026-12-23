@@ -1,7 +1,7 @@
 use crate::SettingsApp;
 use crate::theme::{
-    BG_BASE, BORDER_SUBTLE, CONTROL_RADIUS, DANGER_TEXT, TEXT_MUTED, TEXT_PRIMARY, accent_button,
-    card_frame, danger_ghost_button, ghost_button, status_badge,
+    CONTROL_RADIUS, accent_button, bg_base, border_subtle, card_frame, danger_ghost_button,
+    danger_text, ghost_button, status_badge, text_muted, text_primary,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,8 +31,8 @@ pub(crate) enum PresetDialog {
 fn inline_prompt_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(10.0);
     egui::Frame::new()
-        .fill(BG_BASE)
-        .stroke(egui::Stroke::new(1.0, BORDER_SUBTLE))
+        .fill(bg_base())
+        .stroke(egui::Stroke::new(1.0, border_subtle()))
         .corner_radius(CONTROL_RADIUS)
         .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
@@ -93,14 +93,14 @@ impl SettingsApp {
                         egui::RichText::new(tr.presets)
                             .size(13.5)
                             .strong()
-                            .color(TEXT_PRIMARY),
+                            .color(text_primary()),
                     );
                     ui.label(
                         egui::RichText::new(
                             "Switch between saved configurations or update the active one.",
                         )
                         .size(12.0)
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                     );
                 });
                 if is_dirty {
@@ -125,7 +125,7 @@ impl SettingsApp {
                         if preset_names.is_empty() {
                             ui.label(
                                 egui::RichText::new("No saved presets")
-                                    .color(TEXT_MUTED)
+                                    .color(text_muted())
                                     .italics(),
                             );
                         } else {
@@ -239,7 +239,7 @@ impl SettingsApp {
                     }) = next_dialog
                     {
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new(msg).size(12.0).color(DANGER_TEXT));
+                        ui.label(egui::RichText::new(msg).size(12.0).color(danger_text()));
                     }
                 });
             }
@@ -336,7 +336,7 @@ impl SettingsApp {
                     }) = next_dialog
                     {
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new(msg).size(12.0).color(DANGER_TEXT));
+                        ui.label(egui::RichText::new(msg).size(12.0).color(danger_text()));
                     }
                 });
             }
