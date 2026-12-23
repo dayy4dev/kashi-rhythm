@@ -1,0 +1,445 @@
+use kr_core::config::{Config, Position};
+
+const BAND_H_FRAC: f32 = 0.14;
+const MIN_WIDTH: f32 = 0.18;
+const MAX_WIDTH: f32 = 0.90;
+const EDGE_MARGIN: f32 = 0.03;
+const SNAP_THRESHOLD: f32 = 0.022;
+const HANDLE_HIT_PX: f32 = 8.0;
+const GRID_STEP_PX: f32 = 12.0;
+
+const INK: egui::Color32 = egui::Color32::from_rgb(0x00, 0x00, 0x00);
+const EGGSHELL: egui::Color32 = egui::Color32::from_rgb(0xFD, 0xFC, 0xFC);
+const STONE: egui::Color32 = egui::Color32::from_rgb(0xEB, 0xE8, 0xE4);
+const STONE_DARK: egui::Color32 = egui::Color32::from_rgb(0xD6, 0xD2, 0xCC);
+const SMOKE: egui::Color32 = egui::Color32::from_rgb(0x77, 0x71, 0x69);
+const GRAPHITE: egui::Color32 = egui::Color32::from_rgb(0x44, 0x40, 0x3B);
+const CANVAS_BG: egui::Color32 = egui::Color32::from_rgb(0x1E, 0x1F, 0x23);
+const GRID_LINE: egui::Color32 = egui::Color32::from_rgba_premultiplied(18, 18, 18, 18);
+const BOX_FILL: egui::Color32 = egui::Color32::from_rgba_premultiplied(64, 64, 64, 64);
+const EMBER: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x47, 0x04);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DragKind {
+    Move,
+    ResizeLeft,
+    ResizeRight,
+}
+
+#[derive(Default)]
+pub struct PositionEditorState {
+    drag: Option<DragKind>,
+    drag_offset_x: f32,
+    drag_offset_y: f32,
+    snap_v: Option<f32>,
+    snap_h: Option<f32>,
+}
+
+impl PositionEditorState {
+    fn effective_box(cfg: &Config) -> (f32, f32, f32) {
+        if cfg.column_custom {
+            let w = cfg.column_width.clamp(MIN_WIDTH, MAX_WIDTH);
+            let x = cfg.column_x.clamp(0.0, (1.0 - w).max(0.0));
+            let y = cfg.column_y.clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
+            (x, y, w)
+        } else {
+            let w = 0.36;
+            let x = match cfg.position {
+                Position::Left => EDGE_MARGIN,
+                Position::Center => (1.0 - w) * 0.5,
+                Position::Right => 1.0 - EDGE_MARGIN - w,
+            };
+            (x, 0.04, w)
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, cfg: &mut Config) -> bool {
+        let mut changed = false;
+
+        ui.horizontal(|ui| {
+            let canvas_w = (ui.available_width() - 122.0).clamp(240.0, 440.0);
+            let canvas_h = canvas_w * (9.0 / 16.0);
+            let (canvas_rect, response) = ui.allocate_exact_size(
+                egui::vec2(canvas_w, canvas_h),
+                egui::Sense::click_and_drag(),
+            );
+
+            let (mut bx, mut by, mut bw) = Self::effective_box(cfg);
+            let box_rect = egui::Rect::from_min_size(
+                egui::pos2(
+                    canvas_rect.left() + bx * canvas_w,
+                    canvas_rect.top() + by * canvas_h,
+                ),
+                egui::vec2(bw * canvas_w, BAND_H_FRAC * canvas_h),
+            );
+
+            let pointer_pos = ui.input(|i| i.pointer.hover_pos().or(i.pointer.interact_pos()));
+            let disable_snap = ui.input(|i| i.modifiers.shift);
+
+            if let Some(pos) = pointer_pos
+                && response.hovered()
+                && self.drag.is_none()
+            {
+                let near_left = (pos.x - box_rect.left()).abs() <= HANDLE_HIT_PX
+                    && pos.y >= box_rect.top() - 4.0
+                    && pos.y <= box_rect.bottom() + 4.0;
+                let near_right = (pos.x - box_rect.right()).abs() <= HANDLE_HIT_PX
+                    && pos.y >= box_rect.top() - 4.0
+                    && pos.y <= box_rect.bottom() + 4.0;
+                if near_left || near_right {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                } else if box_rect.contains(pos) {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+            }
+
+            if response.drag_started()
+                && let Some(pos) = ui.input(|i| i.pointer.press_origin())
+            {
+                let near_left = (pos.x - box_rect.left()).abs() <= HANDLE_HIT_PX
+                    && pos.y >= box_rect.top() - 4.0
+                    && pos.y <= box_rect.bottom() + 4.0;
+                let near_right = (pos.x - box_rect.right()).abs() <= HANDLE_HIT_PX
+                    && pos.y >= box_rect.top() - 4.0
+                    && pos.y <= box_rect.bottom() + 4.0;
+                if near_left {
+                    self.drag = Some(DragKind::ResizeLeft);
+                } else if near_right {
+                    self.drag = Some(DragKind::ResizeRight);
+                } else if box_rect.contains(pos) {
+                    self.drag = Some(DragKind::Move);
+                    self.drag_offset_x = pos.x - box_rect.left();
+                    self.drag_offset_y = pos.y - box_rect.top();
+                } else {
+                    self.drag = Some(DragKind::Move);
+                    self.drag_offset_x = box_rect.width() * 0.5;
+                    self.drag_offset_y = box_rect.height() * 0.5;
+                }
+            }
+
+            if response.dragged()
+                && let (Some(kind), Some(pos)) = (self.drag, pointer_pos)
+            {
+                self.snap_v = None;
+                self.snap_h = None;
+                match kind {
+                    DragKind::Move => {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        bx = ((pos.x - self.drag_offset_x - canvas_rect.left()) / canvas_w)
+                            .clamp(0.0, (1.0 - bw).max(0.0));
+                        by = ((pos.y - self.drag_offset_y - canvas_rect.top()) / canvas_h)
+                            .clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
+
+                        if !disable_snap {
+                            let cx = bx + bw * 0.5;
+                            let cy = by + BAND_H_FRAC * 0.5;
+                            if (cx - 0.5).abs() < SNAP_THRESHOLD {
+                                bx = (0.5 - bw * 0.5).clamp(0.0, 1.0 - bw);
+                                self.snap_v = Some(0.5);
+                            } else if (bx - EDGE_MARGIN).abs() < SNAP_THRESHOLD {
+                                bx = EDGE_MARGIN;
+                                self.snap_v = Some(EDGE_MARGIN);
+                            } else if ((bx + bw) - (1.0 - EDGE_MARGIN)).abs() < SNAP_THRESHOLD {
+                                bx = 1.0 - EDGE_MARGIN - bw;
+                                self.snap_v = Some(1.0 - EDGE_MARGIN);
+                            }
+
+                            if (cy - 0.5).abs() < SNAP_THRESHOLD {
+                                by = (0.5 - BAND_H_FRAC * 0.5).clamp(0.0, 1.0 - BAND_H_FRAC);
+                                self.snap_h = Some(0.5);
+                            } else if (by - EDGE_MARGIN).abs() < SNAP_THRESHOLD {
+                                by = EDGE_MARGIN;
+                                self.snap_h = Some(EDGE_MARGIN);
+                            } else if ((by + BAND_H_FRAC) - (1.0 - EDGE_MARGIN)).abs()
+                                < SNAP_THRESHOLD
+                            {
+                                by = 1.0 - EDGE_MARGIN - BAND_H_FRAC;
+                                self.snap_h = Some(1.0 - EDGE_MARGIN);
+                            }
+                        }
+                    }
+                    DragKind::ResizeLeft => {
+                        let right = bx + bw;
+                        let new_x = ((pos.x - canvas_rect.left()) / canvas_w)
+                            .clamp(0.0, (right - MIN_WIDTH).max(0.0));
+                        bw = (right - new_x).clamp(MIN_WIDTH, MAX_WIDTH);
+                        bx = right - bw;
+                    }
+                    DragKind::ResizeRight => {
+                        bw = ((pos.x - canvas_rect.left()) / canvas_w - bx)
+                            .clamp(MIN_WIDTH, MAX_WIDTH.min(1.0 - bx));
+                    }
+                }
+                cfg.column_custom = true;
+                cfg.column_x = bx;
+                cfg.column_y = by;
+                cfg.column_width = bw;
+                changed = true;
+            }
+
+            if response.drag_stopped() {
+                self.drag = None;
+                self.snap_v = None;
+                self.snap_h = None;
+            }
+
+            let painter = ui.painter_at(canvas_rect);
+            painter.rect_filled(canvas_rect, 10.0, CANVAS_BG);
+
+            let stroke_grid = egui::Stroke::new(0.8, GRID_LINE);
+            let mut gx = canvas_rect.left() + GRID_STEP_PX;
+            while gx < canvas_rect.right() {
+                painter.line_segment(
+                    [
+                        egui::pos2(gx, canvas_rect.top()),
+                        egui::pos2(gx, canvas_rect.bottom()),
+                    ],
+                    stroke_grid,
+                );
+                gx += GRID_STEP_PX;
+            }
+            let mut gy = canvas_rect.top() + GRID_STEP_PX;
+            while gy < canvas_rect.bottom() {
+                painter.line_segment(
+                    [
+                        egui::pos2(canvas_rect.left(), gy),
+                        egui::pos2(canvas_rect.right(), gy),
+                    ],
+                    stroke_grid,
+                );
+                gy += GRID_STEP_PX;
+            }
+
+            if let Some(sx) = self.snap_v {
+                let x = canvas_rect.left() + sx * canvas_w;
+                painter.line_segment(
+                    [
+                        egui::pos2(x, canvas_rect.top()),
+                        egui::pos2(x, canvas_rect.bottom()),
+                    ],
+                    egui::Stroke::new(1.0, EMBER),
+                );
+            }
+            if let Some(sy) = self.snap_h {
+                let y = canvas_rect.top() + sy * canvas_h;
+                painter.line_segment(
+                    [
+                        egui::pos2(canvas_rect.left(), y),
+                        egui::pos2(canvas_rect.right(), y),
+                    ],
+                    egui::Stroke::new(1.0, EMBER),
+                );
+            }
+
+            let draw_box = egui::Rect::from_min_size(
+                egui::pos2(
+                    canvas_rect.left() + bx * canvas_w,
+                    canvas_rect.top() + by * canvas_h,
+                ),
+                egui::vec2(bw * canvas_w, BAND_H_FRAC * canvas_h),
+            );
+            painter.rect_filled(draw_box, 6.0, BOX_FILL);
+            painter.rect_stroke(
+                draw_box,
+                6.0,
+                egui::Stroke::new(1.8, EGGSHELL),
+                egui::StrokeKind::Inside,
+            );
+
+            for hx in [draw_box.left(), draw_box.right()] {
+                let handle = egui::Rect::from_center_size(
+                    egui::pos2(hx, draw_box.center().y),
+                    egui::vec2(4.0, (draw_box.height() * 0.45).max(8.0)),
+                );
+                painter.rect_filled(handle, 2.0, EGGSHELL);
+            }
+
+            let (tx, align) = match cfg.position {
+                Position::Left => (draw_box.left() + 8.0, egui::Align2::LEFT_CENTER),
+                Position::Center => (draw_box.center().x, egui::Align2::CENTER_CENTER),
+                Position::Right => (draw_box.right() - 8.0, egui::Align2::RIGHT_CENTER),
+            };
+            painter.text(
+                egui::pos2(tx, draw_box.center().y),
+                align,
+                "Sample lyric line",
+                egui::FontId::proportional(11.0),
+                EGGSHELL,
+            );
+
+            painter.rect_stroke(
+                canvas_rect,
+                10.0,
+                egui::Stroke::new(1.0, STONE_DARK),
+                egui::StrokeKind::Inside,
+            );
+
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                ui.label(
+                    egui::RichText::new("Quick anchor")
+                        .size(12.0)
+                        .color(GRAPHITE),
+                );
+                ui.add_space(4.0);
+                type Anchor = (f32, f32, Position, i8, i8);
+                let anchors: [[Anchor; 3]; 3] = [
+                    [
+                        (EDGE_MARGIN, 0.04, Position::Left, -1, -1),
+                        ((1.0 - bw) * 0.5, 0.04, Position::Center, 0, -1),
+                        (1.0 - EDGE_MARGIN - bw, 0.04, Position::Right, 1, -1),
+                    ],
+                    [
+                        (
+                            EDGE_MARGIN,
+                            (1.0 - BAND_H_FRAC) * 0.5,
+                            Position::Left,
+                            -1,
+                            0,
+                        ),
+                        (
+                            (1.0 - bw) * 0.5,
+                            (1.0 - BAND_H_FRAC) * 0.5,
+                            Position::Center,
+                            0,
+                            0,
+                        ),
+                        (
+                            1.0 - EDGE_MARGIN - bw,
+                            (1.0 - BAND_H_FRAC) * 0.5,
+                            Position::Right,
+                            1,
+                            0,
+                        ),
+                    ],
+                    [
+                        (
+                            EDGE_MARGIN,
+                            1.0 - EDGE_MARGIN - BAND_H_FRAC,
+                            Position::Left,
+                            -1,
+                            1,
+                        ),
+                        (
+                            (1.0 - bw) * 0.5,
+                            1.0 - EDGE_MARGIN - BAND_H_FRAC,
+                            Position::Center,
+                            0,
+                            1,
+                        ),
+                        (
+                            1.0 - EDGE_MARGIN - bw,
+                            1.0 - EDGE_MARGIN - BAND_H_FRAC,
+                            Position::Right,
+                            1,
+                            1,
+                        ),
+                    ],
+                ];
+                for row in anchors {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                        for (ax, ay, pos, ix, iy) in row {
+                            let active = cfg.column_custom
+                                && (bx - ax).abs() < 0.015
+                                && (by - ay).abs() < 0.015;
+                            let (rect, resp) = ui
+                                .allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::click());
+                            let fill = if active {
+                                INK
+                            } else if resp.hovered() {
+                                STONE
+                            } else {
+                                EGGSHELL
+                            };
+                            let border = if active { INK } else { STONE_DARK };
+                            let dot_col = if active { EGGSHELL } else { GRAPHITE };
+                            let p = ui.painter();
+                            p.rect_filled(rect, 6.0, fill);
+                            p.rect_stroke(
+                                rect,
+                                6.0,
+                                egui::Stroke::new(1.0, border),
+                                egui::StrokeKind::Inside,
+                            );
+                            let c = rect.center();
+                            let dx = ix as f32 * 6.5;
+                            let dy = iy as f32 * 5.5;
+                            p.rect_filled(
+                                egui::Rect::from_center_size(
+                                    egui::pos2(c.x + dx, c.y + dy),
+                                    egui::vec2(5.5, 5.5),
+                                ),
+                                1.5,
+                                dot_col,
+                            );
+                            if resp.clicked() {
+                                cfg.column_custom = true;
+                                cfg.column_x = ax.clamp(0.0, (1.0 - bw).max(0.0));
+                                cfg.column_y = ay.clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
+                                cfg.column_width = bw;
+                                cfg.position = pos;
+                                changed = true;
+                            }
+                        }
+                    });
+                }
+                ui.add_space(6.0);
+                let reset_btn =
+                    egui::Button::new(egui::RichText::new("Reset").size(12.0).color(INK))
+                        .fill(EGGSHELL)
+                        .stroke(egui::Stroke::new(1.0, STONE_DARK))
+                        .corner_radius(9999.0);
+                if ui.add_sized([98.0, 26.0], reset_btn).clicked() {
+                    cfg.column_custom = false;
+                    cfg.column_x = 0.02;
+                    cfg.column_y = 0.04;
+                    cfg.column_width = 0.36;
+                    changed = true;
+                }
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new("Drag edges to resize\nShift disables snap")
+                        .size(10.5)
+                        .color(SMOKE),
+                );
+            });
+        });
+
+        ui.add_space(8.0);
+        let (bx, by, bw) = Self::effective_box(cfg);
+        let mut x_pct = bx * 100.0;
+        let mut y_pct = by * 100.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            if ui
+                .add(
+                    egui::Slider::new(&mut x_pct, 0.0..=((1.0 - bw).max(0.0) * 100.0))
+                        .text("X")
+                        .max_decimals(0)
+                        .suffix("%"),
+                )
+                .changed()
+            {
+                cfg.column_custom = true;
+                cfg.column_x = (x_pct / 100.0).clamp(0.0, (1.0 - bw).max(0.0));
+                changed = true;
+            }
+            if ui
+                .add(
+                    egui::Slider::new(&mut y_pct, 0.0..=((1.0 - BAND_H_FRAC).max(0.0) * 100.0))
+                        .text("Y")
+                        .max_decimals(0)
+                        .suffix("%"),
+                )
+                .changed()
+            {
+                cfg.column_custom = true;
+                cfg.column_y = (y_pct / 100.0).clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
+                changed = true;
+            }
+        });
+
+        changed
+    }
+}

@@ -1,0 +1,29 @@
+[package]
+name = "kashi-rhythm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "kashi-rhythm"
+path = "src/main.rs"
+
+[features]
+default = ["software-render"]
+software-render = ["kr-render/software"]
+gpu-wgpu = ["kr-render/gpu-wgpu"]
+romaji-embed = ["kr-core/romaji-ipadic"]
+
+[dependencies]
+kr-core = { path = "../kr-core", features = ["romaji-ipadic-mmap"] }
+kr-platform = { path = "../kr-platform" }
+kr-render = { path = "../kr-render" }
+kr-ui = { path = "../kr-ui" }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true

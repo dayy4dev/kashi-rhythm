@@ -1,0 +1,190 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Instant;
+
+use kr_core::config::Config;
+use kr_core::lyrics::cache::{CacheLookup, cache_load, cache_save};
+use kr_core::lyrics::local as local_lyrics;
+use kr_core::lyrics::model::Line;
+use kr_core::lyrics::providers::{LyricsClient, has_word_timings, tidy};
+use kr_core::lyrics::romaji::{RomajiProvider, default_romaji_provider, fill_romaji_scripts};
+use kr_core::playback::NowPlaying;
+
+pub(crate) struct SharedMedia {
+    pub(crate) track: Option<NowPlaying>,
+    pub(crate) track_at: Instant,
+    pub(crate) lines: Vec<Line>,
+    pub(crate) cover_bytes: Option<Vec<u8>>,
+    pub(crate) cover_revision: u64,
+    pub(crate) track_revision: u64,
+    pub(crate) cfg: Config,
+    pub(crate) cfg_revision: u64,
+    pub(crate) upgrading: bool,
+    pub(crate) sources: Vec<String>,
+    pub(crate) error: Option<String>,
+}
+
+pub(crate) fn fetch_track_lyrics(
+    client: &LyricsClient,
+    romaji: &dyn RomajiProvider,
+    cache_dir: &Path,
+    track: &NowPlaying,
+    cfg: &Config,
+) -> Vec<Line> {
+    let want_tr = cfg.translation.enabled;
+    let tr_target = cfg.translation.target.resolve(&cfg.lang);
+
+    let (mut lines, mut cacheable, mut cached_tr_lang) =
+        match cache_load(cache_dir, &track.title, &track.artist, track.duration_secs) {
+            CacheLookup::MissingCached => return Vec::new(),
+            CacheLookup::Hit {
+                lines,
+                is_final: _,
+                tr_lang,
+            } => (Some(lines), true, tr_lang),
+            CacheLookup::Miss => {
+                if let Some(local) = local_lyrics::find(&track.title, &track.artist, &[], &[]) {
+                    let tidied = tidy(local, &track.title, &track.artist);
+                    (Some(tidied), true, String::new())
+                } else {
+                    let mut outcome = client.fetch_lyrics_ex(
+                        &track.title,
+                        &track.artist,
+                        &track.album,
+                        track.duration_secs,
+                        cfg.lyrics_source,
+                    );
+                    if outcome.lines.is_none() && cfg.liriqo {
+                        let liriqo = client.fetch_liriqo(
+                            &track.title,
+                            &track.artist,
+                            track.duration_secs,
+                            false,
+                        );
+                        if liriqo.lines.is_some() {
+                            outcome = liriqo;
+                        }
+                    }
+                    (outcome.lines, outcome.cacheable, String::new())
+                }
+            }
+        };
+
+    let Some(ref mut found) = lines else {
+        if cacheable {
+            let _ = cache_save(
+                cache_dir,
+                &track.title,
+                &track.artist,
+                track.duration_secs,
+                None,
+                true,
+                "",
+            );
+        }
+        return Vec::new();
+    };
+
+    let mut dirty = false;
+    if want_tr && cached_tr_lang != tr_target {
+        if client.translate_lines(found, tr_target).is_some() {
+            cached_tr_lang = tr_target.to_owned();
+            dirty = true;
+        } else {
+            cacheable = false;
+        }
+    }
+
+    if cacheable && (dirty || !found.is_empty()) {
+        let is_final = has_word_timings(found);
+        let _ = cache_save(
+            cache_dir,
+            &track.title,
+            &track.artist,
+            track.duration_secs,
+            Some(found),
+            is_final,
+            &cached_tr_lang,
+        );
+    }
+
+    if cfg.romaji.enabled {
+        fill_romaji_scripts(found, romaji, cfg.romaji.japanese, cfg.romaji.korean);
+    }
+
+    lines.unwrap_or_default()
+}
+
+pub(crate) fn spawn_word_sync_upgrade(
+    media_state: Arc<Mutex<SharedMedia>>,
+    running: Arc<AtomicBool>,
+    cache_dir: PathBuf,
+    track: NowPlaying,
+    key: String,
+    cfg: Config,
+    had_lines: bool,
+) {
+    if !cfg.liriqo {
+        return;
+    }
+    if let Ok(mut guard) = media_state.lock() {
+        guard.upgrading = true;
+    }
+    let _ = thread::Builder::new()
+        .name("kr-upgrade".to_owned())
+        .spawn(move || {
+            let client = LyricsClient::new();
+            let outcome =
+                client.fetch_liriqo(&track.title, &track.artist, track.duration_secs, had_lines);
+            let still_active = running.load(Ordering::Relaxed)
+                && media_state
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.track.as_ref().map(|t| t.cache_key()))
+                    .as_deref()
+                    == Some(key.as_str());
+            if still_active
+                && let Some(mut better) = outcome.lines
+                && has_word_timings(&better)
+            {
+                let mut tr_lang = String::new();
+                if cfg.translation.enabled {
+                    let target = cfg.translation.target.resolve(&cfg.lang);
+                    if client.translate_lines(&mut better, target).is_some() {
+                        tr_lang = target.to_owned();
+                    }
+                }
+                let _ = cache_save(
+                    &cache_dir,
+                    &track.title,
+                    &track.artist,
+                    track.duration_secs,
+                    Some(&better),
+                    true,
+                    &tr_lang,
+                );
+                if cfg.romaji.enabled {
+                    let romaji = default_romaji_provider();
+                    fill_romaji_scripts(
+                        &mut better,
+                        romaji.as_ref(),
+                        cfg.romaji.japanese,
+                        cfg.romaji.korean,
+                    );
+                }
+                if let Ok(mut guard) = media_state.lock()
+                    && guard.track.as_ref().map(|t| t.cache_key()).as_deref() == Some(key.as_str())
+                {
+                    guard.lines = better;
+                    guard.track_revision += 1;
+                    guard.upgrading = false;
+                }
+                return;
+            }
+            if let Ok(mut guard) = media_state.lock() {
+                guard.upgrading = false;
+            }
+        });
+}

@@ -1,0 +1,275 @@
+mod layout;
+mod motion;
+mod types;
+
+use std::collections::HashMap;
+
+use crate::animation::clamp01;
+use crate::config::{Config, DisplayMode};
+use crate::lyrics::model::Line;
+
+pub use motion::{typed_times, word_fill};
+pub use types::{
+    EXIT_LIFETIME_SECS, EnterKind, EntryTransform, FlashState, HIDE_AFTER_SECS, MAX_PARTICLES,
+    PREV_ALPHA, Particle, Placement, REWIND_TOLERANCE_SECS, RectF, SimpleRng, StageEntry,
+    UPPER_FRAC,
+};
+
+pub struct Stage {
+    pub cur: Option<StageEntry>,
+    pub prev: Option<StageEntry>,
+    pub exiting: Vec<(StageEntry, f64)>,
+    pub flash: Option<FlashState>,
+    pub particles: Vec<Particle>,
+    pub toast_text: String,
+    pub toast_until: f64,
+    pub beat_t: f64,
+    pub beat_k: f32,
+    pub word_lines: HashMap<String, usize>,
+    pub zones: Vec<RectF>,
+    pub(crate) places: HashMap<usize, Placement>,
+    pub(crate) hero_cache: HashMap<(u64, usize), usize>,
+    pub(crate) band_cache: Option<(types::BandCacheKey, RectF)>,
+    pub rng: SimpleRng,
+}
+
+impl Default for Stage {
+    fn default() -> Self {
+        Self::new(0xF711_5EED_CAFE_BABE)
+    }
+}
+
+impl Stage {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            cur: None,
+            prev: None,
+            exiting: Vec::new(),
+            flash: None,
+            particles: Vec::new(),
+            toast_text: String::new(),
+            toast_until: -99.0,
+            beat_t: -99.0,
+            beat_k: 0.0,
+            word_lines: HashMap::new(),
+            zones: Vec::new(),
+            places: HashMap::new(),
+            hero_cache: HashMap::new(),
+            band_cache: None,
+            rng: SimpleRng::new(seed),
+        }
+    }
+
+    pub fn reset_track(&mut self, word_lines: HashMap<String, usize>) {
+        self.cur = None;
+        self.prev = None;
+        self.exiting.clear();
+        self.flash = None;
+        self.particles.clear();
+        self.places.clear();
+        self.hero_cache.clear();
+        self.word_lines = word_lines;
+    }
+
+    pub fn reset_layout(&mut self) {
+        self.cur = None;
+        self.prev = None;
+        self.exiting.clear();
+        self.flash = None;
+        self.places.clear();
+        self.band_cache = None;
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>, now_secs: f64) {
+        self.toast_text = text.into();
+        self.toast_until = now_secs + 2.0;
+    }
+
+    pub fn toast_active(&self, now_secs: f64) -> bool {
+        now_secs < self.toast_until && !self.toast_text.is_empty()
+    }
+
+    pub fn trigger_beat(&mut self, strength: f32, now_secs: f64, enabled: bool) {
+        if enabled {
+            self.beat_t = now_secs;
+            self.beat_k = strength.clamp(0.0, 1.0);
+        }
+    }
+
+    pub fn beat_pulse(&self, now_secs: f64) -> f32 {
+        let dt = (now_secs - self.beat_t).max(0.0);
+        self.beat_k * (-dt * 7.0).exp() as f32
+    }
+
+    pub fn beat_scale(&self, chorus: bool, now_secs: f64, enabled: bool) -> f32 {
+        if !enabled {
+            return 1.0;
+        }
+        1.0 + (if chorus { 0.035 } else { 0.02 }) * self.beat_pulse(now_secs)
+    }
+
+    pub fn line_to_show(&self, lines: &[Line], pos_secs: f64) -> Option<usize> {
+        if lines.is_empty() {
+            return None;
+        }
+        let idx = lines
+            .partition_point(|l| l.time_secs <= pos_secs)
+            .checked_sub(1);
+        if let (Some(shown), Some(next_idx)) = (self.cur.as_ref().map(|e| e.idx), idx)
+            && next_idx < shown
+            && shown < lines.len()
+            && pos_secs > lines[shown].time_secs - REWIND_TOLERANCE_SECS
+        {
+            return Some(shown);
+        }
+        idx
+    }
+
+    pub fn sung_end(lines: &[Line], idx: usize) -> f64 {
+        let line = &lines[idx];
+        if let Some(end) = line.end_secs {
+            return end;
+        }
+        let nxt = lines
+            .get(idx + 1)
+            .map_or(line.time_secs + 6.0, |l| l.time_secs);
+        nxt.min(line.time_secs + (line.text.chars().count() as f64 * 0.09).max(2.0))
+    }
+
+    pub fn done_fade(lines: &[Line], idx: usize, pos_secs: f64) -> f32 {
+        if lines.get(idx).is_none_or(|l| l.text.is_empty()) {
+            return 1.0;
+        }
+        let end = Self::sung_end(lines, idx);
+        clamp01((1.0 - (pos_secs - end - HIDE_AFTER_SECS) / 0.5) as f32)
+    }
+
+    pub fn column_mode(cfg: &Config) -> bool {
+        matches!(cfg.mode, DisplayMode::Classic | DisplayMode::Typewriter)
+    }
+
+    pub fn stacked(cfg: &Config) -> bool {
+        cfg.mode == DisplayMode::Edit && cfg.stack
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_mode_places_within_upper_half() {
+        let mut stage = Stage::new(42);
+        let cfg = Config::default();
+        let mut line = Line::new(0.0, "Golden Sky");
+        line.chorus = true;
+        let lines = vec![line];
+        stage.advance(
+            &lines,
+            Some(0),
+            0.0,
+            1920.0,
+            1080.0,
+            1.0,
+            44.0,
+            &cfg,
+            Some(RectF::new(785.0, 0.0, 350.0, 108.0)),
+            false,
+            |_, _| (260.0, 60.0),
+        );
+        let cur = stage.cur.as_ref().expect("cur placed");
+        assert!(cur.place.rect.y >= 20.0);
+        assert!(cur.place.rect.bottom() <= 540.0 + 1.0);
+        assert_eq!(cur.place.enter, EnterKind::Pop);
+    }
+
+    #[test]
+    fn beat_scale_respects_toggle_and_stays_subtle() {
+        let mut stage = Stage::new(1);
+        stage.trigger_beat(1.0, 0.0, true);
+        assert_eq!(stage.beat_scale(true, 0.0, false), 1.0);
+        assert_eq!(stage.beat_scale(false, 0.0, false), 1.0);
+        let chorus_sc = stage.beat_scale(true, 0.0, true);
+        let verse_sc = stage.beat_scale(false, 0.0, true);
+        assert!((chorus_sc - 1.035).abs() < 0.001);
+        assert!((verse_sc - 1.02).abs() < 0.001);
+    }
+
+    #[test]
+    fn edit_mode_promotes_old_line_to_prev_and_exiting() {
+        let mut stage = Stage::new(7);
+        let cfg = Config::default();
+        let lines = vec![
+            Line::new(0.0, "First line"),
+            Line::new(3.0, "Second line"),
+            Line::new(6.0, "Third line"),
+        ];
+        stage.advance(
+            &lines,
+            Some(0),
+            0.0,
+            1920.0,
+            1080.0,
+            1.0,
+            44.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (200.0, 50.0),
+        );
+        stage.advance(
+            &lines,
+            Some(1),
+            3.0,
+            1920.0,
+            1080.0,
+            1.0,
+            44.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (200.0, 50.0),
+        );
+        assert_eq!(stage.cur.as_ref().unwrap().idx, 1);
+        assert_eq!(stage.prev.as_ref().unwrap().idx, 0);
+        stage.advance(
+            &lines,
+            Some(2),
+            6.0,
+            1920.0,
+            1080.0,
+            1.0,
+            44.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (200.0, 50.0),
+        );
+        assert_eq!(stage.cur.as_ref().unwrap().idx, 2);
+        assert_eq!(stage.prev.as_ref().unwrap().idx, 1);
+        assert_eq!(stage.exiting.len(), 1);
+    }
+
+    #[test]
+    fn column_band_supports_custom_position_and_clamps() {
+        let mut stage = Stage::default();
+        let mut cfg = Config {
+            mode: DisplayMode::Classic,
+            column_custom: true,
+            column_x: 0.5,
+            column_y: 0.75,
+            column_width: 0.4,
+            ..Default::default()
+        };
+        let band = stage.column_band(1920.0, 1080.0, &cfg, 1.0, 40.0);
+        assert!((band.x - 960.0).abs() < 1.0);
+        assert!((band.y - 810.0).abs() < 1.0);
+        assert!((band.w - 768.0).abs() < 1.0);
+
+        cfg.column_x = 0.95;
+        cfg.column_y = 0.98;
+        let clamped = stage.column_band(1920.0, 1080.0, &cfg, 1.0, 40.0);
+        assert!((clamped.right() - 1920.0).abs() < 1.0);
+        assert!((clamped.y + clamped.h - 1080.0).abs() < 1.0);
+    }
+}

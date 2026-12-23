@@ -1,0 +1,26 @@
+[package]
+name = "kr-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+romaji-ipadic-mmap = ["dep:lindera"]
+romaji-ipadic = ["romaji-ipadic-mmap", "lindera/embed-ipadic"]
+
+[dependencies]
+lindera = { workspace = true, optional = true }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
+urlencoding.workspace = true
+wana_kana.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,260 @@
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use serde::Deserialize;
+
+pub const GITHUB_REPO: &str = "dayy4dev/kashi-rhythm";
+pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseInfo {
+    pub tag: String,
+    pub version: String,
+    pub html_url: String,
+    pub asset_url: Option<String>,
+    pub asset_name: Option<String>,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateStatus {
+    UpToDate(String),
+    Available(ReleaseInfo),
+    Failed(String),
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    html_url: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw
+        .trim()
+        .strip_prefix('v')
+        .or_else(|| raw.trim().strip_prefix('V'))
+        .unwrap_or(raw.trim());
+    let core = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().unwrap_or("0").parse().ok()?;
+    let patch = parts.next().unwrap_or("0").parse().ok()?;
+    Some((major, minor, patch))
+}
+
+pub fn is_newer(remote: &str, current: &str) -> bool {
+    match (parse_semver(remote), parse_semver(current)) {
+        (Some(r), Some(c)) => r > c,
+        _ => false,
+    }
+}
+
+fn is_installer_asset(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    low.contains("setup") || low.contains("installer")
+}
+
+fn pick_windows_asset(assets: &[GithubAsset]) -> Option<&GithubAsset> {
+    assets
+        .iter()
+        .find(|a| {
+            let low = a.name.to_ascii_lowercase();
+            low.ends_with(".exe") && !is_installer_asset(&low)
+        })
+        .or_else(|| {
+            assets
+                .iter()
+                .find(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
+        })
+}
+
+pub fn releases_page_url() -> String {
+    format!("https://github.com/{GITHUB_REPO}/releases")
+}
+
+pub fn check_latest_release() -> UpdateStatus {
+    let api_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
+        .into();
+    let resp = agent
+        .get(&api_url)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+        .call();
+
+    let body = match resp {
+        Ok(mut r) => match r.body_mut().read_to_string() {
+            Ok(s) => s,
+            Err(err) => return UpdateStatus::Failed(format!("Read error: {err}")),
+        },
+        Err(ureq::Error::StatusCode(404)) => {
+            return UpdateStatus::UpToDate(CURRENT_VERSION.to_owned());
+        }
+        Err(err) => return UpdateStatus::Failed(format!("Check failed: {err}")),
+    };
+
+    let release: GithubRelease = match serde_json::from_str(&body) {
+        Ok(r) => r,
+        Err(err) => return UpdateStatus::Failed(format!("Invalid release data: {err}")),
+    };
+
+    let remote_ver = release
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_owned();
+    if !is_newer(&remote_ver, CURRENT_VERSION) {
+        return UpdateStatus::UpToDate(CURRENT_VERSION.to_owned());
+    }
+
+    let picked_asset = if cfg!(windows) {
+        pick_windows_asset(&release.assets)
+    } else {
+        release.assets.first()
+    };
+
+    let notes = release
+        .body
+        .lines()
+        .take(6)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned();
+
+    UpdateStatus::Available(ReleaseInfo {
+        tag: release.tag_name,
+        version: remote_ver,
+        html_url: release.html_url,
+        asset_url: picked_asset.map(|a| a.browser_download_url.clone()),
+        asset_name: picked_asset.map(|a| a.name.clone()),
+        notes,
+    })
+}
+
+pub fn open_url(url: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        Ok(())
+    }
+}
+
+pub fn download_and_install(release: &ReleaseInfo) -> Result<PathBuf, String> {
+    let Some(url) = release.asset_url.as_deref() else {
+        return Err("No downloadable binary found for this release.".to_owned());
+    };
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(60)))
+        .build()
+        .into();
+    let mut resp = agent
+        .get(url)
+        .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+        .call()
+        .map_err(|e| format!("Download failed: {e}"))?;
+
+    let bytes = resp
+        .body_mut()
+        .read_to_vec()
+        .map_err(|e| format!("Download read failed: {e}"))?;
+    if bytes.is_empty() {
+        return Err("Downloaded file was empty.".to_owned());
+    }
+
+    let file_name = release
+        .asset_name
+        .as_deref()
+        .unwrap_or("kashi-rhythm-update.exe");
+    let tmp_path = std::env::temp_dir().join(format!("kr-update-{file_name}"));
+    let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Temp create failed: {e}"))?;
+    f.write_all(&bytes)
+        .map_err(|e| format!("Temp write failed: {e}"))?;
+    f.flush().map_err(|e| format!("Temp flush failed: {e}"))?;
+    drop(f);
+
+    #[cfg(windows)]
+    {
+        if is_installer_asset(file_name) {
+            Command::new(&tmp_path)
+                .args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+                .spawn()
+                .map_err(|e| format!("Failed to launch installer: {e}"))?;
+        } else {
+            let current_exe =
+                std::env::current_exe().map_err(|e| format!("Locate current exe failed: {e}"))?;
+            let script = format!(
+                "Start-Sleep -Milliseconds 900; Stop-Process -Name 'kashi-rhythm' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath '{}' -Destination '{}' -Force; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue; Start-Process -FilePath '{}'",
+                tmp_path.display().to_string().replace('\'', "''"),
+                current_exe.display().to_string().replace('\'', "''"),
+                tmp_path.display().to_string().replace('\'', "''"),
+                current_exe.display().to_string().replace('\'', "''"),
+            );
+            Command::new("powershell")
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+                .spawn()
+                .map_err(|e| format!("Failed to start updater: {e}"))?;
+        }
+    }
+
+    Ok(tmp_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_semver_tags() {
+        assert_eq!(parse_semver("v0.2.3"), Some((0, 2, 3)));
+        assert_eq!(parse_semver("1.4.0-beta.1"), Some((1, 4, 0)));
+        assert!(is_newer("v0.2.0", "0.1.9"));
+        assert!(!is_newer("v0.1.0", "0.1.0"));
+        assert!(!is_newer("0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn prefers_portable_exe_over_installer_asset() {
+        let assets = vec![
+            GithubAsset {
+                name: "KashiRhythm-Setup-v0.2.0.exe".to_owned(),
+                browser_download_url: "https://example.com/setup.exe".to_owned(),
+            },
+            GithubAsset {
+                name: "kashi-rhythm.exe".to_owned(),
+                browser_download_url: "https://example.com/app.exe".to_owned(),
+            },
+        ];
+        assert_eq!(
+            pick_windows_asset(&assets).map(|a| a.name.as_str()),
+            Some("kashi-rhythm.exe")
+        );
+    }
+}

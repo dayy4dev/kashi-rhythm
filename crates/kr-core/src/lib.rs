@@ -1,0 +1,13 @@
+pub mod animation;
+pub mod beat;
+pub mod config;
+pub mod ipc;
+pub mod logs;
+pub mod lyrics;
+pub mod notch;
+pub mod playback;
+pub mod presets;
+pub mod profiles;
+pub mod sites;
+pub mod stage;
+pub mod updater;

@@ -1,0 +1,327 @@
+//! Pure-Rust Revised Romanization of Korean (Hangul -> Latin) with common
+//! lyric phonological rules (liaison, aspiration, nasalization, liquidization).
+//!
+//! Produces per-word `RomajiSpan`s so mixed Korean/English lines place
+//! romanization directly beneath each Hangul word run without touching Latin text.
+
+use crate::lyrics::model::RomajiSpan;
+
+const HANGUL_BASE: u32 = 0xAC00;
+const HANGUL_END: u32 = 0xD7A3;
+
+const CHO: [&str; 19] = [
+    "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p",
+    "h",
+];
+
+const JUNG: [&str; 21] = [
+    "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we",
+    "wi", "yu", "eu", "ui", "i",
+];
+
+const JONG: [&str; 28] = [
+    "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p",
+    "t", "t", "ng", "t", "t", "k", "t", "p", "",
+];
+
+/// Returns `true` if `ch` is a precomposed Hangul syllable (`U+AC00..=U+D7A3`).
+pub fn is_hangul_syllable(ch: char) -> bool {
+    let code = ch as u32;
+    (HANGUL_BASE..=HANGUL_END).contains(&code)
+}
+
+/// Returns `true` if `text` contains any precomposed Hangul syllable.
+pub fn has_hangul(text: &str) -> bool {
+    text.chars().any(is_hangul_syllable)
+}
+
+#[derive(Clone, Copy)]
+struct Syl {
+    cho: usize,
+    jung: usize,
+    jong: usize,
+}
+
+fn decompose(ch: char) -> Option<Syl> {
+    let code = ch as u32;
+    if !(HANGUL_BASE..=HANGUL_END).contains(&code) {
+        return None;
+    }
+    let idx = code - HANGUL_BASE;
+    let cho = (idx / (21 * 28)) as usize;
+    let jung = ((idx % (21 * 28)) / 28) as usize;
+    let jong = (idx % 28) as usize;
+    Some(Syl { cho, jung, jong })
+}
+
+// For double batchim (e.g. ㄺ, ㄻ, ㅄ), split into (left_jong, right_cho_for_liaison).
+fn split_jong_for_liaison(jong: usize) -> (usize, usize) {
+    match jong {
+        1 => (0, 0),    // ㄱ -> g
+        2 => (0, 1),    // ㄲ -> kk
+        3 => (1, 9),    // ㄳ -> k + s
+        4 => (0, 2),    // ㄴ -> n
+        5 => (4, 12),   // ㄵ -> n + j
+        6 => (4, 18),   // ㄶ -> n + h (drops h)
+        7 => (0, 3),    // ㄷ -> d
+        8 => (0, 5),    // ㄹ -> r
+        9 => (8, 0),    // ㄺ -> l + g
+        10 => (8, 6),   // ㄻ -> l + m
+        11 => (8, 7),   // ㄼ -> l + b
+        12 => (8, 9),   // ㄽ -> l + s
+        13 => (8, 16),  // ㄾ -> l + t
+        14 => (8, 17),  // ㄿ -> l + p
+        15 => (8, 18),  // ㅀ -> l + h (drops h)
+        16 => (0, 6),   // ㅁ -> m
+        17 => (0, 7),   // ㅂ -> b
+        18 => (17, 9),  // ㅄ -> p + s
+        19 => (0, 9),   // ㅅ -> s
+        20 => (0, 10),  // ㅆ -> ss
+        21 => (21, 11), // ㅇ stays ng
+        22 => (0, 12),  // ㅈ -> j
+        23 => (0, 14),  // ㅊ -> ch
+        24 => (0, 15),  // ㅋ -> k
+        25 => (0, 16),  // ㅌ -> t
+        26 => (0, 17),  // ㅍ -> p
+        27 => (0, 18),  // ㅎ silent before vowel
+        _ => (jong, 11),
+    }
+}
+
+fn is_k_coda(jong: usize) -> bool {
+    matches!(jong, 1 | 2 | 3 | 9 | 24)
+}
+
+fn is_t_coda(jong: usize) -> bool {
+    matches!(jong, 7 | 19 | 20 | 22 | 23 | 25 | 27)
+}
+
+fn is_p_coda(jong: usize) -> bool {
+    matches!(jong, 14 | 17 | 18 | 26)
+}
+
+/// Applies common Korean phonological rules to a contiguous run of Hangul syllables.
+fn romanize_word(word: &str) -> String {
+    let mut syls: Vec<Syl> = word.chars().filter_map(decompose).collect();
+    if syls.is_empty() {
+        return String::new();
+    }
+
+    for i in 0..syls.len().saturating_sub(1) {
+        let j = syls[i].jong;
+        let c = syls[i + 1].cho;
+        if j == 0 {
+            continue;
+        }
+
+        // Aspiration with ㅎ (either batchim ㅎ/ㄶ/ㅀ or initial ㅎ).
+        if matches!(j, 27 | 6 | 15) {
+            let rem = match j {
+                6 => 4,  // ㄴ
+                15 => 8, // ㄹ
+                _ => 0,
+            };
+            match c {
+                0 => {
+                    syls[i].jong = rem;
+                    syls[i + 1].cho = 15; // k
+                    continue;
+                }
+                3 => {
+                    syls[i].jong = rem;
+                    syls[i + 1].cho = 16; // t
+                    continue;
+                }
+                7 => {
+                    syls[i].jong = rem;
+                    syls[i + 1].cho = 17; // p
+                    continue;
+                }
+                12 => {
+                    syls[i].jong = rem;
+                    syls[i + 1].cho = 14; // ch
+                    continue;
+                }
+                11 => {
+                    syls[i].jong = rem; // silent ㅎ before vowel
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if c == 18 {
+            if is_k_coda(j) {
+                syls[i].jong = if j == 9 { 8 } else { 0 };
+                syls[i + 1].cho = 15;
+                continue;
+            }
+            if is_t_coda(j) {
+                syls[i].jong = 0;
+                syls[i + 1].cho = 16;
+                continue;
+            }
+            if is_p_coda(j) {
+                syls[i].jong = 0;
+                syls[i + 1].cho = 17;
+                continue;
+            }
+        }
+
+        // Liaison when next syllable starts with silent ㅇ.
+        if c == 11 {
+            if j == 21 {
+                continue; // ㅇ stays ng
+            }
+            // Palatalization for ㄷ/ㅌ before 이.
+            if j == 7 && syls[i + 1].jung == 20 {
+                syls[i].jong = 0;
+                syls[i + 1].cho = 12; // j
+                continue;
+            }
+            if j == 25 && syls[i + 1].jung == 20 {
+                syls[i].jong = 0;
+                syls[i + 1].cho = 14; // ch
+                continue;
+            }
+            let (left, right) = split_jong_for_liaison(j);
+            if right != 18 {
+                syls[i].jong = left;
+                syls[i + 1].cho = right;
+                continue;
+            }
+        }
+
+        // Nasalization before ㄴ(2) or ㅁ(6).
+        if matches!(c, 2 | 6) {
+            if is_k_coda(j) {
+                syls[i].jong = 21; // ng
+                continue;
+            }
+            if is_t_coda(j) {
+                syls[i].jong = 4; // n
+                continue;
+            }
+            if is_p_coda(j) {
+                syls[i].jong = 16; // m
+                continue;
+            }
+            if j == 8 && c == 2 {
+                // ㄹ + ㄴ -> ll
+                syls[i + 1].cho = 5;
+                continue;
+            }
+        }
+
+        // Liquidization: ㄴ + ㄹ -> ll.
+        if j == 4 && c == 5 {
+            syls[i].jong = 8; // l
+            continue;
+        }
+    }
+
+    let mut out = String::with_capacity(syls.len() * 3);
+    for (i, s) in syls.iter().enumerate() {
+        let mut onset = CHO[s.cho];
+        // Revised Romanization renders ㄹ as "l" after another "l" coda.
+        if s.cho == 5 && i > 0 && JONG[syls[i - 1].jong] == "l" {
+            onset = "l";
+        }
+        out.push_str(onset);
+        out.push_str(JUNG[s.jung]);
+        out.push_str(JONG[s.jong]);
+    }
+    out
+}
+
+/// Converts a Hangul string (or mixed text) into Revised Romanization.
+pub fn romanize_korean(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word_start: Option<usize> = None;
+    for (idx, ch) in text.char_indices() {
+        if is_hangul_syllable(ch) {
+            if word_start.is_none() {
+                word_start = Some(idx);
+            }
+        } else {
+            if let Some(start) = word_start.take() {
+                out.push_str(&romanize_word(&text[start..idx]));
+            }
+            out.push(ch);
+        }
+    }
+    if let Some(start) = word_start {
+        out.push_str(&romanize_word(&text[start..]));
+    }
+    out.trim().to_owned()
+}
+
+/// Extracts per-word `RomajiSpan`s for each contiguous Hangul word in `text`.
+pub fn korean_spans(text: &str) -> Vec<RomajiSpan> {
+    if text.is_empty() || !has_hangul(text) {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    let mut word_start: Option<usize> = None;
+    for (idx, ch) in text.char_indices() {
+        if is_hangul_syllable(ch) {
+            if word_start.is_none() {
+                word_start = Some(idx);
+            }
+        } else if let Some(start) = word_start.take() {
+            let reading = romanize_word(&text[start..idx]);
+            if !reading.is_empty() {
+                spans.push(RomajiSpan {
+                    byte_start: start,
+                    byte_end: idx,
+                    reading,
+                });
+            }
+        }
+    }
+    if let Some(start) = word_start {
+        let reading = romanize_word(&text[start..]);
+        if !reading.is_empty() {
+            spans.push(RomajiSpan {
+                byte_start: start,
+                byte_end: text.len(),
+                reading,
+            });
+        }
+    }
+    spans
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_hangul_and_romanizes_mixed_lyric_line() {
+        assert!(has_hangul("사랑해"));
+        assert!(!has_hangul("Hello world"));
+        assert!(!has_hangul("かわいくてごめん"));
+
+        let line = "그렇게나 말하고 싶던 I say I love you";
+        let spans = korean_spans(line);
+        assert_eq!(spans.len(), 3);
+        assert_eq!(&line[spans[0].byte_start..spans[0].byte_end], "그렇게나");
+        assert_eq!(spans[0].reading, "geureokena");
+        assert_eq!(spans[1].reading, "malhago");
+        assert_eq!(spans[2].reading, "sipdeon");
+        assert_eq!(
+            romanize_korean(line),
+            "geureokena malhago sipdeon I say I love you"
+        );
+    }
+
+    #[test]
+    fn applies_liaison_nasalization_and_liquidization() {
+        assert_eq!(romanize_korean("음악"), "eumak");
+        assert_eq!(romanize_korean("있어"), "isseo");
+        assert_eq!(romanize_korean("합니다"), "hamnida");
+        assert_eq!(romanize_korean("없는"), "eomneun");
+        assert_eq!(romanize_korean("신라"), "silla");
+        assert_eq!(romanize_korean("좋아"), "joa");
+        assert_eq!(romanize_korean("같이"), "gachi");
+    }
+}

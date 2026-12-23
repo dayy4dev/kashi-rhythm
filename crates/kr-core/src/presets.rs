@@ -1,0 +1,93 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::config::{Config, write_atomic};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PresetStore {
+    #[serde(default)]
+    pub presets: BTreeMap<String, Value>,
+}
+
+impl PresetStore {
+    pub fn load(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        write_atomic(path, json.as_bytes())
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.presets.keys().cloned().collect()
+    }
+
+    pub fn save_preset(&mut self, name: &str, cfg: &Config) -> Result<(), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Preset name cannot be empty".to_owned());
+        }
+        let json = cfg.to_json_pretty().map_err(|e| e.to_string())?;
+        let val: Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        self.presets.insert(trimmed.to_owned(), val);
+        Ok(())
+    }
+
+    pub fn get_config(&self, name: &str) -> Option<Config> {
+        let val = self.presets.get(name)?;
+        let json = serde_json::to_string(val).ok()?;
+        Some(Config::from_json_lossy(&json))
+    }
+
+    pub fn delete(&mut self, name: &str) -> bool {
+        self.presets.remove(name).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::DisplayMode;
+
+    #[test]
+    fn saves_loads_and_deletes_presets() {
+        let dir = std::env::temp_dir().join(format!("kr-presets-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("presets.json");
+
+        let mut store = PresetStore::default();
+        let cfg = Config {
+            mode: DisplayMode::Typewriter,
+            scale: 1.25,
+            column_custom: true,
+            column_x: 0.2,
+            column_y: 0.7,
+            column_width: 0.5,
+            ..Default::default()
+        };
+        store.save_preset("Cinema", &cfg).unwrap();
+        store.save_atomic(&path).unwrap();
+
+        let mut loaded = PresetStore::load(&path);
+        assert_eq!(loaded.names(), vec!["Cinema".to_owned()]);
+        let applied = loaded.get_config("Cinema").unwrap();
+        assert_eq!(applied.mode, DisplayMode::Typewriter);
+        assert!((applied.scale - 1.25).abs() < 0.001);
+        assert!(applied.column_custom);
+        assert!((applied.column_y - 0.7).abs() < 0.001);
+
+        assert!(loaded.delete("Cinema"));
+        assert!(loaded.names().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

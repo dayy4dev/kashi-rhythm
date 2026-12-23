@@ -1,0 +1,241 @@
+//! Disk cache for fetched lyrics.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+
+use crate::config::write_atomic;
+use crate::lyrics::model::{CharTiming, Line};
+
+pub const CACHE_VERSION: u32 = 3;
+pub const MISSING_TTL_SECS: f64 = 7.0 * 86_400.0;
+const DURATION_TOLERANCE_SECS: f64 = 6.0;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CachedLine {
+    t: f64,
+    x: String,
+    #[serde(default)]
+    s: String,
+    #[serde(default)]
+    c: Option<Vec<[f64; 2]>>,
+    #[serde(default)]
+    e: Option<f64>,
+    #[serde(default)]
+    a: String,
+    #[serde(default)]
+    at: Option<f64>,
+    #[serde(default)]
+    tr: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CacheEntry {
+    v: u32,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    duration: f64,
+    #[serde(default)]
+    saved: f64,
+    #[serde(default, rename = "final")]
+    is_final: bool,
+    #[serde(default)]
+    tr_lang: String,
+    lines: Option<Vec<CachedLine>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CacheLookup {
+    Miss,
+    MissingCached,
+    Hit {
+        lines: Vec<Line>,
+        is_final: bool,
+        tr_lang: String,
+    },
+}
+
+fn unix_now_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// Computes the 24-hex-char SHA-1 cache filename stem.
+pub fn cache_hash(title: &str, artist: &str) -> String {
+    let key = format!("{}|{}", title.to_lowercase(), artist.to_lowercase());
+    let digest = Sha1::digest(key.as_bytes());
+    let mut out = String::with_capacity(24);
+    for byte in &digest[..12] {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+pub fn cache_path(cache_dir: &Path, title: &str, artist: &str) -> PathBuf {
+    cache_dir.join(format!("{}.json", cache_hash(title, artist)))
+}
+
+fn line_from_cached(x: CachedLine) -> Line {
+    let mut line = Line::new(x.t, x.x);
+    line.singer = x.s;
+    line.chars = x.c.map(|items| {
+        items
+            .into_iter()
+            .map(|[start, end]| CharTiming { start, end })
+            .collect()
+    });
+    line.end_secs = x.e;
+    line.adlib = x.a;
+    line.adlib_time_secs = x.at;
+    line.translation = x.tr;
+    line
+}
+
+fn line_to_cached(line: &Line) -> CachedLine {
+    CachedLine {
+        t: line.time_secs,
+        x: line.text.clone(),
+        s: line.singer.clone(),
+        c: line
+            .chars
+            .as_ref()
+            .map(|items| items.iter().map(|ct| [ct.start, ct.end]).collect()),
+        e: line.end_secs,
+        a: line.adlib.clone(),
+        at: line.adlib_time_secs,
+        tr: line.translation.clone(),
+    }
+}
+
+pub fn cache_load(cache_dir: &Path, title: &str, artist: &str, duration_secs: f64) -> CacheLookup {
+    let path = cache_path(cache_dir, title, artist);
+    let Ok(text) = fs::read_to_string(path) else {
+        return CacheLookup::Miss;
+    };
+    let Ok(entry) = serde_json::from_str::<CacheEntry>(&text) else {
+        return CacheLookup::Miss;
+    };
+    if entry.v != CACHE_VERSION {
+        return CacheLookup::Miss;
+    }
+    if duration_secs > 0.0
+        && entry.duration > 0.0
+        && (entry.duration - duration_secs).abs() > DURATION_TOLERANCE_SECS
+    {
+        return CacheLookup::Miss;
+    }
+    match entry.lines {
+        None => {
+            if unix_now_secs() - entry.saved < MISSING_TTL_SECS {
+                CacheLookup::MissingCached
+            } else {
+                CacheLookup::Miss
+            }
+        }
+        Some(items) => CacheLookup::Hit {
+            lines: items.into_iter().map(line_from_cached).collect(),
+            is_final: entry.is_final,
+            tr_lang: entry.tr_lang,
+        },
+    }
+}
+
+pub fn cache_save(
+    cache_dir: &Path,
+    title: &str,
+    artist: &str,
+    duration_secs: f64,
+    lines: Option<&[Line]>,
+    is_final: bool,
+    tr_lang: &str,
+) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct WriteEntry<'a> {
+        v: u32,
+        title: &'a str,
+        artist: &'a str,
+        duration: f64,
+        saved: f64,
+        #[serde(rename = "final")]
+        is_final: bool,
+        tr_lang: &'a str,
+        lines: Option<Vec<CachedLine>>,
+    }
+
+    let payload = WriteEntry {
+        v: CACHE_VERSION,
+        title,
+        artist,
+        duration: duration_secs,
+        saved: unix_now_secs(),
+        is_final,
+        tr_lang,
+        lines: lines.map(|list| list.iter().map(line_to_cached).collect()),
+    };
+    let json = serde_json::to_vec(&payload)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    let path = cache_path(cache_dir, title, artist);
+    write_atomic(&path, &json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_is_24_lowercase_hex_chars_case_insensitive() {
+        let a = cache_hash("Kawaikutegomen", "HoneyWorks");
+        let b = cache_hash("kawaikutegomen", "honeyworks");
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 24);
+        assert!(
+            a.bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
+    }
+
+    #[test]
+    fn cache_round_trips_lines_and_translation_lang() {
+        let dir = std::env::temp_dir().join(format!("kr-cache-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+
+        let mut line = Line::new(12.5, "Hello world");
+        line.translation = "Halo dunia".to_owned();
+        cache_save(&dir, "Song", "Artist", 200.0, Some(&[line]), true, "id").expect("save");
+
+        match cache_load(&dir, "Song", "Artist", 202.0) {
+            CacheLookup::Hit {
+                lines,
+                is_final,
+                tr_lang,
+            } => {
+                assert!(is_final);
+                assert_eq!(tr_lang, "id");
+                assert_eq!(lines.len(), 1);
+                assert_eq!(lines[0].translation, "Halo dunia");
+            }
+            other => panic!("expected Hit, got {other:?}"),
+        }
+
+        // Duration mismatch invalidates hit.
+        assert_eq!(cache_load(&dir, "Song", "Artist", 240.0), CacheLookup::Miss);
+
+        // Missing entry is cached negatively.
+        cache_save(&dir, "Unknown", "Artist", 180.0, None, true, "").expect("save missing");
+        assert_eq!(
+            cache_load(&dir, "Unknown", "Artist", 180.0),
+            CacheLookup::MissingCached
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

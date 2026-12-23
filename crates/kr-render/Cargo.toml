@@ -1,0 +1,30 @@
+[package]
+name = "kr-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["software"]
+software = ["dep:cosmic-text", "dep:tiny-skia"]
+gpu-wgpu = ["dep:glyphon", "dep:wgpu"]
+
+[dependencies]
+cosmic-text = { workspace = true, optional = true }
+kr-core = { path = "../kr-core" }
+glyphon = { workspace = true, optional = true }
+image.workspace = true
+pollster.workspace = true
+raw-window-handle.workspace = true
+tiny-skia = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { workspace = true, features = ["dx12"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { workspace = true, features = ["vulkan"], optional = true }
+
+[lints]
+workspace = true
