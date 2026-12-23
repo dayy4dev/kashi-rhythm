@@ -484,6 +484,68 @@ impl Default for CoverCardSettings {
     }
 }
 
+/// Background fill mode for the Screen Saver / Stage window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreensaverBgMode {
+    #[default]
+    Solid,
+    Gradient,
+    Cover,
+}
+
+impl ScreensaverBgMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Gradient => "gradient",
+            Self::Cover => "cover",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s {
+            "gradient" => Self::Gradient,
+            "cover" => Self::Cover,
+            _ => Self::Solid,
+        }
+    }
+}
+
+/// Customizable Screen Saver / streamable Stage window settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreensaverSettings {
+    pub bg_mode: ScreensaverBgMode,
+    pub bg_color: RgbColor,
+    pub start_fullscreen: bool,
+    pub hide_cursor: bool,
+    pub oled_drift: bool,
+    pub show_clock: bool,
+    pub show_track: bool,
+    pub exit_on_input: bool,
+    pub auto_idle_mins: u32,
+}
+
+impl Default for ScreensaverSettings {
+    fn default() -> Self {
+        Self {
+            bg_mode: ScreensaverBgMode::Solid,
+            bg_color: RgbColor {
+                r: 0x0A,
+                g: 0x0A,
+                b: 0x0C,
+            },
+            start_fullscreen: true,
+            hide_cursor: true,
+            oled_drift: false,
+            show_clock: true,
+            show_track: true,
+            exit_on_input: false,
+            auto_idle_mins: 0,
+        }
+    }
+}
+
 /// Top-level application configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -521,6 +583,7 @@ pub struct Config {
     pub romaji: RomajiSettings,
     pub translation: TranslationSettings,
     pub card: CoverCardSettings,
+    pub screensaver: ScreensaverSettings,
 }
 
 impl Default for Config {
@@ -560,6 +623,7 @@ impl Default for Config {
             romaji: RomajiSettings::default(),
             translation: TranslationSettings::default(),
             card: CoverCardSettings::default(),
+            screensaver: ScreensaverSettings::default(),
         }
     }
 }
@@ -630,6 +694,15 @@ struct RawConfig {
     auto_update_check: bool,
     auto_start: bool,
     settings_dark: bool,
+    screensaver_bg_mode: String,
+    screensaver_bg_color: String,
+    screensaver_start_fullscreen: bool,
+    screensaver_hide_cursor: bool,
+    screensaver_oled_drift: bool,
+    screensaver_show_clock: bool,
+    screensaver_show_track: bool,
+    screensaver_exit_on_input: bool,
+    screensaver_auto_idle_mins: u32,
 }
 
 impl Default for RawConfig {
@@ -704,6 +777,15 @@ impl From<&Config> for RawConfig {
             auto_update_check: c.auto_update_check,
             auto_start: c.auto_start,
             settings_dark: c.settings_dark,
+            screensaver_bg_mode: c.screensaver.bg_mode.as_str().to_owned(),
+            screensaver_bg_color: c.screensaver.bg_color.to_hex(),
+            screensaver_start_fullscreen: c.screensaver.start_fullscreen,
+            screensaver_hide_cursor: c.screensaver.hide_cursor,
+            screensaver_oled_drift: c.screensaver.oled_drift,
+            screensaver_show_clock: c.screensaver.show_clock,
+            screensaver_show_track: c.screensaver.show_track,
+            screensaver_exit_on_input: c.screensaver.exit_on_input,
+            screensaver_auto_idle_mins: c.screensaver.auto_idle_mins,
         }
     }
 }
@@ -790,6 +872,21 @@ impl From<RawConfig> for Config {
                 duration: r.card_duration,
                 always_show: r.card_always,
             },
+            screensaver: ScreensaverSettings {
+                bg_mode: ScreensaverBgMode::from_code(&r.screensaver_bg_mode),
+                bg_color: RgbColor::parse_hex(&r.screensaver_bg_color).unwrap_or(RgbColor {
+                    r: 0x0A,
+                    g: 0x0A,
+                    b: 0x0C,
+                }),
+                start_fullscreen: r.screensaver_start_fullscreen,
+                hide_cursor: r.screensaver_hide_cursor,
+                oled_drift: r.screensaver_oled_drift,
+                show_clock: r.screensaver_show_clock,
+                show_track: r.screensaver_show_track,
+                exit_on_input: r.screensaver_exit_on_input,
+                auto_idle_mins: r.screensaver_auto_idle_mins,
+            },
         };
         cfg.clamp();
         cfg
@@ -830,6 +927,7 @@ impl Config {
         self.card.opacity = self.card.opacity.clamp(0.35, 1.0);
         self.card.frost = self.card.frost.clamp(0.0, 0.4);
         self.card.duration = self.card.duration.clamp(2.0, 15.0);
+        self.screensaver.auto_idle_mins = self.screensaver.auto_idle_mins.min(60);
     }
 
     pub fn from_json_lossy(json: &str) -> Self {

@@ -3,6 +3,7 @@
 mod actions;
 mod backend;
 mod media;
+mod screensaver;
 
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +36,7 @@ use crate::actions::{
 };
 use crate::backend::RenderBackend;
 use crate::media::{SharedMedia, fetch_track_lyrics, spawn_word_sync_upgrade};
+use crate::screensaver::ScreensaverHost;
 
 const PREVIEW_TITLE: &str = "Kawaikutegomen (feat. capi)";
 const PREVIEW_ARTIST: &str = "HoneyWorks";
@@ -291,6 +293,7 @@ fn main() {
     let started = Instant::now();
     let mut clock = PlaybackClock::new(0.0);
     let mut stage = Stage::default();
+    let mut screensaver = ScreensaverHost::new();
     let mut local_lines: Vec<Line> = if let Some(ref d) = demo_storage {
         vec![d.clone()]
     } else {
@@ -395,6 +398,7 @@ fn main() {
             if guard.cover_revision != local_cover_rev {
                 local_cover_rev = guard.cover_revision;
                 renderer.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
+                screensaver.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
                 needs_redraw = true;
             }
             if changed {
@@ -601,6 +605,27 @@ fn main() {
                 } else {
                     0.0
                 };
+                if !screensaver.open
+                    && cfg.screensaver.auto_idle_mins > 0
+                    && playing
+                    && platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60
+                {
+                    screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
+                }
+                if screensaver.open {
+                    let (ss_title, ss_artist) = track_opt
+                        .as_ref()
+                        .map_or(("", ""), |t| (t.title.as_str(), t.artist.as_str()));
+                    screensaver.render_if_open(
+                        platform.as_ref(),
+                        &cfg,
+                        &local_lines,
+                        now_secs,
+                        pos_secs,
+                        ss_title,
+                        ss_artist,
+                    );
+                }
                 renderer.render_stage(
                     &cfg,
                     &local_lines,
@@ -817,6 +842,10 @@ fn main() {
                         overlay.set_tray_visible_label(overlay_visible);
                         needs_redraw = overlay_visible;
                     }
+                    TrayAction::ToggleScreensaver => {
+                        screensaver.toggle(platform.as_ref(), overlay.as_mut(), &cfg);
+                        needs_redraw = true;
+                    }
                     TrayAction::PreviewNotch => {
                         let now_p = started.elapsed().as_secs_f64();
                         if track_opt.is_none() {
@@ -850,6 +879,11 @@ fn main() {
                     TrayAction::OpenSettings => spawn_settings_process(&mut settings_child),
                     TrayAction::Quit => should_quit = true,
                 },
+                PlatformEvent::Screensaver(action) => {
+                    if screensaver.handle_action(action, overlay.as_mut(), &mut cfg, &cfg_path) {
+                        needs_redraw = true;
+                    }
+                }
                 PlatformEvent::Quit => should_quit = true,
             }
         }
@@ -1002,7 +1036,9 @@ fn main() {
                     }
                     if layout_changed {
                         stage.reset_layout();
+                        screensaver.stage.reset_layout();
                     }
+                    screensaver.sync_config(&cfg);
                     if worker_changed && let Ok(mut guard) = media_state.lock() {
                         guard.cfg = cfg.clone();
                         guard.cfg_revision += 1;

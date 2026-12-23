@@ -14,7 +14,7 @@ pub mod windows;
 pub use traits::{
     BeatListener, ForegroundApp, ForegroundMonitor, HotkeyBinding, HotkeyManager, InstanceLock,
     MediaSession, MonitorInfo, OverlayWindow, Platform, PlatformEvent, PlayerCapabilities,
-    PlayerControl, SoftwareLayer, TrayAction, WindowRect,
+    PlayerControl, ScreensaverAction, ScreensaverWindow, SoftwareLayer, TrayAction, WindowRect,
 };
 
 /// Selects the active platform backend for the current OS.

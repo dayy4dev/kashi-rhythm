@@ -227,7 +227,7 @@ impl Stage {
         }
 
         let margin = 26.0 * scale;
-        let top_limit = screen_h * UPPER_FRAC;
+        let top_limit = screen_h * if self.screensaver { 0.88 } else { UPPER_FRAC };
         let chorus = line.chorus;
         let char_len = line.text.chars().count();
         let stack = Self::stacked(cfg);
@@ -273,13 +273,16 @@ impl Stage {
             let r = RectF::new(x, y, bw, bh);
             let padded = r.adjusted(-20.0 * scale, -14.0 * scale, 20.0 * scale, 14.0 * scale);
             let area = (bw * bh).max(1.0);
-            let mut score = self
-                .zones
-                .iter()
-                .map(|z| padded.intersection_area(*z))
-                .sum::<f32>()
-                / area
-                * 10.0;
+            let mut score = if self.screensaver {
+                0.0
+            } else {
+                self.zones
+                    .iter()
+                    .map(|z| padded.intersection_area(*z))
+                    .sum::<f32>()
+                    / area
+                    * 10.0
+            };
             for &a in avoid {
                 score += padded
                     .adjusted(-30.0 * scale, -30.0 * scale, 30.0 * scale, 30.0 * scale)

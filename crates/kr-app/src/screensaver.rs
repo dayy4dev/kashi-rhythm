@@ -1,0 +1,238 @@
+use std::path::Path;
+
+use kr_core::config::{Config, ScreensaverBgMode};
+use kr_core::lyrics::model::Line;
+use kr_core::stage::Stage;
+use kr_platform::{OverlayWindow, Platform, ScreensaverAction, ScreensaverWindow};
+#[cfg(feature = "software-render")]
+use kr_render::SoftwareRenderer;
+
+pub(crate) struct ScreensaverHost {
+    window: Option<Box<dyn ScreensaverWindow>>,
+    pub(crate) open: bool,
+    pub(crate) stage: Stage,
+    #[cfg(feature = "software-render")]
+    renderer: Option<SoftwareRenderer>,
+    cover_bytes: Option<Vec<u8>>,
+    cover_blur_radius: i32,
+}
+
+impl ScreensaverHost {
+    pub(crate) fn new() -> Self {
+        let mut stage = Stage::new(0x5A6E_C0DE_CAFE_1234);
+        stage.screensaver = true;
+        Self {
+            window: None,
+            open: false,
+            stage,
+            #[cfg(feature = "software-render")]
+            renderer: None,
+            cover_bytes: None,
+            cover_blur_radius: 16,
+        }
+    }
+
+    pub(crate) fn set_cover(&mut self, bytes: Option<&[u8]>, blur_radius: i32) {
+        self.cover_bytes = bytes.map(|b| b.to_vec());
+        self.cover_blur_radius = blur_radius;
+        #[cfg(feature = "software-render")]
+        if let Some(ref mut renderer) = self.renderer {
+            renderer.set_cover(self.cover_bytes.as_deref(), blur_radius);
+        }
+    }
+
+    pub(crate) fn sync_config(&mut self, cfg: &Config) {
+        if let Some(ref mut win) = self.window {
+            win.set_hide_cursor(cfg.screensaver.hide_cursor);
+            win.set_exit_on_input(cfg.screensaver.exit_on_input);
+            win.set_clock_checked(cfg.screensaver.show_clock);
+            win.set_track_checked(cfg.screensaver.show_track);
+        }
+    }
+
+    pub(crate) fn open(
+        &mut self,
+        platform: &dyn Platform,
+        overlay: &mut dyn OverlayWindow,
+        cfg: &Config,
+    ) {
+        if self.open {
+            return;
+        }
+        if self.window.is_none() {
+            match platform.create_screensaver_window("Kashi Rhythm — Stage") {
+                Ok(win) => self.window = Some(win),
+                Err(_) => return,
+            }
+        }
+        let Some(ref mut win) = self.window else {
+            return;
+        };
+        win.set_hide_cursor(cfg.screensaver.hide_cursor);
+        win.set_exit_on_input(cfg.screensaver.exit_on_input);
+        win.set_clock_checked(cfg.screensaver.show_clock);
+        win.set_track_checked(cfg.screensaver.show_track);
+        win.set_visible(true);
+        if cfg.screensaver.start_fullscreen {
+            win.set_fullscreen(true);
+        }
+        let (w, h) = win.size();
+        let sf = win.scale_factor();
+        #[cfg(feature = "software-render")]
+        {
+            let mut r = SoftwareRenderer::new(w, h, sf);
+            r.set_cover(self.cover_bytes.as_deref(), self.cover_blur_radius);
+            self.renderer = Some(r);
+        }
+        self.stage.reset_layout();
+        self.open = true;
+        overlay.set_tray_screensaver_open(true);
+    }
+
+    pub(crate) fn close(&mut self, overlay: &mut dyn OverlayWindow) {
+        if let Some(ref mut win) = self.window {
+            win.set_fullscreen(false);
+            win.set_visible(false);
+        }
+        self.open = false;
+        overlay.set_tray_screensaver_open(false);
+    }
+
+    pub(crate) fn toggle(
+        &mut self,
+        platform: &dyn Platform,
+        overlay: &mut dyn OverlayWindow,
+        cfg: &Config,
+    ) {
+        if self.open {
+            self.close(overlay);
+        } else {
+            self.open(platform, overlay, cfg);
+        }
+    }
+
+    pub(crate) fn handle_action(
+        &mut self,
+        action: ScreensaverAction,
+        overlay: &mut dyn OverlayWindow,
+        cfg: &mut Config,
+        cfg_path: &Path,
+    ) -> bool {
+        match action {
+            ScreensaverAction::ToggleFullscreen => {
+                if let Some(ref mut win) = self.window {
+                    let next = !win.is_fullscreen();
+                    win.set_fullscreen(next);
+                    let (w, h) = win.size();
+                    let sf = win.scale_factor();
+                    #[cfg(feature = "software-render")]
+                    if let Some(ref mut r) = self.renderer {
+                        r.resize(w, h, sf);
+                    }
+                    self.stage.reset_layout();
+                    return true;
+                }
+            }
+            ScreensaverAction::ExitFullscreen => {
+                if let Some(ref mut win) = self.window {
+                    win.set_fullscreen(false);
+                    let (w, h) = win.size();
+                    let sf = win.scale_factor();
+                    #[cfg(feature = "software-render")]
+                    if let Some(ref mut r) = self.renderer {
+                        r.resize(w, h, sf);
+                    }
+                    self.stage.reset_layout();
+                    return true;
+                }
+            }
+            ScreensaverAction::CycleBgMode => {
+                cfg.screensaver.bg_mode = match cfg.screensaver.bg_mode {
+                    ScreensaverBgMode::Solid => ScreensaverBgMode::Gradient,
+                    ScreensaverBgMode::Gradient => ScreensaverBgMode::Cover,
+                    ScreensaverBgMode::Cover => ScreensaverBgMode::Solid,
+                };
+                let _ = cfg.save_atomic(cfg_path);
+                return true;
+            }
+            ScreensaverAction::ToggleClock => {
+                cfg.screensaver.show_clock = !cfg.screensaver.show_clock;
+                self.sync_config(cfg);
+                let _ = cfg.save_atomic(cfg_path);
+                return true;
+            }
+            ScreensaverAction::ToggleTrackInfo => {
+                cfg.screensaver.show_track = !cfg.screensaver.show_track;
+                self.sync_config(cfg);
+                let _ = cfg.save_atomic(cfg_path);
+                return true;
+            }
+            ScreensaverAction::InputExit | ScreensaverAction::Close => {
+                self.close(overlay);
+            }
+            ScreensaverAction::Closed => {
+                self.open = false;
+                overlay.set_tray_screensaver_open(false);
+            }
+            ScreensaverAction::Resized { width, height } => {
+                if let Some(ref win) = self.window {
+                    let sf = win.scale_factor();
+                    #[cfg(feature = "software-render")]
+                    if let Some(ref mut r) = self.renderer {
+                        r.resize(width, height, sf);
+                    }
+                    self.stage.reset_layout();
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_if_open(
+        &mut self,
+        platform: &dyn Platform,
+        cfg: &Config,
+        lines: &[Line],
+        now_secs: f64,
+        pos_secs: f64,
+        track_title: &str,
+        track_artist: &str,
+    ) {
+        if !self.open {
+            return;
+        }
+        #[cfg(feature = "software-render")]
+        if let (Some(win), Some(renderer)) = (self.window.as_mut(), self.renderer.as_mut()) {
+            let clock = if cfg.screensaver.show_clock {
+                platform.local_time_hh_mm()
+            } else {
+                None
+            };
+            let (w, h, bgra) = renderer.render_screensaver_frame(
+                cfg,
+                lines,
+                &mut self.stage,
+                now_secs,
+                pos_secs,
+                track_title,
+                track_artist,
+                clock.as_deref(),
+            );
+            win.present_opaque_bgra(w, h, &bgra);
+        }
+        #[cfg(not(feature = "software-render"))]
+        {
+            let _ = (
+                platform,
+                cfg,
+                lines,
+                now_secs,
+                pos_secs,
+                track_title,
+                track_artist,
+            );
+        }
+    }
+}

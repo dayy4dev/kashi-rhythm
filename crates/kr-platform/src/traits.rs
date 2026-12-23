@@ -77,10 +77,24 @@ pub fn default_hotkeys() -> Vec<HotkeyBinding> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
     ToggleOverlay,
+    ToggleScreensaver,
     ToggleAutoStart,
     OpenSettings,
     PreviewNotch,
     Quit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScreensaverAction {
+    ToggleFullscreen,
+    ExitFullscreen,
+    CycleBgMode,
+    ToggleClock,
+    ToggleTrackInfo,
+    InputExit,
+    Close,
+    Closed,
+    Resized { width: u32, height: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +108,7 @@ pub enum PlatformEvent {
     ForegroundChanged,
     HotkeyPressed(String),
     Tray(TrayAction),
+    Screensaver(ScreensaverAction),
     Quit,
 }
 
@@ -141,7 +156,24 @@ pub trait OverlayWindow {
     fn wait_events(&mut self, timeout_ms: Option<u32>) -> Vec<PlatformEvent>;
     fn attach_tray(&mut self, tooltip: &str) -> Result<(), String>;
     fn set_tray_visible_label(&mut self, overlay_visible: bool);
+    fn set_tray_screensaver_open(&mut self, _open: bool) {}
     fn request_quit(&mut self);
+}
+
+/// Normal, non-layered window for the Screen Saver / streamable Stage view
+/// (compatible with Discord Screen Share and OBS Window Capture).
+pub trait ScreensaverWindow {
+    fn set_visible(&mut self, visible: bool);
+    fn is_visible(&self) -> bool;
+    fn is_fullscreen(&self) -> bool;
+    fn set_fullscreen(&mut self, fullscreen: bool);
+    fn set_hide_cursor(&mut self, hide: bool);
+    fn set_exit_on_input(&mut self, enabled: bool);
+    fn set_clock_checked(&mut self, checked: bool);
+    fn set_track_checked(&mut self, checked: bool);
+    fn size(&self) -> (u32, u32);
+    fn scale_factor(&self) -> f32;
+    fn present_opaque_bgra(&mut self, width: u32, height: u32, bgra: &[u8]);
 }
 
 pub trait HotkeyManager: Send {
@@ -189,6 +221,18 @@ pub trait Platform {
         self.create_overlay(title)
     }
     fn create_software_layer(&self, title: &str) -> Result<Box<dyn SoftwareLayer>, String>;
+    fn create_screensaver_window(
+        &self,
+        _title: &str,
+    ) -> Result<Box<dyn ScreensaverWindow>, String> {
+        Err("Screen saver window not supported on this platform".to_owned())
+    }
+    fn system_idle_secs(&self) -> u64 {
+        0
+    }
+    fn local_time_hh_mm(&self) -> Option<String> {
+        None
+    }
     fn create_media_session(&self) -> Result<Box<dyn MediaSession>, String>;
     fn create_foreground_monitor(&self) -> Box<dyn ForegroundMonitor>;
     fn create_hotkey_manager(&self) -> Box<dyn HotkeyManager>;

@@ -10,6 +10,7 @@ pub mod instance;
 pub mod layered;
 pub mod monitors;
 pub mod overlay;
+pub mod screensaver;
 pub mod smtc;
 pub mod volume;
 
@@ -18,7 +19,7 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 
 use crate::traits::{
     BeatListener, ForegroundMonitor, HotkeyManager, InstanceLock, MediaSession, MonitorInfo,
-    OverlayWindow, Platform, PlayerControl, SoftwareLayer, WindowRect,
+    OverlayWindow, Platform, PlayerControl, ScreensaverWindow, SoftwareLayer, WindowRect,
 };
 
 #[derive(Debug, Default)]
@@ -46,6 +47,19 @@ impl Platform for WindowsPlatform {
     fn create_software_layer(&self, title: &str) -> Result<Box<dyn SoftwareLayer>, String> {
         let layer = layered::Win32LayeredWindow::create(title)?;
         Ok(Box::new(layer))
+    }
+
+    fn create_screensaver_window(&self, title: &str) -> Result<Box<dyn ScreensaverWindow>, String> {
+        let win = screensaver::Win32ScreensaverWindow::create(title)?;
+        Ok(Box::new(win))
+    }
+
+    fn system_idle_secs(&self) -> u64 {
+        screensaver::system_idle_secs()
+    }
+
+    fn local_time_hh_mm(&self) -> Option<String> {
+        Some(screensaver::local_time_hh_mm())
     }
 
     fn create_media_session(&self) -> Result<Box<dyn MediaSession>, String> {

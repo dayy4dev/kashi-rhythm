@@ -1,5 +1,6 @@
 mod notch;
 mod raster;
+mod screensaver;
 
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight,

@@ -32,6 +32,7 @@ enum Tab {
     TextFx,
     Language,
     CoverCard,
+    ScreenSaver,
     Sources,
     Zones,
     CyberLogs,
@@ -201,6 +202,7 @@ impl eframe::App for SettingsApp {
                                 (Tab::TextFx, tr.tab_text_fx),
                                 (Tab::Language, tr.tab_language),
                                 (Tab::CoverCard, tr.tab_cover_card),
+                                (Tab::ScreenSaver, "Screen Saver"),
                                 (Tab::Sources, tr.tab_sources),
                                 (Tab::Zones, tr.tab_zones),
                                 (Tab::CyberLogs, tr.tab_cyber_logs),
@@ -283,6 +285,7 @@ impl eframe::App for SettingsApp {
                     Tab::TextFx => self.render_text_fx(ui),
                     Tab::Language => self.render_language(ui),
                     Tab::CoverCard => self.render_cover_card(ui),
+                    Tab::ScreenSaver => self.render_screensaver(ui),
                     Tab::Sources => self.render_sources(ui),
                     Tab::Zones => {
                         let mut saved = None;

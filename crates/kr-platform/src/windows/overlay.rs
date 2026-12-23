@@ -39,6 +39,7 @@ const WM_FOREGROUND_EVENT: u32 = WM_APP + 2;
 const WM_USER_QUIT: u32 = WM_APP + 3;
 
 const MENU_TOGGLE: usize = 1001;
+const MENU_SCREENSAVER: usize = 1006;
 const MENU_PREVIEW_NOTCH: usize = 1002;
 const MENU_AUTO_START: usize = 1003;
 const MENU_SETTINGS: usize = 1004;
@@ -84,7 +85,12 @@ pub fn set_auto_start_enabled(enabled: bool) -> Result<(), String> {
 thread_local! {
     static EVENT_TX: RefCell<Option<Sender<PlatformEvent>>> = const { RefCell::new(None) };
     static TRAY_VISIBLE_LABEL: RefCell<bool> = const { RefCell::new(true) };
+    static TRAY_SCREENSAVER_OPEN: RefCell<bool> = const { RefCell::new(false) };
     static HOOK_HWND: RefCell<Option<HWND>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn emit_platform_event(event: PlatformEvent) {
+    push_event(event);
 }
 
 fn push_event(event: PlatformEvent) {
@@ -193,6 +199,12 @@ fn show_tray_menu(hwnd: HWND) {
         } else {
             HSTRING::from("Show Lyrics")
         };
+        let ss_open = TRAY_SCREENSAVER_OPEN.with(|c| *c.borrow());
+        let ss_label = if ss_open {
+            HSTRING::from("Close Screen Saver")
+        } else {
+            HSTRING::from("Open Screen Saver")
+        };
         let preview_label = HSTRING::from("Preview Notch");
         let auto_start_on = is_auto_start_enabled();
         let auto_start_label = HSTRING::from("Run on Startup");
@@ -205,6 +217,7 @@ fn show_tray_menu(hwnd: HWND) {
         let quit_label = HSTRING::from("Quit");
 
         let _ = AppendMenuW(menu, MF_STRING, MENU_TOGGLE, &toggle_label);
+        let _ = AppendMenuW(menu, MF_STRING, MENU_SCREENSAVER, &ss_label);
         let _ = AppendMenuW(menu, MF_STRING, MENU_PREVIEW_NOTCH, &preview_label);
         let _ = AppendMenuW(menu, auto_start_flags, MENU_AUTO_START, &auto_start_label);
         let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, &settings_label);
@@ -226,6 +239,7 @@ fn show_tray_menu(hwnd: HWND) {
 
         let action = match selected.0 as usize {
             MENU_TOGGLE => Some(TrayAction::ToggleOverlay),
+            MENU_SCREENSAVER => Some(TrayAction::ToggleScreensaver),
             MENU_PREVIEW_NOTCH => Some(TrayAction::PreviewNotch),
             MENU_AUTO_START => Some(TrayAction::ToggleAutoStart),
             MENU_SETTINGS => Some(TrayAction::OpenSettings),
@@ -506,6 +520,10 @@ impl OverlayWindow for Win32OverlayWindow {
 
     fn set_tray_visible_label(&mut self, overlay_visible: bool) {
         TRAY_VISIBLE_LABEL.with(|c| *c.borrow_mut() = overlay_visible);
+    }
+
+    fn set_tray_screensaver_open(&mut self, open: bool) {
+        TRAY_SCREENSAVER_OPEN.with(|c| *c.borrow_mut() = open);
     }
 
     fn request_quit(&mut self) {
