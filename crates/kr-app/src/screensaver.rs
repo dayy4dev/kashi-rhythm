@@ -60,7 +60,7 @@ impl ScreensaverHost {
             return;
         }
         if self.window.is_none() {
-            match platform.create_screensaver_window("Kashi Rhythm — Stage") {
+            match platform.create_screensaver_window("Kashi Rhythm Stage") {
                 Ok(win) => self.window = Some(win),
                 Err(_) => return,
             }

@@ -154,7 +154,7 @@ impl SettingsApp {
                                 });
                             }
                             if !rom.japanese && !rom.korean {
-                                ui.label(egui::RichText::new("—").size(12.5).color(GRAPHITE));
+                                ui.label(egui::RichText::new("-").size(12.5).color(GRAPHITE));
                             }
                         });
                     });

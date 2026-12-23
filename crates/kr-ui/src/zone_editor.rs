@@ -314,7 +314,7 @@ impl ZoneEditorState {
             painter.text(
                 canvas_rect.center(),
                 egui::Align2::CENTER_CENTER,
-                "No screenshot yet — press Ctrl+Alt+E in-game or click Capture Screen",
+                "No screenshot yet. Press Ctrl+Alt+E in-game or click Capture Screen.",
                 egui::FontId::proportional(12.5),
                 egui::Color32::from_rgba_unmultiplied(200, 210, 225, 130),
             );

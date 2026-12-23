@@ -611,6 +611,7 @@ fn main() {
                     && platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60
                 {
                     screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
+                    renderer.set_visible(false);
                 }
                 if screensaver.open {
                     let (ss_title, ss_artist) = track_opt
@@ -625,23 +626,24 @@ fn main() {
                         ss_title,
                         ss_artist,
                     );
+                } else {
+                    renderer.render_stage(
+                        &cfg,
+                        &local_lines,
+                        &mut stage,
+                        now_secs,
+                        pos_secs,
+                        overlay_alpha,
+                        card_rect,
+                        notch_in.as_ref(),
+                        notch_pos_secs,
+                        duration_secs,
+                        playing,
+                        beat_pulse,
+                        redraw_lyrics,
+                        redraw_notch,
+                    );
                 }
-                renderer.render_stage(
-                    &cfg,
-                    &local_lines,
-                    &mut stage,
-                    now_secs,
-                    pos_secs,
-                    overlay_alpha,
-                    card_rect,
-                    notch_in.as_ref(),
-                    notch_pos_secs,
-                    duration_secs,
-                    playing,
-                    beat_pulse,
-                    redraw_lyrics,
-                    redraw_notch,
-                );
             }
             #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
             {
@@ -844,6 +846,7 @@ fn main() {
                     }
                     TrayAction::ToggleScreensaver => {
                         screensaver.toggle(platform.as_ref(), overlay.as_mut(), &cfg);
+                        renderer.set_visible(overlay_visible && !screensaver.open);
                         needs_redraw = true;
                     }
                     TrayAction::PreviewNotch => {
@@ -880,7 +883,12 @@ fn main() {
                     TrayAction::Quit => should_quit = true,
                 },
                 PlatformEvent::Screensaver(action) => {
+                    let was_open = screensaver.open;
                     if screensaver.handle_action(action, overlay.as_mut(), &mut cfg, &cfg_path) {
+                        needs_redraw = true;
+                    }
+                    if screensaver.open != was_open {
+                        renderer.set_visible(overlay_visible && !screensaver.open);
                         needs_redraw = true;
                     }
                 }

@@ -42,10 +42,10 @@ impl SettingsApp {
     pub fn render_screensaver(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
 
-        section_card(ui, "Screen Saver & Stream Stage", |ui| {
+        section_card(ui, "Screen Saver", |ui| {
             ui.label(
                 egui::RichText::new(
-                    "Open from the system tray (Open Screen Saver). Uses a standard window with no deadzones so Discord Screen Share and OBS Window Capture can capture it cleanly.",
+                    "Open from the system tray (Open Screen Saver). Displays lyrics in a dedicated window with no deadzones.",
                 )
                 .size(12.5)
                 .color(muted_color()),
@@ -125,7 +125,7 @@ impl SettingsApp {
             changed |= ui
                 .checkbox(
                     &mut self.cfg.screensaver.exit_on_input,
-                    "Close on click or Esc (turn off when streaming to Discord/OBS)",
+                    "Close on click or Esc",
                 )
                 .changed();
 
