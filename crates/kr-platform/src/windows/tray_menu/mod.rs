@@ -22,10 +22,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW,
-    HWND_TOPMOST, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetWindowPos, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN,
-    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    HWND_TOPMOST, IDC_ARROW, IDC_HAND, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW,
+    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetWindowPos, TranslateMessage, WA_INACTIVE,
+    WM_ACTIVATE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
+    WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -156,6 +156,20 @@ unsafe extern "system" fn popup_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_SETCURSOR => {
+            let over_item = POPUP.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .is_some_and(|st| st.hover_idx.is_some())
+            });
+            let id = if over_item { IDC_HAND } else { IDC_ARROW };
+            unsafe {
+                if let Ok(cursor) = LoadCursorW(None, id) {
+                    SetCursor(Some(cursor));
+                }
+            }
+            LRESULT(1)
+        }
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
@@ -512,6 +526,7 @@ pub fn show_styled_tray_menu(
                 let wc = WNDCLASSW {
                     lpfnWndProc: Some(popup_wnd_proc),
                     hInstance: hinstance,
+                    hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                     lpszClassName: PCWSTR(class_name.as_ptr()),
                     ..Default::default()
                 };
