@@ -106,6 +106,26 @@ impl SoftwareRenderer {
             (0, 0)
         };
 
+        let want_idx = stage.line_to_show(lines, pos_secs);
+        let cur_idx = stage.cur.as_ref().map(|e| e.idx);
+        if want_idx != cur_idx {
+            let eff_scale = cfg.scale * self.scale_factor;
+            let main_lh = (44.0 * eff_scale).max(20.0);
+            stage.advance(
+                lines,
+                want_idx,
+                now_secs,
+                w as f32,
+                h as f32,
+                eff_scale,
+                main_lh,
+                cfg,
+                None,
+                false,
+                |line, maxw| self.measure_block(cfg, eff_scale, line, maxw),
+            );
+        }
+
         if let Some(frame) =
             self.render_stage_lyrics(cfg, lines, stage, now_secs, pos_secs, 1.0, None)
         {
