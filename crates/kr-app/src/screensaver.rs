@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use kr_core::config::{Config, ScreensaverBgMode};
+#[cfg(feature = "software-render")]
 use kr_core::lyrics::model::Line;
 use kr_core::stage::Stage;
 use kr_platform::{OverlayWindow, Platform, ScreensaverAction, ScreensaverWindow, WindowRect};
@@ -93,11 +94,11 @@ impl ScreensaverHost {
         if cfg.screensaver.start_fullscreen {
             win.set_fullscreen(true);
         }
-        let (w, h) = win.size();
-        let sf = win.scale_factor();
+        let (_w, _h) = win.size();
+        let _sf = win.scale_factor();
         #[cfg(feature = "software-render")]
         {
-            let mut r = SoftwareRenderer::new(w, h, sf);
+            let mut r = SoftwareRenderer::new(_w, _h, _sf);
             r.set_cover(self.cover_bytes.as_deref(), self.cover_blur_radius);
             self.renderer = Some(r);
         }
@@ -140,11 +141,11 @@ impl ScreensaverHost {
                 if let Some(ref mut win) = self.window {
                     let next = !win.is_fullscreen();
                     win.set_fullscreen(next);
-                    let (w, h) = win.size();
-                    let sf = win.scale_factor();
+                    let (_w, _h) = win.size();
+                    let _sf = win.scale_factor();
                     #[cfg(feature = "software-render")]
                     if let Some(ref mut r) = self.renderer {
-                        r.resize(w, h, sf);
+                        r.resize(_w, _h, _sf);
                     }
                     self.stage.reset_layout();
                     return true;
@@ -153,11 +154,11 @@ impl ScreensaverHost {
             ScreensaverAction::ExitFullscreen => {
                 if let Some(ref mut win) = self.window {
                     win.set_fullscreen(false);
-                    let (w, h) = win.size();
-                    let sf = win.scale_factor();
+                    let (_w, _h) = win.size();
+                    let _sf = win.scale_factor();
                     #[cfg(feature = "software-render")]
                     if let Some(ref mut r) = self.renderer {
-                        r.resize(w, h, sf);
+                        r.resize(_w, _h, _sf);
                     }
                     self.stage.reset_layout();
                     return true;
@@ -193,11 +194,13 @@ impl ScreensaverHost {
             }
             ScreensaverAction::Resized { width, height } => {
                 if let Some(ref win) = self.window {
-                    let sf = win.scale_factor();
+                    let _sf = win.scale_factor();
                     #[cfg(feature = "software-render")]
                     if let Some(ref mut r) = self.renderer {
-                        r.resize(width, height, sf);
+                        r.resize(width, height, _sf);
                     }
+                    #[cfg(not(feature = "software-render"))]
+                    let _ = (width, height);
                     self.stage.reset_layout();
                     return true;
                 }
@@ -206,6 +209,7 @@ impl ScreensaverHost {
         false
     }
 
+    #[cfg(feature = "software-render")]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_if_open(
         &mut self,

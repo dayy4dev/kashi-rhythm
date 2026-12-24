@@ -3,6 +3,7 @@
 mod actions;
 mod backend;
 mod media;
+mod media_worker;
 mod screensaver;
 
 use std::process::Child;
@@ -22,12 +23,10 @@ use kr_core::logs::log_line;
 use kr_core::lyrics::analysis::prepare_lines;
 use kr_core::lyrics::model::Line;
 use kr_core::lyrics::offsets::get_track_offset;
-use kr_core::lyrics::providers::{LyricsClient, has_word_timings};
 use kr_core::lyrics::romaji::{default_romaji_provider, fill_romaji_scripts};
 use kr_core::notch::compute_notch_frame;
-use kr_core::playback::{NowPlaying, PlaybackClock};
+use kr_core::playback::PlaybackClock;
 use kr_core::profiles::{GameProfile, ProfileStore, capture_path};
-use kr_core::sites::SiteGuard;
 use kr_core::stage::{RectF, Stage};
 use kr_platform::traits::default_hotkeys;
 use kr_platform::{PlatformEvent, TrayAction, current_platform};
@@ -39,7 +38,8 @@ use crate::actions::{
     arg_value, file_mtime, handle_hotkey, select_monitor, spawn_settings_process,
 };
 use crate::backend::RenderBackend;
-use crate::media::{SharedMedia, fetch_track_lyrics, spawn_word_sync_upgrade};
+use crate::media::SharedMedia;
+use crate::media_worker::spawn_media_worker;
 use crate::screensaver::ScreensaverHost;
 
 const PREVIEW_TITLE: &str = "Kawaikutegomen (feat. capi)";
@@ -172,132 +172,7 @@ fn main() {
     let skip_smtc = demo_line.is_some();
 
     let smtc_thread = (!skip_smtc)
-        .then(|| {
-            thread::Builder::new()
-                .name("kr-media-worker".to_owned())
-                .spawn(move || {
-                    let platform = current_platform();
-                    let mut session = match platform.create_media_session() {
-                        Ok(s) => s,
-                        Err(err) => {
-                            if let Ok(mut guard) = media_state_bg.lock() {
-                                guard.error = Some(err);
-                            }
-                            return;
-                        }
-                    };
-                    let client = LyricsClient::new();
-                    let romaji = default_romaji_provider();
-                    let mut last_key = String::new();
-                    let mut last_cfg_rev = 0u64;
-                    let mut bg_cfg = media_state_bg
-                        .lock()
-                        .map(|g| g.cfg.clone())
-                        .unwrap_or_default();
-                    let mut site_guard =
-                        SiteGuard::new(bg_cfg.sites_off.clone(), bg_cfg.sites_other);
-                    let mut cached_lines: Vec<Line> = Vec::new();
-                    let mut cached_cover: Option<Vec<u8>> = None;
-                    let mut last_sources_poll = Instant::now() - Duration::from_secs(10);
-                    let mut cached_sources: Vec<String> = Vec::new();
-
-                    while media_running_bg.load(Ordering::Relaxed) {
-                        let mut cfg_changed = false;
-                        if let Ok(guard) = media_state_bg.lock()
-                            && guard.cfg_revision != last_cfg_rev
-                        {
-                            bg_cfg = guard.cfg.clone();
-                            last_cfg_rev = guard.cfg_revision;
-                            site_guard.update(bg_cfg.sites_off.clone(), bg_cfg.sites_other);
-                            cfg_changed = true;
-                        }
-
-                        let raw_track = session.now_playing(&bg_cfg.sources_blocked);
-                        let track = raw_track.filter(|np| {
-                            if !np.site.is_empty() {
-                                site_guard.enabled(&np.site)
-                            } else {
-                                let (allowed, _sid) =
-                                    site_guard.allows(&np.app_id, &np.title, &np.artist, &[]);
-                                allowed
-                            }
-                        });
-                        if last_sources_poll.elapsed() >= Duration::from_secs(5) {
-                            cached_sources = session.sources();
-                            last_sources_poll = Instant::now();
-                        }
-                        let sources = cached_sources.clone();
-                        let read_at = Instant::now();
-                        let mut rev_bump = false;
-                        let mut upgrade_target: Option<(NowPlaying, String, bool)> = None;
-
-                        if let Some(ref np) = track {
-                            let key = np.cache_key();
-                            if key != last_key || cfg_changed {
-                                let new_track = key != last_key;
-                                last_key = key.clone();
-                                if new_track {
-                                    // Clear old lyrics/flash immediately so the previous song never lingers during fetch.
-                                    cached_lines.clear();
-                                    cached_cover = session.cover_bytes(&bg_cfg.sources_blocked);
-                                    if let Ok(mut guard) = media_state_bg.lock() {
-                                        guard.track = Some(np.clone());
-                                        guard.track_at = read_at;
-                                        guard.sources = sources.clone();
-                                        guard.lines.clear();
-                                        guard.cover_bytes = cached_cover.clone();
-                                        guard.cover_revision += 1;
-                                        guard.track_revision += 1;
-                                    }
-                                }
-                                let fetched = fetch_track_lyrics(
-                                    &client,
-                                    romaji.as_ref(),
-                                    &cache_dir,
-                                    np,
-                                    &bg_cfg,
-                                );
-                                cached_lines = fetched;
-                                if bg_cfg.liriqo && !has_word_timings(&cached_lines) {
-                                    upgrade_target =
-                                        Some((np.clone(), key, !cached_lines.is_empty()));
-                                }
-                                rev_bump = true;
-                            }
-                        } else if !last_key.is_empty() {
-                            last_key.clear();
-                            cached_lines.clear();
-                            cached_cover = None;
-                            rev_bump = true;
-                        }
-
-                        if let Ok(mut guard) = media_state_bg.lock() {
-                            guard.track = track;
-                            guard.track_at = read_at;
-                            guard.sources = sources;
-                            if rev_bump {
-                                guard.lines = cached_lines.clone();
-                                guard.cover_bytes = cached_cover.clone();
-                                guard.cover_revision += 1;
-                                guard.track_revision += 1;
-                            }
-                        }
-                        if let Some((up_track, up_key, had_lines)) = upgrade_target {
-                            spawn_word_sync_upgrade(
-                                Arc::clone(&media_state_bg),
-                                Arc::clone(&media_running_bg),
-                                cache_dir.clone(),
-                                up_track,
-                                up_key,
-                                bg_cfg.clone(),
-                                had_lines,
-                            );
-                        }
-                        thread::sleep(Duration::from_millis(1000));
-                    }
-                })
-                .ok()
-        })
+        .then(|| spawn_media_worker(media_state_bg, media_running_bg, cache_dir))
         .flatten();
 
     let demo_storage = demo_line.map(|text| {

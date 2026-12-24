@@ -1,9 +1,14 @@
+#[cfg(feature = "software-render")]
 use kr_core::config::Config;
+#[cfg(feature = "software-render")]
 use kr_core::lyrics::model::Line;
-use kr_core::stage::{RectF, Stage};
+use kr_core::stage::RectF;
+#[cfg(feature = "software-render")]
+use kr_core::stage::Stage;
 #[cfg(feature = "software-render")]
 use kr_platform::SoftwareLayer;
 use kr_platform::{OverlayWindow, Platform};
+#[cfg(feature = "software-render")]
 use kr_render::NotchInput;
 #[cfg(feature = "software-render")]
 use kr_render::SoftwareRenderer;
