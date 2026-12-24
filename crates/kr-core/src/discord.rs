@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::config::{DiscordSettings, KASHI_RHYTHM_REPO_URL};
+use crate::config::{DEFAULT_DISCORD_SMALL_ICON_URL, DiscordSettings, KASHI_RHYTHM_REPO_URL};
 
 pub type ActivityValue = Value;
 
@@ -314,6 +314,14 @@ pub fn build_activity(
     if !track.playing && cfg.clear_on_pause {
         return None;
     }
+    if !track.site.is_empty()
+        && cfg
+            .hidden_sites
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(&track.site))
+    {
+        return None;
+    }
     let title = clip_text(&track.title)?;
     let mut activity = json!({
         "type": ACTIVITY_TYPE_LISTENING,
@@ -360,6 +368,17 @@ pub fn build_activity(
             .as_object_mut()
             .expect("object")
             .insert("large_image".to_owned(), Value::String(url.to_owned()));
+    }
+    if cfg.show_small_image {
+        let aobj = assets.as_object_mut().expect("object");
+        aobj.insert(
+            "small_image".to_owned(),
+            Value::String(DEFAULT_DISCORD_SMALL_ICON_URL.to_owned()),
+        );
+        aobj.insert(
+            "small_text".to_owned(),
+            Value::String("Kashi Rhythm".to_owned()),
+        );
     }
     obj.insert("assets".to_owned(), assets);
 
@@ -811,6 +830,17 @@ mod tests {
         keep_paused.clear_on_pause = false;
         let paused_act = build_activity(Some(&paused), None, &keep_paused).expect("kept");
         assert!(paused_act.get("timestamps").is_none());
+        assert_eq!(
+            paused_act["assets"]["small_image"],
+            DEFAULT_DISCORD_SMALL_ICON_URL
+        );
+
+        let mut yt = paused.clone();
+        yt.playing = true;
+        yt.site = "youtube".to_owned();
+        let mut hidden_cfg = keep_paused;
+        hidden_cfg.hidden_sites = vec!["youtube".to_owned()];
+        assert!(build_activity(Some(&yt), None, &hidden_cfg).is_none());
     }
 
     #[test]

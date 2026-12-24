@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AnimationStyle, ColorMode, Config, CoverCardSettings, DiscordSettings, DisplayMode,
-    GlowSettings, HeldStyle, LyricSource, OutlineSettings, Position, RgbColor, RomajiSettings,
-    ScreensaverBgMode, ScreensaverSettings, ShadowSettings, TitleDropMode, TranslationSettings,
-    TranslationTarget,
+    AnimationStyle, ColorMode, Config, CoverCardSettings, DepthSettings, DiscordSettings,
+    DisplayMode, GlowSettings, HeldStyle, LyricSource, OutlineSettings, Position, RgbColor,
+    RomajiSettings, ScreensaverBgMode, ScreensaverSettings, ShadowSettings, TitleDropMode,
+    TranslationSettings, TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -19,6 +19,7 @@ pub(super) struct RawConfig {
     column_y: f32,
     column_width: f32,
     color: String,
+    text_color: String,
     font: String,
     style: String,
     scale: f32,
@@ -39,6 +40,11 @@ pub(super) struct RawConfig {
     outline_enabled: bool,
     outline_width: f32,
     outline_color: String,
+    depth_enabled: bool,
+    depth_layers: f32,
+    depth_offset_x: f32,
+    depth_offset_y: f32,
+    depth_color: String,
     romaji_scale: f32,
     romaji_gap: f32,
     romaji_opacity: f32,
@@ -91,9 +97,11 @@ pub(super) struct RawConfig {
     discord_enabled: bool,
     discord_client_id: String,
     discord_show_cover: bool,
+    discord_show_small_image: bool,
     discord_show_song_button: bool,
     discord_show_button: bool,
     discord_clear_on_pause: bool,
+    discord_hidden_sites: Vec<String>,
     hotkeys: BTreeMap<String, String>,
 }
 
@@ -113,6 +121,7 @@ impl From<&Config> for RawConfig {
             column_y: c.column_y,
             column_width: c.column_width,
             color: c.color.as_str().to_owned(),
+            text_color: c.text_color.to_hex(),
             font: c.font.clone(),
             style: c.style.as_str().to_owned(),
             scale: c.scale,
@@ -133,6 +142,11 @@ impl From<&Config> for RawConfig {
             outline_enabled: c.outline.enabled,
             outline_width: c.outline.width,
             outline_color: c.outline.color.to_hex(),
+            depth_enabled: c.depth.enabled,
+            depth_layers: c.depth.layers as f32,
+            depth_offset_x: c.depth.offset_x as f32,
+            depth_offset_y: c.depth.offset_y as f32,
+            depth_color: c.depth.color.to_hex(),
             romaji_scale: c.romaji.scale,
             romaji_gap: c.romaji.gap as f32,
             romaji_opacity: c.romaji.opacity,
@@ -185,9 +199,11 @@ impl From<&Config> for RawConfig {
             discord_enabled: c.discord.enabled,
             discord_client_id: c.discord.client_id.clone(),
             discord_show_cover: c.discord.show_cover,
+            discord_show_small_image: c.discord.show_small_image,
             discord_show_song_button: c.discord.show_song_button,
             discord_show_button: c.discord.show_button,
             discord_clear_on_pause: c.discord.clear_on_pause,
+            discord_hidden_sites: c.discord.hidden_sites.clone(),
             hotkeys: c.hotkeys.clone(),
         }
     }
@@ -207,6 +223,7 @@ impl From<RawConfig> for Config {
             column_y: r.column_y,
             column_width: r.column_width,
             color: ColorMode::from_code(&r.color),
+            text_color: RgbColor::parse_hex(&r.text_color).unwrap_or(RgbColor::WHITE),
             font: r.font,
             style: AnimationStyle::from_code(&r.style),
             scale: if r.scale.is_finite() { r.scale } else { 1.0 },
@@ -244,6 +261,17 @@ impl From<RawConfig> for Config {
                 enabled: r.outline_enabled,
                 width: r.outline_width,
                 color: RgbColor::parse_hex(&r.outline_color).unwrap_or(RgbColor::BLACK),
+            },
+            depth: DepthSettings {
+                enabled: r.depth_enabled,
+                layers: r.depth_layers.round() as i32,
+                offset_x: r.depth_offset_x.round() as i32,
+                offset_y: r.depth_offset_y.round() as i32,
+                color: RgbColor::parse_hex(&r.depth_color).unwrap_or(RgbColor {
+                    r: 0x1A,
+                    g: 0x1A,
+                    b: 0x22,
+                }),
             },
             romaji: RomajiSettings {
                 enabled: r.romaji,
@@ -306,9 +334,11 @@ impl From<RawConfig> for Config {
                 enabled: r.discord_enabled,
                 client_id: r.discord_client_id,
                 show_cover: r.discord_show_cover,
+                show_small_image: r.discord_show_small_image,
                 show_song_button: r.discord_show_song_button,
                 show_button: r.discord_show_button,
                 clear_on_pause: r.discord_clear_on_pause,
+                hidden_sites: r.discord_hidden_sites,
             },
             hotkeys: r.hotkeys,
         };

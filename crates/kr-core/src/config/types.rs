@@ -151,6 +151,7 @@ pub enum ColorMode {
     #[default]
     Album,
     White,
+    Custom,
 }
 
 impl ColorMode {
@@ -158,12 +159,14 @@ impl ColorMode {
         match self {
             Self::Album => "album",
             Self::White => "white",
+            Self::Custom => "custom",
         }
     }
 
     pub fn from_code(code: &str) -> Self {
         match code {
             "white" => Self::White,
+            "custom" => Self::Custom,
             _ => Self::Album,
         }
     }
@@ -398,6 +401,31 @@ impl Default for OutlineSettings {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct DepthSettings {
+    pub enabled: bool,
+    pub layers: i32,
+    pub offset_x: i32,
+    pub offset_y: i32,
+    pub color: RgbColor,
+}
+
+impl Default for DepthSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            layers: 3,
+            offset_x: 1,
+            offset_y: 1,
+            color: RgbColor {
+                r: 0x1A,
+                g: 0x1A,
+                b: 0x22,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct RomajiSettings {
     pub enabled: bool,
     pub japanese: bool,
@@ -514,15 +542,21 @@ pub const DEFAULT_DISCORD_APP_ID: &str = "1585628312523243614";
 /// Public repository URL linked from Discord Rich Presence.
 pub const KASHI_RHYTHM_REPO_URL: &str = "https://github.com/dayy4dev/kashi-rhythm";
 
+/// Default HTTPS URL used for the Discord Rich Presence small icon.
+pub const DEFAULT_DISCORD_SMALL_ICON_URL: &str =
+    "https://raw.githubusercontent.com/dayy4dev/kashi-rhythm/main/assets/icon_64.png";
+
 /// Native Discord Rich Presence integration settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscordSettings {
     pub enabled: bool,
     pub client_id: String,
     pub show_cover: bool,
+    pub show_small_image: bool,
     pub show_song_button: bool,
     pub show_button: bool,
     pub clear_on_pause: bool,
+    pub hidden_sites: Vec<String>,
 }
 
 impl Default for DiscordSettings {
@@ -531,9 +565,11 @@ impl Default for DiscordSettings {
             enabled: false,
             client_id: String::new(),
             show_cover: true,
+            show_small_image: true,
             show_song_button: true,
             show_button: true,
             clear_on_pause: true,
+            hidden_sites: Vec::new(),
         }
     }
 }

@@ -5,8 +5,8 @@ use kr_core::config::{
 use crate::SettingsApp;
 use crate::hotkeys_ui::render_hotkeys_card;
 use crate::theme::{
-    chip_button, divider, form_row, pill_tag, section_card, segmented_bar, slider_value_badge,
-    text_muted, toggle_row,
+    chip_button, divider, form_row, offset_value_editor, pill_tag, section_card, segmented_bar,
+    slider_value_badge, text_muted, toggle_row,
 };
 
 impl SettingsApp {
@@ -50,8 +50,13 @@ impl SettingsApp {
                     &[
                         (ColorMode::Album, "Album colors"),
                         (ColorMode::White, "White"),
+                        (ColorMode::Custom, "Custom"),
                     ],
                 );
+                if self.cfg.color == ColorMode::Custom {
+                    ui.add_space(6.0);
+                    changed |= crate::theme::color_row(ui, &mut self.cfg.text_color);
+                }
             });
             ui.add_space(8.0);
 
@@ -162,7 +167,15 @@ impl SettingsApp {
                                 .show_value(false),
                         )
                         .changed();
-                    slider_value_badge(ui, &format!("{:.1} s", self.cfg.offset));
+                    let (ed_changed, _) = offset_value_editor(
+                        ui,
+                        "general_timing_offset",
+                        &mut self.cfg.offset,
+                        -5.0,
+                        5.0,
+                        1,
+                    );
+                    changed |= ed_changed;
                 });
             });
 

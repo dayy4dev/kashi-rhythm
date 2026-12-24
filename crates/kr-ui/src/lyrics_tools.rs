@@ -13,9 +13,8 @@ use kr_core::lyrics::offsets::{
 use kr_core::lyrics::providers::{LyricCandidate, LyricsClient, has_word_timings};
 
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, border_subtle, form_row, ghost_button_sm, pill_tag,
-    section_card_with_desc, slider_value_badge, surface_elevated, text_muted, text_primary,
-    text_secondary,
+    CONTROL_RADIUS, accent_button, border_subtle, form_row, ghost_button_sm, offset_value_editor,
+    pill_tag, section_card_with_desc, surface_elevated, text_muted, text_primary, text_secondary,
 };
 
 enum SearchMessage {
@@ -222,7 +221,18 @@ pub(crate) fn render_lyrics_tools(
                                 .show_value(false),
                         )
                         .changed();
-                    slider_value_badge(ui, &format!("{:+.1} s", *global_offset));
+                    let (ed_changed, was_reset) = offset_value_editor(
+                        ui,
+                        "sources_global_offset",
+                        global_offset,
+                        -5.0,
+                        5.0,
+                        1,
+                    );
+                    global_changed |= ed_changed;
+                    if was_reset {
+                        feedback = Some(("Global offset reset to 0.0 s".to_owned(), false));
+                    }
                 });
             });
             ui.add_space(10.0);
@@ -259,7 +269,25 @@ pub(crate) fn render_lyrics_tools(
                         .step_by(0.1)
                         .show_value(false),
                     );
-                    slider_value_badge(ui, &format!("{:+.2} s", state.offset_value));
+                    let (_, was_reset) = offset_value_editor(
+                        ui,
+                        "sources_track_offset",
+                        &mut state.offset_value,
+                        MIN_TRACK_OFFSET_SECS,
+                        MAX_TRACK_OFFSET_SECS,
+                        2,
+                    );
+                    if was_reset {
+                        match set_track_offset(data_dir, title, artist, 0.0) {
+                            Ok(()) => {
+                                let _ = send_reload_signal(data_dir);
+                                feedback = Some(("Track offset cleared".to_owned(), false));
+                            }
+                            Err(err) => {
+                                feedback = Some((format!("Failed to clear offset: {err}"), true));
+                            }
+                        }
+                    }
                 });
             });
             ui.add_space(10.0);
@@ -276,18 +304,6 @@ pub(crate) fn render_lyrics_tools(
                         }
                         Err(err) => {
                             feedback = Some((format!("Failed to save offset: {err}"), true));
-                        }
-                    }
-                }
-                if ghost_button_sm(ui, "Reset Track Offset").clicked() {
-                    state.offset_value = 0.0;
-                    match set_track_offset(data_dir, title, artist, 0.0) {
-                        Ok(()) => {
-                            let _ = send_reload_signal(data_dir);
-                            feedback = Some(("Track offset cleared".to_owned(), false));
-                        }
-                        Err(err) => {
-                            feedback = Some((format!("Failed to clear offset: {err}"), true));
                         }
                     }
                 }

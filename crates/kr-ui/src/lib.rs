@@ -29,12 +29,15 @@ use crate::theme::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfirmAction {
     ResetDefaults,
+    ResetTextColor,
     ResetShadow,
     ResetGlow,
     ResetOutline,
+    ResetDepth,
     ResetRomanization,
     ResetTranslation,
     ResetCoverCard,
+    ResetDiscordSmallIcon,
     ClearLogs,
 }
 
@@ -46,6 +49,12 @@ impl ConfirmAction {
                 "This restores every setting to default values except your app language.",
                 "Reset Defaults",
                 true,
+            ),
+            Self::ResetTextColor => (
+                "Reset text color?",
+                "This restores lyric color mode to Album colors and custom color to white.",
+                "Reset Color",
+                false,
             ),
             Self::ResetShadow => (
                 "Reset shadow settings?",
@@ -65,6 +74,12 @@ impl ConfirmAction {
                 "Reset Outline",
                 false,
             ),
+            Self::ResetDepth => (
+                "Reset text depth?",
+                "This disables 3D text depth and restores layers, offsets, and color to defaults.",
+                "Reset Depth",
+                false,
+            ),
             Self::ResetRomanization => (
                 "Reset romanization settings?",
                 "This restores Japanese/Korean romanization style and scale to defaults.",
@@ -82,6 +97,12 @@ impl ConfirmAction {
                 "This restores Dynamic Island notch blur, opacity, and duration to defaults.",
                 "Reset",
                 false,
+            ),
+            Self::ResetDiscordSmallIcon => (
+                "Reset Discord small icon?",
+                "This deletes your custom local icon and restores the default Kashi Rhythm icon.",
+                "Reset Icon",
+                true,
             ),
             Self::ClearLogs => (
                 "Clear diagnostic logs?",
@@ -275,6 +296,11 @@ impl SettingsApp {
                 self.status = "Defaults restored".to_owned();
                 self.status_error = false;
             }
+            ConfirmAction::ResetTextColor => {
+                self.cfg.color = kr_core::config::ColorMode::default();
+                self.cfg.text_color = kr_core::config::RgbColor::WHITE;
+                self.mark_dirty();
+            }
             ConfirmAction::ResetShadow => {
                 self.cfg.shadow = Default::default();
                 self.mark_dirty();
@@ -285,6 +311,10 @@ impl SettingsApp {
             }
             ConfirmAction::ResetOutline => {
                 self.cfg.outline = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ResetDepth => {
+                self.cfg.depth = Default::default();
                 self.mark_dirty();
             }
             ConfirmAction::ResetRomanization => {
@@ -298,6 +328,13 @@ impl SettingsApp {
             ConfirmAction::ResetCoverCard => {
                 self.cfg.card = Default::default();
                 self.mark_dirty();
+            }
+            ConfirmAction::ResetDiscordSmallIcon => {
+                let icon_path = self.data_dir.join("discord-small-icon.png");
+                let _ = std::fs::remove_file(&icon_path);
+                ui_clear_discord_icon_cache(ctx);
+                self.status = "Discord small icon reset to default".to_owned();
+                self.status_error = false;
             }
             ConfirmAction::ClearLogs => {
                 self.logs_panel.clear_and_refresh(&self.data_dir);
@@ -434,7 +471,7 @@ impl eframe::App for SettingsApp {
                         left: 12,
                         right: 12,
                         top: 18,
-                        bottom: 14,
+                        bottom: 12,
                     }),
             )
             .show(ui, |ui| {
@@ -545,21 +582,13 @@ impl eframe::App for SettingsApp {
                     ui.add_space(2.0);
                 }
 
-                // Compact Now Playing card + master overlay toggle pinned with consistent 14px bottom padding.
-                let card_h_id = egui::Id::unique("kr_np_card_height");
-                let prev_h = ui
-                    .ctx()
-                    .data(|d| d.get_temp::<f32>(card_h_id))
-                    .unwrap_or(104.0);
-                let remaining = (ui.available_height() - prev_h).max(12.0);
-                ui.add_space(remaining);
-                let np_start_y = ui.cursor().min.y;
-                if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
-                    self.status = msg;
-                    self.status_error = err;
-                }
-                let measured_h = (ui.cursor().min.y - np_start_y).max(60.0);
-                ui.ctx().data_mut(|d| d.insert_temp(card_h_id, measured_h));
+                // Pin Now Playing card flush with symmetric 12px left, right, and bottom padding.
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
+                        self.status = msg;
+                        self.status_error = err;
+                    }
+                });
             });
 
         // Main workspace top window strip (seamless, no hard separator line).
@@ -734,6 +763,13 @@ impl eframe::App for SettingsApp {
                 egui::StrokeKind::Inside,
             );
     }
+}
+
+fn ui_clear_discord_icon_cache(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        d.remove::<Option<egui::TextureHandle>>(egui::Id::unique("kr_discord_icon_tex"));
+        d.remove::<u64>(egui::Id::unique("kr_discord_icon_mtime"));
+    });
 }
 
 fn load_app_icon() -> Option<egui::IconData> {

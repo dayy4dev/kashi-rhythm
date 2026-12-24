@@ -198,6 +198,14 @@ fn lookup_meta(
     if !t.playing && cfg.clear_on_pause {
         return None;
     }
+    if !t.site.is_empty()
+        && cfg
+            .hidden_sites
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(&t.site))
+    {
+        return None;
+    }
     let need_duration = t.duration_secs <= 0.0;
     if cfg.show_cover || cfg.show_song_button || need_duration {
         lookup.lookup(&t.title, &t.artist, &t.album, t.duration_secs)

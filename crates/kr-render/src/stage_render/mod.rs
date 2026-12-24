@@ -36,6 +36,11 @@ struct SpriteKey {
     outline_on: bool,
     outline_w_x10: u32,
     outline_col: u32,
+    depth_on: bool,
+    depth_layers: i32,
+    depth_dx: i32,
+    depth_dy: i32,
+    depth_col: u32,
     fill_key: u32,
     glow_col: u32,
     grad_a: u32,
@@ -242,10 +247,13 @@ impl StageRenderer {
         let sh = input.screen_h.max(1) as f32;
         let main_px = (34.0 * s).max(14.0);
         let main_lh = main_px * 1.05;
-        let cols = if cfg.color == ColorMode::White {
-            WHITE_PALETTE
-        } else {
-            input.palette
+        let cols = match cfg.color {
+            ColorMode::White => WHITE_PALETTE,
+            ColorMode::Custom => {
+                let c = [cfg.text_color.r, cfg.text_color.g, cfg.text_color.b];
+                [c, c, c]
+            }
+            ColorMode::Album => input.palette,
         };
         let toast_on = input.stage.toast_active(input.now_secs);
         let show_lyrics = input.overlay_alpha > 0.003 && !input.lines.is_empty();

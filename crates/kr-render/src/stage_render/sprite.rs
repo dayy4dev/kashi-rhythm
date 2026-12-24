@@ -270,6 +270,16 @@ pub(crate) fn build_sprite(
         );
     }
 
+    if cfg.depth.enabled && cfg.depth.layers > 0 && weight == Weight::BLACK {
+        let d_rgb = [cfg.depth.color.r, cfg.depth.color.g, cfg.depth.color.b];
+        let layers = cfg.depth.layers.clamp(1, 8);
+        for step in (1..=layers).rev() {
+            let dx = (cfg.depth.offset_x as f32 * step as f32 * eff_scale).round() as i32;
+            let dy = (cfg.depth.offset_y as f32 * step as f32 * eff_scale).round() as i32;
+            composite_mask_rgba(&mut rgba, bw, bh, &mask, dx, dy, d_rgb, 1.0);
+        }
+    }
+
     if cfg.outline.enabled && cfg.outline.width >= 0.3 {
         let rad = (cfg.outline.width * eff_scale).round().max(1.0) as i32;
         let o_mask = dilate_mask(&mask, bw, bh, rad.min(10));

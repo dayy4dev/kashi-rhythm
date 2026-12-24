@@ -134,8 +134,14 @@ impl StageRenderer {
         let block_t = base_transform.pre_translate(0.0, -total_h * 0.5);
 
         let white_mode = cfg.color == ColorMode::White;
-        let gc = glow_color(album_palette[0], white_mode);
-        let base_glow = if white_mode { 0.85 } else { 1.0 };
+        let custom_mode = cfg.color == ColorMode::Custom;
+        let custom_rgb = [cfg.text_color.r, cfg.text_color.g, cfg.text_color.b];
+        let gc = if custom_mode {
+            custom_rgb
+        } else {
+            glow_color(album_palette[0], white_mode)
+        };
+        let base_glow = if white_mode || custom_mode { 0.85 } else { 1.0 };
         self.raster_scale = tr.mul.clamp(0.75, 3.0);
 
         // Optional uppercase singer label.
@@ -221,8 +227,11 @@ impl StageRenderer {
                 self.raster_scale = (tr.mul * rs).clamp(0.75, 3.0);
                 let row_t = content_t.pre_translate(0.0, row_top).pre_scale(rs, rs);
                 let plain = stack && r != hero_row;
-                let grad =
-                    (!plain && !white_mode).then_some((album_palette, x0, row.row_w.max(1.0)));
+                let grad = (!plain && !white_mode && !custom_mode).then_some((
+                    album_palette,
+                    x0,
+                    row.row_w.max(1.0),
+                ));
 
                 // Collect karaoke wipe info for this row when active.
                 let mut karaoke_fill_x: Option<f32> = None;
@@ -313,6 +322,8 @@ impl StageRenderer {
 
                     let plain_rgb = if plain {
                         [255, 255, 255]
+                    } else if custom_mode {
+                        custom_rgb
                     } else if white_mode {
                         WHITE_PALETTE[0]
                     } else {

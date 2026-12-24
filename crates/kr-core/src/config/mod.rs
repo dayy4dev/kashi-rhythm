@@ -19,6 +19,7 @@ pub struct Config {
     pub column_y: f32,
     pub column_width: f32,
     pub color: ColorMode,
+    pub text_color: RgbColor,
     pub font: String,
     pub style: AnimationStyle,
     pub scale: f32,
@@ -43,6 +44,7 @@ pub struct Config {
     pub shadow: ShadowSettings,
     pub glow: GlowSettings,
     pub outline: OutlineSettings,
+    pub depth: DepthSettings,
     pub romaji: RomajiSettings,
     pub translation: TranslationSettings,
     pub card: CoverCardSettings,
@@ -61,6 +63,7 @@ impl Default for Config {
             column_y: 0.04,
             column_width: 0.36,
             color: ColorMode::default(),
+            text_color: RgbColor::WHITE,
             font: "Segoe UI Variable Display".to_owned(),
             style: AnimationStyle::default(),
             scale: 1.0,
@@ -85,6 +88,7 @@ impl Default for Config {
             shadow: ShadowSettings::default(),
             glow: GlowSettings::default(),
             outline: OutlineSettings::default(),
+            depth: DepthSettings::default(),
             romaji: RomajiSettings::default(),
             translation: TranslationSettings::default(),
             card: CoverCardSettings::default(),
@@ -119,6 +123,9 @@ impl Config {
         self.shadow.offset_y = self.shadow.offset_y.clamp(-16, 16);
         self.glow.intensity = self.glow.intensity.clamp(0.0, 2.0);
         self.outline.width = self.outline.width.clamp(0.5, 4.0);
+        self.depth.layers = self.depth.layers.clamp(1, 8);
+        self.depth.offset_x = self.depth.offset_x.clamp(-4, 4);
+        self.depth.offset_y = self.depth.offset_y.clamp(-4, 4);
         self.romaji.scale = self.romaji.scale.clamp(0.2, 0.6);
         self.romaji.gap = self.romaji.gap.clamp(-6, 16);
         self.romaji.opacity = self.romaji.opacity.clamp(0.2, 1.0);

@@ -1,6 +1,9 @@
+use kr_core::config::ColorMode;
+
 use crate::SettingsApp;
 use crate::theme::{
-    CARD_RADIUS, border_subtle, color_row, form_row, section_card_toggle, slider_value_badge,
+    CARD_RADIUS, border_subtle, color_row, form_row, ghost_button_sm, section_card,
+    section_card_toggle, segmented_bar, slider_value_badge, text_primary,
 };
 
 impl SettingsApp {
@@ -44,6 +47,36 @@ impl SettingsApp {
                     }
                 });
             });
+
+        ui.add_space(14.0);
+        section_card(ui, "Text Color", |ui| {
+            form_row(ui, "Color mode", |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    changed |= segmented_bar(
+                        ui,
+                        &mut self.cfg.color,
+                        &[
+                            (ColorMode::Album, "Album colors"),
+                            (ColorMode::White, "White"),
+                            (ColorMode::Custom, "Custom"),
+                        ],
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ghost_button_sm(ui, tr.reset).clicked() {
+                            self.confirm_action = Some(crate::ConfirmAction::ResetTextColor);
+                        }
+                    });
+                });
+            });
+            if self.cfg.color == ColorMode::Custom {
+                ui.add_space(8.0);
+                form_row(ui, "Custom color", |ui| {
+                    changed |= color_row(ui, &mut self.cfg.text_color);
+                });
+            }
+            let _ = text_primary();
+        });
 
         ui.add_space(14.0);
         let (toggled, reset) = section_card_toggle(
@@ -178,6 +211,65 @@ impl SettingsApp {
         changed |= toggled;
         if reset {
             self.confirm_action = Some(crate::ConfirmAction::ResetOutline);
+        }
+
+        ui.add_space(14.0);
+        let (toggled, reset) = section_card_toggle(
+            ui,
+            "Text Depth (3D)",
+            &mut self.cfg.depth.enabled,
+            tr.reset,
+            |ui| {
+                form_row(ui, "Layers", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.cfg.depth.layers, 1..=8)
+                                    .show_value(false),
+                            )
+                            .changed();
+                        slider_value_badge(ui, &format!("{} px", self.cfg.depth.layers));
+                    });
+                });
+                ui.add_space(8.0);
+                form_row(ui, "Step X", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.cfg.depth.offset_x, -4..=4)
+                                    .show_value(false),
+                            )
+                            .changed();
+                        slider_value_badge(ui, &format!("{} px", self.cfg.depth.offset_x));
+                    });
+                });
+                ui.add_space(8.0);
+                form_row(ui, "Step Y", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.cfg.depth.offset_y, -4..=4)
+                                    .show_value(false),
+                            )
+                            .changed();
+                        slider_value_badge(ui, &format!("{} px", self.cfg.depth.offset_y));
+                    });
+                });
+                ui.add_space(8.0);
+                form_row(ui, "Color", |ui| {
+                    changed |= color_row(ui, &mut self.cfg.depth.color);
+                });
+            },
+        );
+        changed |= toggled;
+        if reset {
+            self.confirm_action = Some(crate::ConfirmAction::ResetDepth);
         }
 
         if changed {

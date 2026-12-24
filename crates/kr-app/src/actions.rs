@@ -56,7 +56,8 @@ pub(crate) fn cycle_style(cfg: &mut Config) {
 pub(crate) fn toggle_color(cfg: &mut Config) {
     cfg.color = match cfg.color {
         ColorMode::Album => ColorMode::White,
-        ColorMode::White => ColorMode::Album,
+        ColorMode::White => ColorMode::Custom,
+        ColorMode::Custom => ColorMode::Album,
     };
 }
 
