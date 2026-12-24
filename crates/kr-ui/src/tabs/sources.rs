@@ -1,6 +1,7 @@
 use kr_core::config::{LyricSource, source_label};
 use kr_core::sites::SITES;
 
+use crate::lyrics_tools::render_lyrics_tools;
 use crate::theme::{
     chip_button, form_row, ghost_button, ghost_button_sm, section_card, section_card_with_desc,
     segmented_bar, text_muted, text_primary, toggle_row,
@@ -162,6 +163,19 @@ impl SettingsApp {
                 }
             });
         });
+
+        ui.add_space(14.0);
+        if let Some((msg, is_err)) = render_lyrics_tools(
+            ui,
+            &mut self.lyrics_tools,
+            &self.data_dir,
+            self.now_playing.title.as_deref(),
+            self.now_playing.artist.as_deref(),
+            self.now_playing.duration_secs,
+        ) {
+            self.status = msg;
+            self.status_error = is_err;
+        }
 
         if changed {
             self.mark_dirty();

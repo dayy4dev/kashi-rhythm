@@ -10,6 +10,7 @@ use crate::config::write_atomic;
 
 pub const PREVIEW_SIGNAL_FILE: &str = "ipc-preview.stamp";
 pub const OVERLAY_STATE_FILE: &str = "ipc-overlay.state";
+pub const RELOAD_SIGNAL_FILE: &str = "ipc-reload.stamp";
 
 pub fn default_data_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("KR_DATA_DIR")
@@ -82,4 +83,25 @@ pub fn read_overlay_enabled(data_dir: &Path) -> Option<bool> {
         "0" => Some(false),
         _ => None,
     }
+}
+
+pub fn reload_signal_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(RELOAD_SIGNAL_FILE)
+}
+
+/// Emits a monotonic signal telling the daemon to reload cached lyrics and track offsets.
+pub fn send_reload_signal(data_dir: &Path) -> io::Result<()> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    write_atomic(&reload_signal_path(data_dir), stamp.to_string().as_bytes())
+}
+
+/// Returns the latest lyrics/offset reload signal value, if present.
+pub fn read_reload_signal(data_dir: &Path) -> Option<String> {
+    fs::read_to_string(reload_signal_path(data_dir))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
 }

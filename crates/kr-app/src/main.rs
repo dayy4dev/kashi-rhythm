@@ -15,11 +15,13 @@ use std::time::{Duration, Instant};
 use kr_core::animation::{LineMotion, compute_line_motion};
 use kr_core::config::Config;
 use kr_core::ipc::{
-    default_data_dir, read_overlay_enabled, read_preview_signal, send_overlay_enabled,
+    default_data_dir, read_overlay_enabled, read_preview_signal, read_reload_signal,
+    send_overlay_enabled,
 };
 use kr_core::logs::log_line;
 use kr_core::lyrics::analysis::prepare_lines;
 use kr_core::lyrics::model::Line;
+use kr_core::lyrics::offsets::get_track_offset;
 use kr_core::lyrics::providers::{LyricsClient, has_word_timings};
 use kr_core::lyrics::romaji::{default_romaji_provider, fill_romaji_scripts};
 use kr_core::notch::compute_notch_frame;
@@ -69,6 +71,8 @@ fn main() {
     let mut cfg = Config::load_from_path(&cfg_path);
     let mut last_cfg_mtime = file_mtime(&cfg_path);
     let mut last_preview_sig = read_preview_signal(&dir);
+    let mut last_reload_sig = read_reload_signal(&dir);
+    let mut active_track_offset: f32 = 0.0;
     let _ = send_overlay_enabled(&dir, true);
     let mut last_overlay_ipc = Some(true);
     if demo_translation.is_some() {
@@ -424,6 +428,11 @@ fn main() {
                     .as_ref()
                     .map_or(("", ""), |t| (t.title.as_str(), t.artist.as_str()));
                 let word_lines = prepare_lines(&mut local_lines, title, artist);
+                active_track_offset = if title.is_empty() {
+                    0.0
+                } else {
+                    get_track_offset(&dir, title, artist)
+                };
                 stage.reset_track(word_lines.clone());
                 screensaver.stage.reset_track(word_lines);
                 local_rev = guard.track_revision;
@@ -463,7 +472,7 @@ fn main() {
         };
 
         let pos_secs = if track_opt.is_some() {
-            (clock.position(now_secs) + cfg.offset as f64).max(0.0)
+            (clock.position(now_secs) + cfg.offset as f64 + active_track_offset as f64).max(0.0)
         } else if demo_storage.is_some() {
             now_secs
         } else if preview_track_active {
@@ -1082,6 +1091,19 @@ fn main() {
                         preview_track_active = true;
                     }
                     card_since = Some(started.elapsed().as_secs_f64());
+                    needs_redraw = true;
+                }
+            }
+            let cur_reload_sig = read_reload_signal(&dir);
+            if cur_reload_sig != last_reload_sig {
+                last_reload_sig = cur_reload_sig;
+                if last_reload_sig.is_some() {
+                    active_track_offset = track_opt
+                        .as_ref()
+                        .map_or(0.0, |t| get_track_offset(&dir, &t.title, &t.artist));
+                    if let Ok(mut guard) = media_state.lock() {
+                        guard.cfg_revision += 1;
+                    }
                     needs_redraw = true;
                 }
             }

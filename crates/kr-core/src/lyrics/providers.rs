@@ -37,6 +37,33 @@ pub struct FetchOutcome {
     pub cacheable: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricCandidateSource {
+    NetEase,
+    LrcLib,
+}
+
+impl LyricCandidateSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NetEase => "NetEase",
+            Self::LrcLib => "LRCLIB",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LyricCandidate {
+    pub provider: LyricCandidateSource,
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_secs: f64,
+    pub has_synced: bool,
+    pub synced_lrc: Option<String>,
+}
+
 pub struct LyricsClient {
     agent: ureq::Agent,
     liriqo_agent: ureq::Agent,
@@ -392,6 +419,164 @@ impl LyricsClient {
                 tidied, artist,
             ))),
             cacheable: true,
+        }
+    }
+
+    /// Searches LRCLIB and NetEase for candidate synced lyrics matching a free-text query.
+    pub fn search_candidates(&self, query: &str, limit_per_provider: usize) -> Vec<LyricCandidate> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut failed = false;
+
+        if let Some(items) = self
+            .lrclib_get("search", &[("q", q.to_owned())], &mut failed)
+            .and_then(|v| v.as_array().cloned())
+        {
+            for item in items.into_iter().take(limit_per_provider.max(1) * 2) {
+                let synced = item
+                    .get("syncedLyrics")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let Some(lrc) = synced else {
+                    continue;
+                };
+                let title = item
+                    .get("trackName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let artist = item
+                    .get("artistName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let album = item
+                    .get("albumName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let duration_secs = item.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .map(|n| n.to_string())
+                    .unwrap_or_default();
+                out.push(LyricCandidate {
+                    provider: LyricCandidateSource::LrcLib,
+                    id,
+                    title,
+                    artist,
+                    album,
+                    duration_secs,
+                    has_synced: true,
+                    synced_lrc: Some(lrc),
+                });
+                if out.len() >= limit_per_provider {
+                    break;
+                }
+            }
+        }
+
+        let ne_q = urlencoding::encode(q).into_owned();
+        let ne_url = format!(
+            "{NETEASE_API}/search/get?s={ne_q}&type=1&limit={}",
+            limit_per_provider.max(1)
+        );
+        let headers = [
+            ("User-Agent", NETEASE_UA),
+            ("Referer", "https://music.163.com/"),
+        ];
+        if let Some(songs) =
+            Self::get_json(&self.agent, &ne_url, &headers, &mut failed).and_then(|v| {
+                v.pointer("/result/songs")
+                    .and_then(Value::as_array)
+                    .cloned()
+            })
+        {
+            for song in songs.into_iter().take(limit_per_provider) {
+                let Some(id) = song.get("id").and_then(Value::as_u64) else {
+                    continue;
+                };
+                let title = song
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let artist = song
+                    .get("artists")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|a| a.get("name").and_then(Value::as_str))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                let album = song
+                    .pointer("/album/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let duration_secs = song
+                    .get("duration")
+                    .and_then(Value::as_f64)
+                    .map(|ms| ms / 1000.0)
+                    .unwrap_or(0.0);
+                out.push(LyricCandidate {
+                    provider: LyricCandidateSource::NetEase,
+                    id: id.to_string(),
+                    title,
+                    artist,
+                    album,
+                    duration_secs,
+                    has_synced: true,
+                    synced_lrc: None,
+                });
+            }
+        }
+
+        out
+    }
+
+    /// Fetches and normalizes lyrics for a user-selected search candidate.
+    pub fn fetch_candidate_lyrics(
+        &self,
+        candidate: &LyricCandidate,
+        target_title: &str,
+        target_artist: &str,
+    ) -> Option<Vec<Line>> {
+        let lines = match candidate.provider {
+            LyricCandidateSource::LrcLib => {
+                let lrc = candidate.synced_lrc.as_deref()?;
+                parsing::parse_lrc(lrc)
+            }
+            LyricCandidateSource::NetEase => {
+                let id = candidate.id.parse::<u64>().ok()?;
+                let mut failed = false;
+                let (words, plain_synced) = self.netease_lyrics(&[id], &mut failed);
+                if let Some(w) = words {
+                    parsing::add_pauses(w, 4.0)
+                } else {
+                    plain_synced?
+                }
+            }
+        };
+        let cleaned = tidy(lines, target_title, target_artist);
+        if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
         }
     }
 
