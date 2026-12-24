@@ -67,7 +67,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: Kashi Rhythm ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
           make_latest: "true"
           files: |
             target/installer/KashiRhythm-Setup-${{ github.ref_name }}.exe
