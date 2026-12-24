@@ -1,0 +1,252 @@
+mod raw;
+mod types;
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use self::raw::RawConfig;
+pub use self::types::*;
+
+/// Top-level application configuration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub mode: DisplayMode,
+    pub position: Position,
+    pub column_custom: bool,
+    pub column_x: f32,
+    pub column_y: f32,
+    pub column_width: f32,
+    pub color: ColorMode,
+    pub font: String,
+    pub style: AnimationStyle,
+    pub scale: f32,
+    pub offset: f32,
+    pub lang: String,
+    pub liriqo: bool,
+    pub lyrics_source: LyricSource,
+    pub beat: bool,
+    pub beat_text: bool,
+    pub particles: bool,
+    pub held_style: HeldStyle,
+    pub tilt: bool,
+    pub stack: bool,
+    pub title_drop: TitleDropMode,
+    pub sources_blocked: Vec<String>,
+    pub sites_off: Vec<String>,
+    pub sites_other: bool,
+    pub screen: String,
+    pub auto_update_check: bool,
+    pub auto_start: bool,
+    pub settings_dark: bool,
+    pub shadow: ShadowSettings,
+    pub glow: GlowSettings,
+    pub outline: OutlineSettings,
+    pub romaji: RomajiSettings,
+    pub translation: TranslationSettings,
+    pub card: CoverCardSettings,
+    pub screensaver: ScreensaverSettings,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            mode: DisplayMode::default(),
+            position: Position::default(),
+            column_custom: false,
+            column_x: 0.02,
+            column_y: 0.04,
+            column_width: 0.36,
+            color: ColorMode::default(),
+            font: "Segoe UI Variable Display".to_owned(),
+            style: AnimationStyle::default(),
+            scale: 1.0,
+            offset: 0.0,
+            lang: "en".to_owned(),
+            liriqo: true,
+            lyrics_source: LyricSource::default(),
+            beat: true,
+            beat_text: false,
+            particles: true,
+            held_style: HeldStyle::default(),
+            tilt: true,
+            stack: true,
+            title_drop: TitleDropMode::default(),
+            sources_blocked: Vec::new(),
+            sites_off: Vec::new(),
+            sites_other: false,
+            screen: String::new(),
+            auto_update_check: true,
+            auto_start: true,
+            settings_dark: false,
+            shadow: ShadowSettings::default(),
+            glow: GlowSettings::default(),
+            outline: OutlineSettings::default(),
+            romaji: RomajiSettings::default(),
+            translation: TranslationSettings::default(),
+            card: CoverCardSettings::default(),
+            screensaver: ScreensaverSettings::default(),
+        }
+    }
+}
+
+impl Config {
+    pub fn clamp(&mut self) {
+        self.scale = self.scale.clamp(0.7, 1.6);
+        self.column_x = if self.column_x.is_finite() {
+            self.column_x.clamp(0.0, 1.0)
+        } else {
+            0.02
+        };
+        self.column_y = if self.column_y.is_finite() {
+            self.column_y.clamp(0.0, 1.0)
+        } else {
+            0.04
+        };
+        self.column_width = if self.column_width.is_finite() {
+            self.column_width.clamp(0.18, 0.90)
+        } else {
+            0.36
+        };
+        self.shadow.opacity = self.shadow.opacity.clamp(0.0, 1.0);
+        self.shadow.blur = self.shadow.blur.clamp(0.0, 2.0);
+        self.shadow.offset_x = self.shadow.offset_x.clamp(-16, 16);
+        self.shadow.offset_y = self.shadow.offset_y.clamp(-16, 16);
+        self.glow.intensity = self.glow.intensity.clamp(0.0, 2.0);
+        self.outline.width = self.outline.width.clamp(0.5, 4.0);
+        self.romaji.scale = self.romaji.scale.clamp(0.2, 0.6);
+        self.romaji.gap = self.romaji.gap.clamp(-6, 16);
+        self.romaji.opacity = self.romaji.opacity.clamp(0.2, 1.0);
+        self.translation.scale = self.translation.scale.clamp(0.3, 0.8);
+        self.translation.gap = self.translation.gap.clamp(-4, 24);
+        self.translation.opacity = self.translation.opacity.clamp(0.2, 1.0);
+        self.card.scale = self.card.scale.clamp(0.6, 1.6);
+        self.screensaver.font_scale = self.screensaver.font_scale.clamp(0.6, 2.2);
+        self.card.blur_radius = self.card.blur_radius.clamp(0, 32);
+        self.card.opacity = self.card.opacity.clamp(0.35, 1.0);
+        self.card.frost = self.card.frost.clamp(0.0, 0.4);
+        self.card.duration = self.card.duration.clamp(2.0, 15.0);
+        self.screensaver.auto_idle_mins = self.screensaver.auto_idle_mins.min(60);
+    }
+
+    pub fn from_json_lossy(json: &str) -> Self {
+        serde_json::from_str::<RawConfig>(json)
+            .map(Config::from)
+            .unwrap_or_default()
+    }
+
+    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&RawConfig::from(self))
+    }
+
+    /// Loads `config.json` from `path`, returning defaults if missing or unreadable.
+    pub fn load_from_path(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .map(|text| Self::from_json_lossy(&text))
+            .unwrap_or_default()
+    }
+
+    /// Writes `config.json` atomically via a sibling `.tmp` file and rename.
+    pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
+        let json = self
+            .to_json_pretty()
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        write_atomic(path, json.as_bytes())
+    }
+}
+
+/// Atomically writes `bytes` to `path` via a sibling temporary file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_name = format!(
+        ".tmp-{}-{}.tmp",
+        std::process::id(),
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("kr-data")
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    if let Err(err) = fs::write(&tmp_path, bytes).and_then(|()| fs::rename(&tmp_path, path)) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_color_round_trip() {
+        let color = RgbColor::parse_hex("#1a2b3c").expect("valid hex");
+        assert_eq!(color.to_hex(), "#1A2B3C");
+        assert!(RgbColor::parse_hex("1a2b3c").is_none());
+        assert!(RgbColor::parse_hex("#12345").is_none());
+        assert!(RgbColor::parse_hex("#GGGGGG").is_none());
+    }
+
+    #[test]
+    fn clamp_enforces_fork_bounds() {
+        let mut cfg = Config {
+            scale: 5.0,
+            shadow: ShadowSettings {
+                offset_x: 99,
+                ..Default::default()
+            },
+            card: CoverCardSettings {
+                blur_radius: 128,
+                duration: 0.5,
+                ..Default::default()
+            },
+            translation: TranslationSettings {
+                target: TranslationTarget::from_code("id"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.clamp();
+
+        assert_eq!(cfg.scale, 1.6);
+        assert_eq!(cfg.shadow.offset_x, 16);
+        assert_eq!(cfg.card.blur_radius, 32);
+        assert_eq!(cfg.card.duration, 2.0);
+        assert_eq!(cfg.translation.target.code(), "id");
+    }
+
+    #[test]
+    fn loads_config_json_and_round_trips() {
+        let sample = r##"{
+            "mode": "classic",
+            "style": "pop",
+            "romaji": true,
+            "romaji_color": "#ffaa00",
+            "translation": true,
+            "translation_lang": "id",
+            "shadow_offset_x": -20,
+            "shadow_offset_y": 3.4,
+            "card_blur_radius": 24,
+            "card_always": true,
+            "unknown_future_key": 123
+        }"##;
+        let cfg = Config::from_json_lossy(sample);
+        assert_eq!(cfg.mode, DisplayMode::Classic);
+        assert_eq!(cfg.style, AnimationStyle::Kinetic);
+        assert!(cfg.romaji.enabled);
+        assert_eq!(cfg.romaji.color.to_hex(), "#FFAA00");
+        assert!(cfg.translation.enabled);
+        assert_eq!(cfg.translation.target, TranslationTarget::Indonesian);
+        assert_eq!(cfg.shadow.offset_x, -16);
+        assert_eq!(cfg.shadow.offset_y, 3);
+        assert_eq!(cfg.card.blur_radius, 24);
+        assert!(cfg.card.always_show);
+
+        let dumped = cfg.to_json_pretty().expect("serialize");
+        let reparsed = Config::from_json_lossy(&dumped);
+        assert_eq!(cfg, reparsed);
+    }
+}

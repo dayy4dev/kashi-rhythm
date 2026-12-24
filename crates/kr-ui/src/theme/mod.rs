@@ -1,0 +1,170 @@
+mod palette;
+mod widgets;
+
+use std::sync::atomic::Ordering;
+
+use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Vec2};
+
+pub use self::palette::*;
+pub use self::widgets::*;
+
+pub fn draw_app_icon(ui: &mut egui::Ui, size: f32) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let cache_id = Id::unique("kr_sidebar_icon_tex");
+    let tex = if let Some(existing) = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureHandle>(cache_id))
+    {
+        Some(existing)
+    } else {
+        let bytes = include_bytes!("../../../../assets/icon_64.png");
+        image::load_from_memory(bytes).ok().map(|img| {
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            let ci =
+                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw());
+            let handle = ui
+                .ctx()
+                .load_texture("kr_app_icon", ci, egui::TextureOptions::LINEAR);
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(cache_id, handle.clone()));
+            handle
+        })
+    };
+    if let Some(t) = tex {
+        ui.painter().image(
+            t.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    rect
+}
+
+fn load_cjk_fallbacks(ctx: &egui::Context) {
+    let candidates: &[(&str, &str)] = if cfg!(windows) {
+        &[
+            ("cjk_zh", r"C:\Windows\Fonts\msyh.ttc"),
+            ("cjk_ja", r"C:\Windows\Fonts\YuGothR.ttc"),
+            ("cjk_ko", r"C:\Windows\Fonts\malgun.ttf"),
+        ]
+    } else {
+        &[
+            (
+                "cjk_zh",
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            ),
+            (
+                "cjk_ja",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            ),
+            (
+                "cjk_ko",
+                "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            ),
+        ]
+    };
+
+    let mut fonts = egui::FontDefinitions::default();
+    let mut added = Vec::new();
+    for &(name, path) in candidates {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        fonts.font_data.insert(
+            name.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        added.push(name.to_owned());
+    }
+    if added.is_empty() {
+        return;
+    }
+    if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        fam.extend(added.iter().cloned());
+    }
+    if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+        fam.extend(added);
+    }
+    ctx.set_fonts(fonts);
+}
+
+pub fn apply_theme(ctx: &egui::Context, dark: bool) {
+    load_cjk_fallbacks(ctx);
+    apply_visuals(ctx, dark);
+}
+
+pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
+    DARK_MODE.store(dark, Ordering::Relaxed);
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    let bg = bg_base();
+    let card = surface_card();
+    let elev = surface_elevated();
+    let strong = surface_strong();
+    let b_sub = border_subtle();
+    let b_hov = border_hover();
+    let b_foc = border_focus();
+    let tx_p = text_primary();
+    let tx_s = text_secondary();
+
+    visuals.panel_fill = bg;
+    visuals.window_fill = card;
+    visuals.extreme_bg_color = bg;
+    visuals.faint_bg_color = elev;
+    visuals.window_stroke = Stroke::new(1.0, b_sub);
+    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.selection.bg_fill = strong;
+    visuals.selection.stroke = Stroke::new(1.0, tx_p);
+
+    visuals.widgets.noninteractive.bg_fill = card;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, b_sub);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, tx_s);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
+
+    visuals.widgets.inactive.bg_fill = bg;
+    visuals.widgets.inactive.weak_bg_fill = elev;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, b_sub);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, tx_p);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
+
+    visuals.widgets.hovered.bg_fill = strong;
+    visuals.widgets.hovered.weak_bg_fill = strong;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, b_hov);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, tx_p);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
+
+    visuals.widgets.active.bg_fill = strong;
+    visuals.widgets.active.weak_bg_fill = strong;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, b_foc);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, tx_p);
+    visuals.widgets.active.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
+
+    visuals.widgets.open.bg_fill = elev;
+    visuals.widgets.open.weak_bg_fill = elev;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, b_hov);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0, tx_p);
+    visuals.widgets.open.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
+
+    visuals.slider_trailing_fill = true;
+
+    let mut style = (*ctx.global_style()).clone();
+    style.visuals = visuals;
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+    style.spacing.button_padding = Vec2::new(11.0, 5.0);
+    style.spacing.interact_size.y = 26.0;
+    style.spacing.slider_rail_height = 3.0;
+    style.spacing.scroll.floating = true;
+    style.spacing.scroll.bar_width = 6.0;
+    style.spacing.scroll.bar_inner_margin = 4.0;
+    style.spacing.scroll.bar_outer_margin = 3.0;
+    style.spacing.scroll.dormant_background_opacity = 0.0;
+    style.spacing.scroll.active_background_opacity = 0.0;
+    style.spacing.scroll.dormant_handle_opacity = 0.25;
+    style.spacing.scroll.active_handle_opacity = 0.55;
+    ctx.set_global_style(style);
+}

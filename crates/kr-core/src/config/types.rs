@@ -1,0 +1,549 @@
+use serde::{Deserialize, Serialize};
+
+pub const RECOMMENDED_FONTS: &[&str] = &[
+    "Segoe UI Variable Display",
+    "Bahnschrift",
+    "Segoe UI Black",
+    "Arial Black",
+    "Impact",
+    "Franklin Gothic Heavy",
+    "Gill Sans Ultra Bold",
+    "Montserrat",
+    "Poppins",
+    "Inter",
+    "Ink Free",
+    "Segoe Print",
+    "Cascadia Code",
+    "Consolas",
+    "Courier New",
+    "Georgia",
+    "Trebuchet MS",
+];
+
+pub fn source_label(app_id: &str) -> String {
+    let lower = app_id.to_ascii_lowercase();
+    for (needle, label) in [
+        ("spotify", "Spotify"),
+        ("chrome", "Chrome"),
+        ("msedge", "Edge"),
+        ("edge", "Edge"),
+        ("firefox", "Firefox"),
+        ("brave", "Brave"),
+        ("opera", "Opera"),
+        ("vivaldi", "Vivaldi"),
+        ("arc", "Arc"),
+        ("music", "Music"),
+        ("vlc", "VLC"),
+        ("foobar", "foobar2000"),
+        ("tidal", "TIDAL"),
+        ("deezer", "Deezer"),
+        ("ytm", "YouTube Music"),
+    ] {
+        if lower.contains(needle) {
+            return label.to_owned();
+        }
+    }
+    let trimmed = app_id.split('!').next().unwrap_or(app_id);
+    let base = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
+    base.strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".EXE"))
+        .unwrap_or(base)
+        .to_owned()
+}
+
+/// RGB color parsed from `#RRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RgbColor {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl RgbColor {
+    pub const BLACK: Self = Self { r: 0, g: 0, b: 0 };
+    pub const WHITE: Self = Self {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+
+    /// Parses a `#RRGGBB` string, returning `None` if malformed.
+    pub fn parse_hex(value: &str) -> Option<Self> {
+        let hex = value.strip_prefix('#')?;
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+        let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+        let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+        Some(Self { r, g, b })
+    }
+
+    pub fn to_hex(self) -> String {
+        format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
+    }
+
+    /// Converts to normalized `[r, g, b, a]` floats for WGSL uniforms.
+    pub fn to_rgba_f32(self, alpha: f32) -> [f32; 4] {
+        [
+            self.r as f32 / 255.0,
+            self.g as f32 / 255.0,
+            self.b as f32 / 255.0,
+            alpha.clamp(0.0, 1.0),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayMode {
+    Classic,
+    #[default]
+    Edit,
+    Typewriter,
+}
+
+impl DisplayMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Edit => "edit",
+            Self::Typewriter => "typewriter",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "classic" => Self::Classic,
+            "typewriter" => Self::Typewriter,
+            _ => Self::Edit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Position {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+impl Position {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "center" => Self::Center,
+            "right" => Self::Right,
+            _ => Self::Left,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorMode {
+    #[default]
+    Album,
+    White,
+}
+
+impl ColorMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Album => "album",
+            Self::White => "white",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "white" => Self::White,
+            _ => Self::Album,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AnimationStyle {
+    #[default]
+    Kinetic,
+    Karaoke,
+    Simple,
+}
+
+impl AnimationStyle {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Kinetic => "kinetic",
+            Self::Karaoke => "karaoke",
+            Self::Simple => "simple",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "karaoke" => Self::Karaoke,
+            "simple" => Self::Simple,
+            // Legacy alias migrated from older configs.
+            "pop" | "kinetic" => Self::Kinetic,
+            _ => Self::Kinetic,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeldStyle {
+    #[default]
+    Kinetic,
+    Float,
+    Glow,
+    Stretch,
+    Shimmer,
+    Wave,
+    Off,
+}
+
+impl HeldStyle {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Kinetic => "kinetic",
+            Self::Float => "float",
+            Self::Glow => "glow",
+            Self::Stretch => "stretch",
+            Self::Shimmer => "shimmer",
+            Self::Wave => "wave",
+            Self::Off => "off",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "float" => Self::Float,
+            "glow" => Self::Glow,
+            "stretch" => Self::Stretch,
+            "shimmer" => Self::Shimmer,
+            "wave" => Self::Wave,
+            "off" => Self::Off,
+            _ => Self::Kinetic,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TitleDropMode {
+    #[default]
+    Always,
+    Desktop,
+    Never,
+}
+
+impl TitleDropMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::Desktop => "desktop",
+            Self::Never => "never",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "desktop" => Self::Desktop,
+            "never" => Self::Never,
+            _ => Self::Always,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LyricSource {
+    #[default]
+    Auto,
+    LrcLib,
+    NetEase,
+}
+
+impl LyricSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::LrcLib => "lrclib",
+            Self::NetEase => "netease",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "lrclib" => Self::LrcLib,
+            "netease" => Self::NetEase,
+            _ => Self::Auto,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TranslationTarget {
+    #[default]
+    Auto,
+    Indonesian,
+    English,
+    French,
+    Spanish,
+    SimplifiedChinese,
+    Russian,
+    Japanese,
+    Korean,
+}
+
+impl TranslationTarget {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Indonesian => "id",
+            Self::English => "en",
+            Self::French => "fr",
+            Self::Spanish => "es",
+            Self::SimplifiedChinese => "zh-CN",
+            Self::Russian => "ru",
+            Self::Japanese => "ja",
+            Self::Korean => "ko",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "id" => Self::Indonesian,
+            "en" => Self::English,
+            "fr" => Self::French,
+            "es" => Self::Spanish,
+            "zh-CN" => Self::SimplifiedChinese,
+            "ru" => Self::Russian,
+            "ja" => Self::Japanese,
+            "ko" => Self::Korean,
+            _ => Self::Auto,
+        }
+    }
+
+    /// Resolves `Auto` against the UI language code.
+    pub fn resolve(self, ui_lang: &str) -> &str {
+        match self {
+            Self::Auto => match ui_lang {
+                "zh" => "zh-CN",
+                other => other,
+            },
+            specific => specific.code(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShadowSettings {
+    pub enabled: bool,
+    pub opacity: f32,
+    pub blur: f32,
+    pub offset_x: i32,
+    pub offset_y: i32,
+    pub color: RgbColor,
+}
+
+impl Default for ShadowSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            opacity: 0.7,
+            blur: 0.6,
+            offset_x: 0,
+            offset_y: 1,
+            color: RgbColor::BLACK,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GlowSettings {
+    pub enabled: bool,
+    pub intensity: f32,
+}
+
+impl Default for GlowSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            intensity: 0.8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineSettings {
+    pub enabled: bool,
+    pub width: f32,
+    pub color: RgbColor,
+}
+
+impl Default for OutlineSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            width: 1.5,
+            color: RgbColor::BLACK,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RomajiSettings {
+    pub enabled: bool,
+    pub japanese: bool,
+    pub korean: bool,
+    pub scale: f32,
+    pub gap: i32,
+    pub opacity: f32,
+    pub italic: bool,
+    pub color: RgbColor,
+    pub shadow: bool,
+}
+
+impl Default for RomajiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            japanese: true,
+            korean: true,
+            scale: 0.32,
+            gap: 1,
+            opacity: 0.8,
+            italic: false,
+            color: RgbColor::WHITE,
+            shadow: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranslationSettings {
+    pub enabled: bool,
+    pub target: TranslationTarget,
+    pub scale: f32,
+    pub gap: i32,
+    pub opacity: f32,
+    pub italic: bool,
+    pub color: RgbColor,
+    pub shadow: bool,
+}
+
+impl Default for TranslationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target: TranslationTarget::Auto,
+            scale: 0.5,
+            gap: 2,
+            opacity: 0.82,
+            italic: true,
+            color: RgbColor::WHITE,
+            shadow: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CoverCardSettings {
+    pub enabled: bool,
+    pub scale: f32,
+    pub blur: bool,
+    pub blur_radius: i32,
+    pub opacity: f32,
+    pub frost: f32,
+    pub duration: f32,
+    pub always_show: bool,
+}
+
+impl Default for CoverCardSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            scale: 1.0,
+            blur: true,
+            blur_radius: 18,
+            opacity: 0.78,
+            frost: 0.1,
+            duration: 5.0,
+            always_show: false,
+        }
+    }
+}
+
+/// Background fill mode for the Screen Saver / Stage window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreensaverBgMode {
+    #[default]
+    Solid,
+    Gradient,
+    Cover,
+}
+
+impl ScreensaverBgMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Gradient => "gradient",
+            Self::Cover => "cover",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s {
+            "gradient" => Self::Gradient,
+            "cover" => Self::Cover,
+            _ => Self::Solid,
+        }
+    }
+}
+
+/// Customizable Screen Saver stage window settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreensaverSettings {
+    pub bg_mode: ScreensaverBgMode,
+    pub bg_color: RgbColor,
+    pub monitor: String,
+    pub font_scale: f32,
+    pub beat_pulse: bool,
+    pub start_fullscreen: bool,
+    pub hide_cursor: bool,
+    pub oled_drift: bool,
+    pub show_clock: bool,
+    pub show_track: bool,
+    pub exit_on_input: bool,
+    pub auto_idle_mins: u32,
+}
+
+impl Default for ScreensaverSettings {
+    fn default() -> Self {
+        Self {
+            bg_mode: ScreensaverBgMode::Solid,
+            bg_color: RgbColor {
+                r: 0x0A,
+                g: 0x0A,
+                b: 0x0C,
+            },
+            monitor: String::new(),
+            font_scale: 1.15,
+            beat_pulse: true,
+            start_fullscreen: true,
+            hide_cursor: true,
+            oled_drift: false,
+            show_clock: true,
+            show_track: true,
+            exit_on_input: false,
+            auto_idle_mins: 0,
+        }
+    }
+}
