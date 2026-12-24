@@ -119,6 +119,7 @@ pub enum ScreensaverAction {
     CycleBgMode,
     ToggleClock,
     ToggleTrackInfo,
+    ToggleBeatPulse,
     InputExit,
     Close,
     Closed,
@@ -206,6 +207,13 @@ pub trait ScreensaverWindow {
     fn set_exit_on_input(&mut self, enabled: bool);
     fn set_clock_checked(&mut self, checked: bool);
     fn set_track_checked(&mut self, checked: bool);
+    fn set_beat_pulse_checked(&mut self, _checked: bool) {}
+    fn is_maximized(&self) -> bool {
+        false
+    }
+    fn hovered_chrome_button(&self) -> u8 {
+        0
+    }
     fn size(&self) -> (u32, u32);
     fn scale_factor(&self) -> f32;
     fn present_opaque_bgra(&mut self, width: u32, height: u32, bgra: &[u8]);

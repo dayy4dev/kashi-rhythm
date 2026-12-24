@@ -464,6 +464,9 @@ fn main() {
         }
 
         stage.tick_particles(dt, pos_secs, now_secs);
+        if screensaver.open {
+            screensaver.stage.tick_particles(dt, pos_secs, now_secs);
+        }
 
         let (notch_title, notch_artist) = if let Some(ref np) = track_opt {
             (np.title.as_str(), np.artist.as_str())
@@ -509,6 +512,10 @@ fn main() {
             now_secs < 1.5 || stage.toast_active(now_secs)
         } else {
             stage.is_animating(&local_lines, now_secs, pos_secs, &cfg)
+                || (screensaver.open
+                    && screensaver
+                        .stage
+                        .is_animating(&local_lines, now_secs, pos_secs, &cfg))
         };
         let notch_state_changed = notch_visible != prev_notch_visible;
         prev_notch_visible = notch_visible;

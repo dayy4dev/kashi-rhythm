@@ -2,9 +2,15 @@ use cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping};
 use kr_core::config::{Config, ScreensaverBgMode};
 use kr_core::lyrics::model::Line;
 use kr_core::stage::Stage;
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::software::SoftwareRenderer;
 use crate::software::raster::stamp_buffer;
+
+const TITLE_BAR_H: f32 = 38.0;
+const DOT_D: f32 = 12.0;
+const DOT_GAP: f32 = 8.0;
+const RIGHT_PAD: f32 = 16.0;
 
 impl SoftwareRenderer {
     #[allow(clippy::too_many_arguments)]
@@ -19,6 +25,9 @@ impl SoftwareRenderer {
         track_artist: &str,
         clock_text: Option<&str>,
         beat_energy: f32,
+        show_title_bar: bool,
+        is_maximized: bool,
+        hover_button: u8,
     ) -> (u32, u32, Vec<u8>) {
         let w = self.screen_w.max(1);
         let h = self.screen_h.max(1);
@@ -77,27 +86,55 @@ impl SoftwareRenderer {
             }
             ScreensaverBgMode::Cover => {
                 if let Some(ref frost) = self.frosted_pixmap {
-                    let fw = frost.width();
-                    let fh = frost.height();
+                    let fw = frost.width() as usize;
+                    let fh = frost.height() as usize;
                     let src = frost.data();
-                    let scale_x = fw as f32 / w as f32;
-                    let scale_y = fh as f32 / h as f32;
-                    // Cover-fit with dark scrim so lyrics keep crisp contrast.
+                    let sx_step =
+                        (fw.saturating_sub(1) as f32) / (w.saturating_sub(1).max(1) as f32);
+                    let sy_step =
+                        (fh.saturating_sub(1) as f32) / (h.saturating_sub(1).max(1) as f32);
+                    // Bilinear cover-fit with dark scrim so lyrics keep smooth contrast.
                     let cover_gain = 0.42 + pulse * 0.08;
                     for y in 0..h {
-                        let sy = ((y as f32 * scale_y) as u32).min(fh.saturating_sub(1));
-                        let srow = (sy as usize) * (fw as usize) * 4;
+                        let fy = (y as f32) * sy_step;
+                        let y0 = (fy.floor() as usize).min(fh.saturating_sub(1));
+                        let y1 = (y0 + 1).min(fh.saturating_sub(1));
+                        let ty = fy - y0 as f32;
+                        let row0 = y0 * fw * 4;
+                        let row1 = y1 * fw * 4;
                         let drow = (y as usize) * (w as usize) * 4;
                         for x in 0..w {
-                            let sx = ((x as f32 * scale_x) as u32).min(fw.saturating_sub(1));
-                            let si = srow + (sx as usize) * 4;
-                            let r = (src[si] as f32 * cover_gain).round().min(255.0) as u8;
-                            let g = (src[si + 1] as f32 * cover_gain).round().min(255.0) as u8;
-                            let b = (src[si + 2] as f32 * cover_gain).round().min(255.0) as u8;
+                            let fx = (x as f32) * sx_step;
+                            let x0 = (fx.floor() as usize).min(fw.saturating_sub(1));
+                            let x1 = (x0 + 1).min(fw.saturating_sub(1));
+                            let tx = fx - x0 as f32;
+                            let i00 = row0 + x0 * 4;
+                            let i10 = row0 + x1 * 4;
+                            let i01 = row1 + x0 * 4;
+                            let i11 = row1 + x1 * 4;
+                            let w00 = (1.0 - tx) * (1.0 - ty);
+                            let w10 = tx * (1.0 - ty);
+                            let w01 = (1.0 - tx) * ty;
+                            let w11 = tx * ty;
+                            let r = (src[i00] as f32 * w00
+                                + src[i10] as f32 * w10
+                                + src[i01] as f32 * w01
+                                + src[i11] as f32 * w11)
+                                * cover_gain;
+                            let g = (src[i00 + 1] as f32 * w00
+                                + src[i10 + 1] as f32 * w10
+                                + src[i01 + 1] as f32 * w01
+                                + src[i11 + 1] as f32 * w11)
+                                * cover_gain;
+                            let b = (src[i00 + 2] as f32 * w00
+                                + src[i10 + 2] as f32 * w10
+                                + src[i01 + 2] as f32 * w01
+                                + src[i11 + 2] as f32 * w11)
+                                * cover_gain;
                             let di = drow + (x as usize) * 4;
-                            bgra[di] = b;
-                            bgra[di + 1] = g;
-                            bgra[di + 2] = r;
+                            bgra[di] = b.round().clamp(0.0, 255.0) as u8;
+                            bgra[di + 1] = g.round().clamp(0.0, 255.0) as u8;
+                            bgra[di + 2] = r.round().clamp(0.0, 255.0) as u8;
                             bgra[di + 3] = 255;
                         }
                     }
@@ -181,7 +218,8 @@ impl SoftwareRenderer {
             );
             buf.shape_until_scroll(&mut self.font_system, false);
             let x = (w as i32) - (116.0 * scale).round() as i32 + drift_x;
-            let y = (28.0 * scale).round() as i32 + drift_y;
+            let y_base = if show_title_bar { 50.0 } else { 28.0 };
+            let y = (y_base * scale).round() as i32 + drift_y;
             stamp_rgba_text_on_bgra(
                 &mut bgra,
                 w,
@@ -229,7 +267,237 @@ impl SoftwareRenderer {
             );
         }
 
+        if show_title_bar {
+            draw_seamless_title_bar(
+                &mut bgra,
+                w,
+                h,
+                scale,
+                &mut self.font_system,
+                &mut self.swash_cache,
+                is_maximized,
+                hover_button,
+            );
+        }
+
         (w, h, bgra)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_seamless_title_bar(
+    bgra: &mut [u8],
+    w: u32,
+    h: u32,
+    scale: f32,
+    font_system: &mut cosmic_text::FontSystem,
+    swash_cache: &mut cosmic_text::SwashCache,
+    is_maximized: bool,
+    hover_button: u8,
+) {
+    let bar_h = (TITLE_BAR_H * scale).round().max(24.0) as u32;
+    let draw_h = bar_h.min(h);
+    // Subtle fading scrim so centered title and traffic lights read over bright covers.
+    for y in 0..draw_h {
+        let t = 1.0 - (y as f32 / draw_h.max(1) as f32);
+        let alpha = (t * t * 0.22 * 255.0).round() as u32;
+        if alpha == 0 {
+            continue;
+        }
+        let inv = 255 - alpha;
+        let row = (y as usize) * (w as usize) * 4;
+        for x in 0..w as usize {
+            let di = row + x * 4;
+            bgra[di] = ((bgra[di] as u32 * inv + 127) / 255) as u8;
+            bgra[di + 1] = ((bgra[di + 1] as u32 * inv + 127) / 255) as u8;
+            bgra[di + 2] = ((bgra[di + 2] as u32 * inv + 127) / 255) as u8;
+        }
+    }
+
+    let title = "Kashi Rhythm Stage";
+    let px = (12.5 * scale).round().max(11.0);
+    let mut buf = Buffer::new(font_system, Metrics::new(px, px * 1.25));
+    buf.set_size(Some((w as f32 * 0.5).max(160.0)), Some(bar_h as f32));
+    buf.set_text(
+        title,
+        &Attrs::new().family(Family::SansSerif),
+        Shaping::Basic,
+        None,
+    );
+    buf.shape_until_scroll(font_system, false);
+    let text_w = buf
+        .layout_runs()
+        .map(|run| run.line_w)
+        .fold(0.0_f32, f32::max);
+    let ox = (((w as f32) - text_w) * 0.5).round() as i32;
+    let oy = (((bar_h as f32) - px * 1.2) * 0.5).round() as i32;
+    stamp_rgba_text_on_bgra(
+        bgra,
+        w,
+        h,
+        font_system,
+        swash_cache,
+        &buf,
+        ox,
+        oy,
+        [237, 237, 237],
+        0.84,
+    );
+
+    // macOS traffic-light buttons matching `kr-ui/src/title_bar.rs`.
+    let dot_d = DOT_D * scale;
+    let dot_gap = DOT_GAP * scale;
+    let group_w = dot_d * 3.0 + dot_gap * 2.0;
+    let pad_w = (group_w + RIGHT_PAD * scale + 16.0 * scale).ceil() as u32;
+    let pad_h = draw_h;
+    if pad_w == 0 || pad_h == 0 || pad_w > w {
+        return;
+    }
+    let Some(mut pm) = Pixmap::new(pad_w, pad_h) else {
+        return;
+    };
+    let right = pad_w as f32 - RIGHT_PAD * scale;
+    let cy = (bar_h as f32) * 0.5;
+    let r = dot_d * 0.5;
+    let min_x = right - group_w + r;
+    let max_x = min_x + dot_d + dot_gap;
+    let close_x = max_x + dot_d + dot_gap;
+
+    let draw_circle = |pm: &mut Pixmap, cx: f32, fill: [u8; 3], ring: [u8; 3]| {
+        if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
+            let mut paint = Paint::default();
+            paint.set_color(Color::from_rgba8(fill[0], fill[1], fill[2], 255));
+            paint.anti_alias = true;
+            pm.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+            let mut rpaint = Paint::default();
+            rpaint.set_color(Color::from_rgba8(ring[0], ring[1], ring[2], 255));
+            rpaint.anti_alias = true;
+            let stroke = Stroke {
+                width: (0.7 * scale).max(0.6),
+                ..Stroke::default()
+            };
+            pm.stroke_path(&path, &rpaint, &stroke, Transform::identity(), None);
+        }
+    };
+
+    // Yellow: Minimize
+    draw_circle(&mut pm, min_x, [0xFE, 0xBC, 0x2E], [0xD8, 0x9E, 0x24]);
+    if hover_button == 1 {
+        let mut pb = PathBuilder::new();
+        pb.move_to(min_x - 3.2 * scale, cy);
+        pb.line_to(min_x + 3.2 * scale, cy);
+        if let Some(path) = pb.finish() {
+            let mut paint = Paint::default();
+            paint.set_color(Color::from_rgba8(0x99, 0x57, 0x00, 255));
+            paint.anti_alias = true;
+            let stroke = Stroke {
+                width: 1.3 * scale,
+                ..Stroke::default()
+            };
+            pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        }
+    }
+
+    // Green: Maximize / Restore
+    draw_circle(&mut pm, max_x, [0x28, 0xC8, 0x40], [0x1A, 0xAB, 0x29]);
+    if hover_button == 2 {
+        let d = 2.6 * scale;
+        let mut paint = Paint::default();
+        paint.set_color(Color::from_rgba8(0x00, 0x65, 0x00, 255));
+        paint.anti_alias = true;
+        if is_maximized {
+            let stroke = Stroke {
+                width: 1.25 * scale,
+                ..Stroke::default()
+            };
+            let mut pb = PathBuilder::new();
+            pb.move_to(max_x - d, cy - 0.5 * scale);
+            pb.line_to(max_x - 0.5 * scale, cy - d);
+            pb.move_to(max_x + d, cy + 0.5 * scale);
+            pb.line_to(max_x + 0.5 * scale, cy + d);
+            if let Some(path) = pb.finish() {
+                pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        } else {
+            let mut t1 = PathBuilder::new();
+            t1.move_to(max_x - d, cy - d + 0.4 * scale);
+            t1.line_to(max_x - d + 3.2 * scale, cy - d + 0.4 * scale);
+            t1.line_to(max_x - d, cy - d + 3.6 * scale);
+            t1.close();
+            if let Some(path) = t1.finish() {
+                pm.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+            let mut t2 = PathBuilder::new();
+            t2.move_to(max_x + d, cy + d - 0.4 * scale);
+            t2.line_to(max_x + d - 3.2 * scale, cy + d - 0.4 * scale);
+            t2.line_to(max_x + d, cy + d - 3.6 * scale);
+            t2.close();
+            if let Some(path) = t2.finish() {
+                pm.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
+    }
+
+    // Red: Close
+    draw_circle(&mut pm, close_x, [0xFF, 0x5F, 0x57], [0xE0, 0x44, 0x3E]);
+    if hover_button == 3 {
+        let d = 2.5 * scale;
+        let mut pb = PathBuilder::new();
+        pb.move_to(close_x - d, cy - d);
+        pb.line_to(close_x + d, cy + d);
+        pb.move_to(close_x + d, cy - d);
+        pb.line_to(close_x - d, cy + d);
+        if let Some(path) = pb.finish() {
+            let mut paint = Paint::default();
+            paint.set_color(Color::from_rgba8(0x4D, 0x00, 0x00, 255));
+            paint.anti_alias = true;
+            let stroke = Stroke {
+                width: 1.3 * scale,
+                ..Stroke::default()
+            };
+            pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        }
+    }
+
+    // `tiny-skia` produces premultiplied RGBA; blend with R/B swapped onto BGRA.
+    let src = pm.data();
+    let dst_ox = (w - pad_w) as usize;
+    for y in 0..pad_h as usize {
+        let srow = y * (pad_w as usize) * 4;
+        let drow = y * (w as usize) * 4;
+        for x in 0..pad_w as usize {
+            let si = srow + x * 4;
+            let sa = src[si + 3] as u32;
+            if sa == 0 {
+                continue;
+            }
+            let sr = src[si] as u32;
+            let sg = src[si + 1] as u32;
+            let sb = src[si + 2] as u32;
+            let inv = 255 - sa;
+            let di = drow + (dst_ox + x) * 4;
+            bgra[di] = (sb + (bgra[di] as u32 * inv + 127) / 255).min(255) as u8;
+            bgra[di + 1] = (sg + (bgra[di + 1] as u32 * inv + 127) / 255).min(255) as u8;
+            bgra[di + 2] = (sr + (bgra[di + 2] as u32 * inv + 127) / 255).min(255) as u8;
+        }
     }
 }
 

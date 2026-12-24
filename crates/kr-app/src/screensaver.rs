@@ -48,6 +48,7 @@ impl ScreensaverHost {
             win.set_exit_on_input(cfg.screensaver.exit_on_input);
             win.set_clock_checked(cfg.screensaver.show_clock);
             win.set_track_checked(cfg.screensaver.show_track);
+            win.set_beat_pulse_checked(cfg.screensaver.beat_pulse);
         }
     }
 
@@ -73,6 +74,7 @@ impl ScreensaverHost {
         win.set_exit_on_input(cfg.screensaver.exit_on_input);
         win.set_clock_checked(cfg.screensaver.show_clock);
         win.set_track_checked(cfg.screensaver.show_track);
+        win.set_beat_pulse_checked(cfg.screensaver.beat_pulse);
         if !cfg.screensaver.monitor.is_empty()
             && let Some(mon) = platform
                 .monitors()
@@ -185,6 +187,12 @@ impl ScreensaverHost {
                 let _ = cfg.save_atomic(cfg_path);
                 return true;
             }
+            ScreensaverAction::ToggleBeatPulse => {
+                cfg.screensaver.beat_pulse = !cfg.screensaver.beat_pulse;
+                self.sync_config(cfg);
+                let _ = cfg.save_atomic(cfg_path);
+                return true;
+            }
             ScreensaverAction::InputExit | ScreensaverAction::Close => {
                 self.close(overlay);
             }
@@ -232,6 +240,9 @@ impl ScreensaverHost {
             } else {
                 None
             };
+            let show_title_bar = !win.is_fullscreen();
+            let is_maximized = win.is_maximized();
+            let hover_button = win.hovered_chrome_button();
             let (w, h, bgra) = renderer.render_screensaver_frame(
                 cfg,
                 lines,
@@ -242,6 +253,9 @@ impl ScreensaverHost {
                 track_artist,
                 clock.as_deref(),
                 beat_energy,
+                show_title_bar,
+                is_maximized,
+                hover_button,
             );
             win.present_opaque_bgra(w, h, &bgra);
         }
