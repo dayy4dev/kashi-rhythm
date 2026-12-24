@@ -200,7 +200,7 @@ fn lookup_meta(
     }
     let need_duration = t.duration_secs <= 0.0;
     if cfg.show_cover || cfg.show_song_button || need_duration {
-        lookup.lookup(&t.title, &t.artist)
+        lookup.lookup(&t.title, &t.artist, &t.album, t.duration_secs)
     } else {
         None
     }
