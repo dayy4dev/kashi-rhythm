@@ -37,6 +37,7 @@ pub(crate) enum ConfirmAction {
     ResetRomanization,
     ResetTranslation,
     ResetCoverCard,
+    ApplyDiscordSmallIconUrl,
     ResetDiscordSmallIcon,
     ClearLogs,
 }
@@ -98,9 +99,15 @@ impl ConfirmAction {
                 "Reset",
                 false,
             ),
+            Self::ApplyDiscordSmallIconUrl => (
+                "Use custom image URL?",
+                "Do not use inappropriate, NSFW, illegal, or misleading images. You are solely responsible for any image shown on your Discord profile, and misuse may violate Discord Terms of Service.",
+                "I Understand, Apply",
+                false,
+            ),
             Self::ResetDiscordSmallIcon => (
                 "Reset Discord small icon?",
-                "This deletes your custom local icon and restores the default Kashi Rhythm icon.",
+                "This clears your custom icon URL and restores the default Kashi Rhythm icon.",
                 "Reset Icon",
                 true,
             ),
@@ -168,6 +175,7 @@ pub(crate) struct SettingsApp {
     pub(crate) logs_panel: logs_panel::LogsPanelState,
     pub(crate) lyrics_tools: lyrics_tools::LyricsToolsState,
     pub(crate) hotkeys_ui: hotkeys_ui::HotkeysUiState,
+    pub(crate) discord_icon_draft: String,
     pub(crate) updates: updates::UpdatesState,
     now_playing: now_playing::NowPlayingCard,
     notch_preview: preview::LiveNotchPreview,
@@ -210,6 +218,7 @@ impl SettingsApp {
         let now_playing = now_playing::NowPlayingCard::new(&data_dir);
         let mut updates = updates::UpdatesState::default();
         updates.maybe_auto_check(cfg.auto_update_check);
+        let discord_icon_draft = cfg.discord.small_image_url.clone();
         Self {
             cfg,
             data_dir,
@@ -229,6 +238,7 @@ impl SettingsApp {
             logs_panel: logs_panel::LogsPanelState::default(),
             lyrics_tools: lyrics_tools::LyricsToolsState::default(),
             hotkeys_ui: hotkeys_ui::HotkeysUiState::default(),
+            discord_icon_draft,
             updates,
             now_playing,
             notch_preview: preview::LiveNotchPreview::new(),
@@ -329,10 +339,18 @@ impl SettingsApp {
                 self.cfg.card = Default::default();
                 self.mark_dirty();
             }
+            ConfirmAction::ApplyDiscordSmallIconUrl => {
+                let url = self.discord_icon_draft.trim().to_owned();
+                self.cfg.discord.small_image_url = url.clone();
+                self.discord_icon_draft = url;
+                self.save_now();
+                self.status = "Custom small icon URL applied".to_owned();
+                self.status_error = false;
+            }
             ConfirmAction::ResetDiscordSmallIcon => {
-                let icon_path = self.data_dir.join("discord-small-icon.png");
-                let _ = std::fs::remove_file(&icon_path);
-                ui_clear_discord_icon_cache(ctx);
+                self.cfg.discord.small_image_url.clear();
+                self.discord_icon_draft.clear();
+                self.save_now();
                 self.status = "Discord small icon reset to default".to_owned();
                 self.status_error = false;
             }
@@ -780,13 +798,6 @@ impl eframe::App for SettingsApp {
                 egui::StrokeKind::Inside,
             );
     }
-}
-
-fn ui_clear_discord_icon_cache(ctx: &egui::Context) {
-    ctx.data_mut(|d| {
-        d.remove::<Option<egui::TextureHandle>>(egui::Id::unique("kr_discord_icon_tex"));
-        d.remove::<u64>(egui::Id::unique("kr_discord_icon_mtime"));
-    });
 }
 
 fn load_app_icon() -> Option<egui::IconData> {

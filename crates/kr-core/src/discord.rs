@@ -63,6 +63,15 @@ impl PresenceTrack {
     }
 }
 
+/// Validates an optional Discord external image URL (`https://...` up to 512 chars).
+pub fn is_valid_image_url(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.starts_with("https://")
+        && trimmed.len() > 10
+        && trimmed.len() <= 512
+        && !trimmed.chars().any(char::is_whitespace)
+}
+
 /// Validates a Discord Application ID snowflake (16 to 22 ASCII digits).
 pub fn is_valid_client_id(value: &str) -> bool {
     let len = value.len();
@@ -372,10 +381,16 @@ pub fn build_activity(
             .insert("large_image".to_owned(), Value::String(url.to_owned()));
     }
     if cfg.show_small_image {
+        let custom = cfg.small_image_url.trim();
+        let small_url = if is_valid_image_url(custom) {
+            custom
+        } else {
+            DEFAULT_DISCORD_SMALL_ICON_URL
+        };
         let aobj = assets.as_object_mut().expect("object");
         aobj.insert(
             "small_image".to_owned(),
-            Value::String(DEFAULT_DISCORD_SMALL_ICON_URL.to_owned()),
+            Value::String(small_url.to_owned()),
         );
         aobj.insert(
             "small_text".to_owned(),
