@@ -24,6 +24,73 @@ use crate::theme::{
     text_secondary, warn,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConfirmAction {
+    ResetDefaults,
+    ResetShadow,
+    ResetGlow,
+    ResetOutline,
+    ResetRomanization,
+    ResetTranslation,
+    ResetCoverCard,
+    ClearLogs,
+}
+
+impl ConfirmAction {
+    fn copy(self) -> (&'static str, &'static str, &'static str, bool) {
+        match self {
+            Self::ResetDefaults => (
+                "Reset all defaults?",
+                "This restores every setting to default values except your app language.",
+                "Reset Defaults",
+                true,
+            ),
+            Self::ResetShadow => (
+                "Reset shadow settings?",
+                "This restores shadow opacity, blur, offsets, and color to defaults.",
+                "Reset Shadow",
+                false,
+            ),
+            Self::ResetGlow => (
+                "Reset glow settings?",
+                "This restores soft glow intensity to default.",
+                "Reset Glow",
+                false,
+            ),
+            Self::ResetOutline => (
+                "Reset outline settings?",
+                "This restores outline width and color to defaults.",
+                "Reset Outline",
+                false,
+            ),
+            Self::ResetRomanization => (
+                "Reset romanization settings?",
+                "This restores Japanese/Korean romanization style and scale to defaults.",
+                "Reset",
+                false,
+            ),
+            Self::ResetTranslation => (
+                "Reset translation settings?",
+                "This restores lyrics translation options to defaults.",
+                "Reset",
+                false,
+            ),
+            Self::ResetCoverCard => (
+                "Reset cover card settings?",
+                "This restores Dynamic Island notch blur, opacity, and duration to defaults.",
+                "Reset",
+                false,
+            ),
+            Self::ClearLogs => (
+                "Clear diagnostic logs?",
+                "This permanently deletes all saved log entries from kashi-rhythm.log.",
+                "Clear Log",
+                true,
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiCommand {
     ReloadConfig,
@@ -78,6 +145,7 @@ pub(crate) struct SettingsApp {
     now_playing: now_playing::NowPlayingCard,
     notch_preview: preview::LiveNotchPreview,
     text_fx_preview: preview::LiveTextFxPreview,
+    pub(crate) confirm_action: Option<ConfirmAction>,
     pub(crate) tab: Tab,
     pub(crate) dirty_since: Option<Instant>,
     pub(crate) status: String,
@@ -130,6 +198,7 @@ impl SettingsApp {
             now_playing,
             notch_preview: preview::LiveNotchPreview::new(),
             text_fx_preview: preview::LiveTextFxPreview::new(),
+            confirm_action: None,
             tab: Tab::General,
             dirty_since: None,
             status: "Saved to config.json".to_owned(),
@@ -177,6 +246,115 @@ impl SettingsApp {
         }
     }
 
+    fn execute_confirm_action(&mut self, action: ConfirmAction) {
+        match action {
+            ConfirmAction::ResetDefaults => {
+                let keep_lang = self.cfg.lang.clone();
+                self.cfg = Config::default();
+                self.cfg.lang = keep_lang;
+                self.save_now();
+                self.status = "Defaults restored".to_owned();
+                self.status_error = false;
+            }
+            ConfirmAction::ResetShadow => {
+                self.cfg.shadow = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ResetGlow => {
+                self.cfg.glow = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ResetOutline => {
+                self.cfg.outline = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ResetRomanization => {
+                self.cfg.romaji = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ResetTranslation => {
+                self.cfg.translation = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ResetCoverCard => {
+                self.cfg.card = Default::default();
+                self.mark_dirty();
+            }
+            ConfirmAction::ClearLogs => {
+                self.logs_panel.clear_and_refresh(&self.data_dir);
+                self.status = "Logs cleared".to_owned();
+                self.status_error = false;
+            }
+        }
+    }
+
+    fn render_confirm_modal(&mut self, ui: &mut egui::Ui) {
+        let Some(action) = self.confirm_action else {
+            return;
+        };
+        let (title, body, confirm_label, is_danger) = action.copy();
+        let screen = ui.ctx().content_rect();
+        egui::Area::new(egui::Id::unique("kr_confirm_backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ui.ctx(), |ui| {
+                let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                ui.painter().rect_filled(
+                    rect,
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 125),
+                );
+                if resp.clicked() {
+                    self.confirm_action = None;
+                }
+            });
+
+        let mut close = false;
+        let mut confirmed = false;
+        egui::Area::new(egui::Id::unique("kr_confirm_dialog"))
+            .order(egui::Order::Tooltip)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(crate::theme::surface_card())
+                    .stroke(egui::Stroke::new(1.0, crate::theme::border_hover()))
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::symmetric(22, 18))
+                    .show(ui, |ui| {
+                        ui.set_width(360.0);
+                        ui.label(
+                            egui::RichText::new(title)
+                                .size(15.0)
+                                .strong()
+                                .color(text_primary()),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(body).size(12.5).color(text_secondary()));
+                        ui.add_space(16.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            let confirm_resp = if is_danger {
+                                crate::theme::danger_ghost_button(ui, confirm_label)
+                            } else {
+                                accent_button(ui, confirm_label)
+                            };
+                            if confirm_resp.clicked() {
+                                confirmed = true;
+                            }
+                            if ghost_button(ui, "Cancel").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+            });
+        if confirmed {
+            self.confirm_action = None;
+            self.execute_confirm_action(action);
+        } else if close {
+            self.confirm_action = None;
+        }
+    }
+
     fn tab_title(&self, tab: Tab) -> &'static str {
         let tr = self.tr();
         match tab {
@@ -195,8 +373,12 @@ impl SettingsApp {
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
+            if self.confirm_action.is_some() {
+                self.confirm_action = None;
+            } else {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
         }
 
         if let Some((msg, err)) = self.updates.poll() {
@@ -339,13 +521,21 @@ impl eframe::App for SettingsApp {
                     ui.add_space(2.0);
                 }
 
-                // Compact Now Playing card + master overlay toggle pinned to bottom.
-                let remaining = (ui.available_height() - 96.0).max(12.0);
+                // Compact Now Playing card + master overlay toggle pinned with consistent 14px bottom padding.
+                let card_h_id = egui::Id::unique("kr_np_card_height");
+                let prev_h = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<f32>(card_h_id))
+                    .unwrap_or(104.0);
+                let remaining = (ui.available_height() - prev_h).max(12.0);
                 ui.add_space(remaining);
+                let np_start_y = ui.cursor().min.y;
                 if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
                     self.status = msg;
                     self.status_error = err;
                 }
+                let measured_h = (ui.cursor().min.y - np_start_y).max(60.0);
+                ui.ctx().data_mut(|d| d.insert_temp(card_h_id, measured_h));
             });
 
         // Main workspace top window strip (seamless, no hard separator line).
@@ -404,11 +594,7 @@ impl eframe::App for SettingsApp {
                                         self.save_now();
                                     }
                                     if ghost_button(ui, tr.reset_defaults).clicked() {
-                                        let keep_lang = self.cfg.lang.clone();
-                                        self.cfg = Config::default();
-                                        self.cfg.lang = keep_lang;
-                                        self.save_now();
-                                        self.status = self.tr().saved.to_owned();
+                                        self.confirm_action = Some(ConfirmAction::ResetDefaults);
                                     }
                                 },
                             );
@@ -416,36 +602,27 @@ impl eframe::App for SettingsApp {
                     });
             });
 
-        // Centered scrollable workspace content (uses f32 spacing to avoid Margin i8 overflow).
+        // Centered scrollable workspace content (zero outer panel margin so scrollbar hugs the far right edge).
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(bg_base())
-                    .inner_margin(egui::Margin {
-                        left: 28,
-                        right: 28,
-                        top: 8,
-                        bottom: 0,
-                    }),
-            )
+            .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    let outer_pad = 28.0_f32;
                     let max_w = 1040.0_f32;
-                    let avail = ui.available_width();
-                    let content_w = avail.min(max_w).max(200.0);
-                    let pad_x = ((avail - content_w) * 0.5).max(0.0);
+                    let full_w = ui.available_width();
+                    ui.set_min_width(full_w);
+                    let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
+                    let content_w = inner_avail.min(max_w);
+                    let pad_x = ((full_w - content_w) * 0.5).max(outer_pad);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        if pad_x > 0.0 {
-                            ui.add_space(pad_x);
-                        }
+                        ui.add_space(pad_x);
                         ui.allocate_ui_with_layout(
                             egui::vec2(content_w, 0.0),
                             egui::Layout::top_down(egui::Align::LEFT),
                             |ui| {
                                 ui.set_width(content_w);
-                                // Generous top breathing room above page title.
-                                ui.add_space(18.0);
+                                ui.add_space(22.0);
                                 ui.label(
                                     egui::RichText::new(self.tab_title(self.tab))
                                         .size(22.0)
@@ -500,11 +677,15 @@ impl eframe::App for SettingsApp {
                                         }
                                         ui.add_space(14.0);
                                         section_card(ui, tr.logs_title, |ui| {
-                                            if let Some((msg, err)) =
-                                                self.logs_panel.show(ui, &self.data_dir)
-                                            {
-                                                self.status = msg;
+                                            let (msg, clear_req) =
+                                                self.logs_panel.show(ui, &self.data_dir);
+                                            if let Some((text, err)) = msg {
+                                                self.status = text;
                                                 self.status_error = err;
+                                            }
+                                            if clear_req {
+                                                self.confirm_action =
+                                                    Some(ConfirmAction::ClearLogs);
                                             }
                                         });
                                     }
@@ -512,9 +693,12 @@ impl eframe::App for SettingsApp {
                                 ui.add_space(24.0);
                             },
                         );
+                        ui.add_space(pad_x);
                     });
                 });
             });
+
+        self.render_confirm_modal(ui);
 
         // Subtle outer window border.
         let border = ui.ctx().content_rect();

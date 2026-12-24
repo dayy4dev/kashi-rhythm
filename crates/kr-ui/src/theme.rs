@@ -674,6 +674,7 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
     let mut rgb = [color.r, color.g, color.b];
     let mut changed = false;
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         if ui.color_edit_button_srgb(&mut rgb).changed() {
             color.r = rgb[0];
             color.g = rgb[1];
@@ -873,5 +874,13 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     style.spacing.button_padding = Vec2::new(11.0, 5.0);
     style.spacing.interact_size.y = 26.0;
     style.spacing.slider_rail_height = 3.0;
+    style.spacing.scroll.floating = true;
+    style.spacing.scroll.bar_width = 6.0;
+    style.spacing.scroll.bar_inner_margin = 4.0;
+    style.spacing.scroll.bar_outer_margin = 3.0;
+    style.spacing.scroll.dormant_background_opacity = 0.0;
+    style.spacing.scroll.active_background_opacity = 0.0;
+    style.spacing.scroll.dormant_handle_opacity = 0.25;
+    style.spacing.scroll.active_handle_opacity = 0.55;
     ctx.set_global_style(style);
 }

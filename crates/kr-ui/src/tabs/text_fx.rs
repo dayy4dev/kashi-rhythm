@@ -22,22 +22,22 @@ impl SettingsApp {
             self.now_playing.cover_rev,
         );
 
-        // Render via `kr_render::SoftwareRenderer` over a mid-tone stage so shadow/blur/glow/outline match live output.
+        // Render via `kr_render::SoftwareRenderer` over a mid-tone stage so dark shadows, blur, glow, and outline stay clearly visible.
         egui::Frame::new()
-            .fill(egui::Color32::from_rgb(0x2F, 0x33, 0x3B))
+            .fill(egui::Color32::from_rgb(0x48, 0x4D, 0x57))
             .stroke(egui::Stroke::new(1.0, border_subtle()))
             .corner_radius(CARD_RADIUS)
-            .inner_margin(egui::Margin::symmetric(20, 16))
+            .inner_margin(egui::Margin::symmetric(20, 14))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_min_height(114.0);
+                ui.set_min_height(92.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
                         egui::RichText::new("LIVE TEXT FX PREVIEW")
                             .size(10.5)
-                            .color(egui::Color32::from_rgb(0xC8, 0xCC, 0xD4)),
+                            .color(egui::Color32::from_rgb(0xE2, 0xE5, 0xEB)),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     if let Some((tex, size)) = fx_tex {
                         let scale = (ui.available_width() / size.x).min(1.0);
                         ui.add(egui::Image::new((tex.id(), size * scale)));
@@ -117,8 +117,7 @@ impl SettingsApp {
         );
         changed |= toggled;
         if reset {
-            self.cfg.shadow = Default::default();
-            changed = true;
+            self.confirm_action = Some(crate::ConfirmAction::ResetShadow);
         }
 
         ui.add_space(14.0);
@@ -147,8 +146,7 @@ impl SettingsApp {
         );
         changed |= toggled;
         if reset {
-            self.cfg.glow = Default::default();
-            changed = true;
+            self.confirm_action = Some(crate::ConfirmAction::ResetGlow);
         }
 
         ui.add_space(14.0);
@@ -179,8 +177,7 @@ impl SettingsApp {
         );
         changed |= toggled;
         if reset {
-            self.cfg.outline = Default::default();
-            changed = true;
+            self.confirm_action = Some(crate::ConfirmAction::ResetOutline);
         }
 
         if changed {

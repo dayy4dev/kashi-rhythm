@@ -67,7 +67,7 @@ impl SettingsApp {
 
                 form_row(ui, "Background color", |ui| {
                     changed |= color_row(ui, &mut self.cfg.screensaver.bg_color);
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                         for (label, color) in BG_SWATCHES {

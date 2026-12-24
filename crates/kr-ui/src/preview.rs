@@ -199,19 +199,38 @@ impl LiveTextFxPreview {
 
         let w = layer.width as usize;
         let h = layer.height as usize;
-        let mut rgba = vec![0u8; w * h * 4];
-        for (src, dst) in layer
-            .bgra_premul
-            .chunks_exact(4)
-            .zip(rgba.chunks_exact_mut(4))
-        {
-            dst[0] = src[2];
-            dst[1] = src[1];
-            dst[2] = src[0];
-            dst[3] = src[3];
+        // Find tight vertical ink bounds (including shadow/glow) so the preview stays vertically centered.
+        let mut min_y = h;
+        let mut max_y = 0usize;
+        for y in 0..h {
+            let row = y * w * 4;
+            if (0..w).any(|x| layer.bgra_premul[row + x * 4 + 3] > 2) {
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
         }
-        let img = ColorImage::from_rgba_premultiplied([w, h], &rgba);
-        self.tex_size = egui::vec2(layer.width as f32, layer.height as f32);
+        let (y0, y1) = if min_y <= max_y {
+            let pad = 12usize;
+            (min_y.saturating_sub(pad), (max_y + 1 + pad).min(h))
+        } else {
+            (0, h)
+        };
+        let ch = (y1 - y0).max(1);
+        let mut rgba = vec![0u8; w * ch * 4];
+        for y in 0..ch {
+            let src_row = (y0 + y) * w * 4;
+            let dst_row = y * w * 4;
+            for x in 0..w {
+                let si = src_row + x * 4;
+                let di = dst_row + x * 4;
+                rgba[di] = layer.bgra_premul[si + 2];
+                rgba[di + 1] = layer.bgra_premul[si + 1];
+                rgba[di + 2] = layer.bgra_premul[si];
+                rgba[di + 3] = layer.bgra_premul[si + 3];
+            }
+        }
+        let img = ColorImage::from_rgba_premultiplied([w, ch], &rgba);
+        self.tex_size = egui::vec2(w as f32, ch as f32);
         let tex = match self.tex.as_mut() {
             Some(existing) => {
                 existing.set(img, TextureOptions::LINEAR);

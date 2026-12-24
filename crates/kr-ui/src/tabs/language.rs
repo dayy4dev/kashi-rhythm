@@ -2,8 +2,8 @@ use kr_core::config::TranslationTarget;
 
 use crate::SettingsApp;
 use crate::theme::{
-    bg_base, border_subtle, chip_button, color_row, form_row, section_card, section_card_toggle,
-    slider_value_badge, text_muted, text_primary,
+    border_subtle, chip_button, color_row, form_row, section_card, section_card_toggle,
+    slider_value_badge, text_muted,
 };
 
 const APP_LANGS: &[(&str, &str)] = &[
@@ -99,7 +99,7 @@ impl SettingsApp {
                     preview_alpha,
                 );
                 egui::Frame::new()
-                    .fill(bg_base())
+                    .fill(egui::Color32::from_rgb(0x1E, 0x1F, 0x24))
                     .stroke(egui::Stroke::new(1.0, border_subtle()))
                     .corner_radius(8.0)
                     .inner_margin(egui::Margin::symmetric(18, 14))
@@ -113,7 +113,7 @@ impl SettingsApp {
                                         egui::RichText::new("君の名は")
                                             .size(19.0)
                                             .strong()
-                                            .color(text_primary()),
+                                            .color(egui::Color32::from_rgb(0xED, 0xED, 0xED)),
                                     );
                                     ui.add_space(rom.gap.max(0) as f32 * 0.5);
                                     let mut rt = egui::RichText::new("kimi no na wa")
@@ -131,7 +131,7 @@ impl SettingsApp {
                                         egui::RichText::new("사랑해요")
                                             .size(19.0)
                                             .strong()
-                                            .color(text_primary()),
+                                            .color(egui::Color32::from_rgb(0xED, 0xED, 0xED)),
                                     );
                                     ui.add_space(rom.gap.max(0) as f32 * 0.5);
                                     let mut rt = egui::RichText::new("saranghaeyo")
@@ -215,8 +215,7 @@ impl SettingsApp {
         self.cfg.romaji.enabled = rom_enabled;
         changed |= toggled;
         if reset {
-            self.cfg.romaji = Default::default();
-            changed = true;
+            self.confirm_action = Some(crate::ConfirmAction::ResetRomanization);
         }
 
         ui.add_space(14.0);
@@ -321,8 +320,7 @@ impl SettingsApp {
         );
         changed |= toggled;
         if reset {
-            self.cfg.translation = Default::default();
-            changed = true;
+            self.confirm_action = Some(crate::ConfirmAction::ResetTranslation);
         }
 
         if changed {

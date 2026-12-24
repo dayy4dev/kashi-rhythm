@@ -23,11 +23,17 @@ impl LogsPanelState {
         self.initialized = true;
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, data_dir: &Path) -> Option<(String, bool)> {
+    pub fn clear_and_refresh(&mut self, data_dir: &Path) {
+        clear_logs(data_dir);
+        self.refresh_logs(data_dir);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, data_dir: &Path) -> (Option<(String, bool)>, bool) {
         if !self.initialized {
             self.refresh_logs(data_dir);
         }
         let mut msg = None;
+        let mut clear_requested = false;
         let path = log_path(data_dir);
         let kb = self.log_bytes as f64 / 1024.0;
 
@@ -41,9 +47,7 @@ impl LogsPanelState {
                 msg = Some(("Log path copied".to_owned(), false));
             }
             if danger_ghost_button_sm(ui, "Clear Log").clicked() {
-                clear_logs(data_dir);
-                self.refresh_logs(data_dir);
-                msg = Some(("Logs cleared".to_owned(), false));
+                clear_requested = true;
             }
         });
 
@@ -136,6 +140,6 @@ impl LogsPanelState {
                         );
                     });
             });
-        msg
+        (msg, clear_requested)
     }
 }

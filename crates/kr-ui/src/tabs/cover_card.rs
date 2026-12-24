@@ -144,8 +144,7 @@ impl SettingsApp {
         );
         changed |= toggled;
         if reset {
-            self.cfg.card = Default::default();
-            changed = true;
+            self.confirm_action = Some(crate::ConfirmAction::ResetCoverCard);
         }
 
         if changed {

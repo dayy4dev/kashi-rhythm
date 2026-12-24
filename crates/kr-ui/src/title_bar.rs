@@ -141,15 +141,11 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         .on_hover_text("Close")
         .on_hover_cursor(CursorIcon::PointingHand);
 
-    let group_hovered = ui
-        .input(|i| i.pointer.hover_pos())
-        .is_some_and(|pos| lights_rect.expand(4.0).contains(pos));
-
     let r = DOT_D * 0.5;
-    // Yellow: Minimize.
+    // Yellow: Minimize (icon reveals only when this button is hovered or focused).
     p.circle_filled(min_center, r, MAC_YELLOW);
     p.circle_stroke(min_center, r, Stroke::new(0.6, MAC_YELLOW_RING));
-    if group_hovered || min_resp.has_focus() {
+    if min_resp.hovered() || min_resp.has_focus() {
         p.line_segment(
             [
                 Pos2::new(min_center.x - 3.2, min_center.y),
@@ -162,10 +158,10 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         p.circle_stroke(min_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
-    // Green: Maximize / Restore.
+    // Green: Maximize / Restore (icon reveals only when this button is hovered or focused).
     p.circle_filled(max_center, r, MAC_GREEN);
     p.circle_stroke(max_center, r, Stroke::new(0.6, MAC_GREEN_RING));
-    if group_hovered || max_resp.has_focus() {
+    if max_resp.hovered() || max_resp.has_focus() {
         let d = 2.6;
         if is_maximized {
             // Inward chevrons for restore.
@@ -211,10 +207,10 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         p.circle_stroke(max_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
-    // Red: Close.
+    // Red: Close (icon reveals only when this button is hovered or focused).
     p.circle_filled(close_center, r, MAC_RED);
     p.circle_stroke(close_center, r, Stroke::new(0.6, MAC_RED_RING));
-    if group_hovered || close_resp.has_focus() {
+    if close_resp.hovered() || close_resp.has_focus() {
         let d = 2.5;
         p.line_segment(
             [
