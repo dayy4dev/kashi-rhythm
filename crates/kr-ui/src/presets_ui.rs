@@ -1,7 +1,12 @@
+use std::path::PathBuf;
+
+use kr_core::backup::{BackupBundle, DEFAULT_BACKUP_FILE};
+
 use crate::SettingsApp;
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, bg_base, border_subtle, card_frame, danger_ghost_button,
-    danger_text, ghost_button, status_badge, text_muted, text_primary,
+    CONTROL_RADIUS, accent_button, apply_visuals, bg_base, border_subtle, card_frame,
+    danger_ghost_button, danger_text, ghost_button, ghost_button_sm, status_badge, text_muted,
+    text_primary,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,6 +35,14 @@ pub(crate) enum PresetDialog {
     },
     ConfirmSwitchCustom {
         target: String,
+    },
+    ExportBackup {
+        path: String,
+        error: Option<String>,
+    },
+    ImportBackup {
+        path: String,
+        error: Option<String>,
     },
 }
 
@@ -211,6 +224,24 @@ impl SettingsApp {
                     && let Some(active) = self.active_preset.clone()
                 {
                     self.preset_dialog = PresetDialog::ConfirmDelete { name: active };
+                }
+
+                let default_backup = self
+                    .data_dir
+                    .join(DEFAULT_BACKUP_FILE)
+                    .display()
+                    .to_string();
+                if ghost_button_sm(ui, "Export").clicked() {
+                    self.preset_dialog = PresetDialog::ExportBackup {
+                        path: default_backup.clone(),
+                        error: None,
+                    };
+                }
+                if ghost_button_sm(ui, "Import").clicked() {
+                    self.preset_dialog = PresetDialog::ImportBackup {
+                        path: default_backup,
+                        error: None,
+                    };
                 }
             });
 
@@ -456,6 +487,136 @@ impl SettingsApp {
                             next_dialog = Some(PresetDialog::None);
                         } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
+                        }
+                    });
+                });
+            }
+            PresetDialog::ExportBackup { mut path, error } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new("Export config and all presets to a JSON file:")
+                            .size(12.5)
+                            .color(text_primary()),
+                    );
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut path)
+                            .desired_width(ui.available_width())
+                            .margin(egui::Margin::symmetric(8, 5))
+                            .hint_text("Path to backup JSON file"),
+                    );
+                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    let cur_error = if resp.changed() { None } else { error };
+                    if let Some(ref err) = cur_error {
+                        ui.label(egui::RichText::new(err).size(11.5).color(danger_text()));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                        if accent_button(ui, "Save Backup").clicked() || enter {
+                            let target = PathBuf::from(path.trim());
+                            if path.trim().is_empty() {
+                                next_dialog = Some(PresetDialog::ExportBackup {
+                                    path,
+                                    error: Some("Backup path cannot be empty.".to_owned()),
+                                });
+                            } else {
+                                match BackupBundle::save_to_path(&target, &self.cfg, &self.presets)
+                                {
+                                    Ok(()) => {
+                                        self.status = format!("Exported backup to {}", path.trim());
+                                        self.status_error = false;
+                                        next_dialog = Some(PresetDialog::None);
+                                    }
+                                    Err(err) => {
+                                        next_dialog = Some(PresetDialog::ExportBackup {
+                                            path,
+                                            error: Some(err),
+                                        });
+                                    }
+                                }
+                            }
+                        } else if ghost_button(ui, "Cancel").clicked() || esc {
+                            next_dialog = Some(PresetDialog::None);
+                        } else {
+                            next_dialog = Some(PresetDialog::ExportBackup {
+                                path,
+                                error: cur_error,
+                            });
+                        }
+                    });
+                });
+            }
+            PresetDialog::ImportBackup { mut path, error } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(
+                            "Import config and presets from a JSON backup (replaces current settings):",
+                        )
+                        .size(12.5)
+                        .color(text_primary()),
+                    );
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut path)
+                            .desired_width(ui.available_width())
+                            .margin(egui::Margin::symmetric(8, 5))
+                            .hint_text("Path to backup JSON file"),
+                    );
+                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    let cur_error = if resp.changed() { None } else { error };
+                    if let Some(ref err) = cur_error {
+                        ui.label(egui::RichText::new(err).size(11.5).color(danger_text()));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                        if accent_button(ui, "Restore Backup").clicked() || enter {
+                            let source = PathBuf::from(path.trim());
+                            if path.trim().is_empty() {
+                                next_dialog = Some(PresetDialog::ImportBackup {
+                                    path,
+                                    error: Some("Backup path cannot be empty.".to_owned()),
+                                });
+                            } else {
+                                match BackupBundle::load_from_path(&source) {
+                                    Ok((new_cfg, new_presets)) => {
+                                        let preset_count = new_presets.presets.len();
+                                        if let Err(err) =
+                                            new_presets.save_atomic(&self.presets_path)
+                                        {
+                                            next_dialog = Some(PresetDialog::ImportBackup {
+                                                path,
+                                                error: Some(format!(
+                                                    "Failed to save imported presets: {err}"
+                                                )),
+                                            });
+                                        } else {
+                                            self.presets = new_presets;
+                                            self.cfg = new_cfg;
+                                            apply_visuals(ui.ctx(), self.cfg.settings_dark);
+                                            self.active_preset =
+                                                self.presets.find_matching(&self.cfg);
+                                            self.save_now();
+                                            self.status =
+                                                format!("Restored backup ({preset_count} presets)");
+                                            self.status_error = false;
+                                            next_dialog = Some(PresetDialog::None);
+                                        }
+                                    }
+                                    Err(err) => {
+                                        next_dialog = Some(PresetDialog::ImportBackup {
+                                            path,
+                                            error: Some(err),
+                                        });
+                                    }
+                                }
+                            }
+                        } else if ghost_button(ui, "Cancel").clicked() || esc {
+                            next_dialog = Some(PresetDialog::None);
+                        } else {
+                            next_dialog = Some(PresetDialog::ImportBackup {
+                                path,
+                                error: cur_error,
+                            });
                         }
                     });
                 });
