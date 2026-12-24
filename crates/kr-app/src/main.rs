@@ -216,15 +216,27 @@ fn main() {
                                 let new_track = key != last_key;
                                 last_key = key.clone();
                                 if new_track {
+                                    // Clear old lyrics/flash immediately so the previous song never lingers during fetch.
+                                    cached_lines.clear();
                                     cached_cover = session.cover_bytes(&bg_cfg.sources_blocked);
+                                    if let Ok(mut guard) = media_state_bg.lock() {
+                                        guard.track = Some(np.clone());
+                                        guard.track_at = read_at;
+                                        guard.sources = sources.clone();
+                                        guard.lines.clear();
+                                        guard.cover_bytes = cached_cover.clone();
+                                        guard.cover_revision += 1;
+                                        guard.track_revision += 1;
+                                    }
                                 }
-                                cached_lines = fetch_track_lyrics(
+                                let fetched = fetch_track_lyrics(
                                     &client,
                                     romaji.as_ref(),
                                     &cache_dir,
                                     np,
                                     &bg_cfg,
                                 );
+                                cached_lines = fetched;
                                 if bg_cfg.liriqo && !has_word_timings(&cached_lines) {
                                     upgrade_target =
                                         Some((np.clone(), key, !cached_lines.is_empty()));
@@ -412,7 +424,8 @@ fn main() {
                     .as_ref()
                     .map_or(("", ""), |t| (t.title.as_str(), t.artist.as_str()));
                 let word_lines = prepare_lines(&mut local_lines, title, artist);
-                stage.reset_track(word_lines);
+                stage.reset_track(word_lines.clone());
+                screensaver.stage.reset_track(word_lines);
                 local_rev = guard.track_revision;
                 last_active_idx = None;
                 if guard.track.is_some() {

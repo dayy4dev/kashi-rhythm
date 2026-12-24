@@ -169,6 +169,15 @@ impl PositionEditorState {
                 cfg.column_x = bx;
                 cfg.column_y = by;
                 cfg.column_width = bw;
+                // Keep text alignment matched to the box's horizontal zone just like Quick anchor.
+                let center_x = bx + bw * 0.5;
+                cfg.position = if center_x < 1.0 / 3.0 {
+                    Position::Left
+                } else if center_x > 2.0 / 3.0 {
+                    Position::Right
+                } else {
+                    Position::Center
+                };
                 changed = true;
             }
 
