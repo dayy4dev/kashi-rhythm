@@ -75,6 +75,10 @@ pub fn default_hotkeys() -> Vec<HotkeyBinding> {
             id: "screensaver".to_owned(),
             shortcut: "Ctrl+Alt+F".to_owned(),
         },
+        HotkeyBinding {
+            id: "refetch".to_owned(),
+            shortcut: "Ctrl+Alt+R".to_owned(),
+        },
     ]
 }
 

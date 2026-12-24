@@ -3,8 +3,10 @@ use std::process::Child;
 use std::time::SystemTime;
 
 use kr_core::config::Config;
-use kr_core::ipc::send_overlay_enabled;
+use kr_core::ipc::{send_overlay_enabled, send_reload_signal};
+use kr_core::lyrics::cache::cache_path;
 use kr_core::lyrics::model::Line;
+use kr_core::playback::NowPlaying;
 use kr_core::profiles::{GameProfile, ProfileStore, capture_path};
 use kr_core::stage::{RectF, Stage};
 use kr_platform::{ForegroundMonitor, OverlayWindow, Platform, TrayAction, WindowRect};
@@ -12,6 +14,14 @@ use kr_platform::{ForegroundMonitor, OverlayWindow, Platform, TrayAction, Window
 use crate::actions::{file_mtime, handle_hotkey, spawn_settings_process};
 use crate::backend::RenderBackend;
 use crate::screensaver::ScreensaverHost;
+
+fn profile_display_name(exe_name: &str) -> String {
+    exe_name
+        .strip_suffix(".exe")
+        .or_else(|| exe_name.strip_suffix(".EXE"))
+        .unwrap_or(exe_name)
+        .to_owned()
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn capture_active_screen(
@@ -29,12 +39,7 @@ pub(crate) fn capture_active_screen(
     let fg_now = foreground.current();
     let save_key = if !fg_now.exe_name.is_empty() && fg_now.fullscreen {
         if !profiles.jeux.contains_key(&fg_now.exe_name) {
-            let display = fg_now
-                .exe_name
-                .strip_suffix(".exe")
-                .or_else(|| fg_now.exe_name.strip_suffix(".EXE"))
-                .unwrap_or(&fg_now.exe_name)
-                .to_owned();
+            let display = profile_display_name(&fg_now.exe_name);
             profiles.jeux.insert(
                 fg_now.exe_name.clone(),
                 GameProfile {
@@ -71,6 +76,7 @@ pub(crate) fn dispatch_hotkey(
     active_profile_key: &str,
     active_profile_name: &str,
     active_zones: &[(String, RectF)],
+    track_opt: Option<&NowPlaying>,
     rect: WindowRect,
     cfg: &mut Config,
     stage: &mut Stage,
@@ -86,6 +92,16 @@ pub(crate) fn dispatch_hotkey(
     if id == "screensaver" {
         screensaver.toggle(platform, overlay, cfg);
         renderer.set_visible(*overlay_visible && !screensaver.open);
+        *needs_redraw = true;
+    } else if id == "refetch" {
+        if let Some(track) = track_opt {
+            let path = cache_path(&dir.join("cache"), &track.title, &track.artist);
+            let _ = std::fs::remove_file(path);
+            let _ = send_reload_signal(dir);
+            stage.toast("Re-fetching lyrics...", now_h);
+        } else {
+            stage.toast("No active track", now_h);
+        }
         *needs_redraw = true;
     } else if id == "capture" {
         capture_active_screen(
@@ -216,5 +232,17 @@ pub(crate) fn handle_tray_action(
             }
         }
         TrayAction::Quit => *should_quit = true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::profile_display_name;
+
+    #[test]
+    fn strips_exe_suffix_case_insensitively() {
+        assert_eq!(profile_display_name("Valorant.exe"), "Valorant");
+        assert_eq!(profile_display_name("FC27.EXE"), "FC27");
+        assert_eq!(profile_display_name("CustomGame"), "CustomGame");
     }
 }

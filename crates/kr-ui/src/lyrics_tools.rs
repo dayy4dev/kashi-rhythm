@@ -31,6 +31,7 @@ enum SearchMessage {
 #[derive(Default)]
 pub(crate) struct LyricsToolsState {
     pub(crate) query: String,
+    pub(crate) lrc_paste: String,
     pub(crate) results: Vec<LyricCandidate>,
     pub(crate) searching: bool,
     pub(crate) applying: bool,
@@ -423,6 +424,51 @@ pub(crate) fn render_lyrics_tools(
                         .color(text_muted())
                         .italics(),
                 );
+            }
+
+            if has_track {
+                ui.add_space(10.0);
+                ui.collapsing("Paste LRC text manually", |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut state.lrc_paste)
+                            .desired_rows(5)
+                            .desired_width(ui.available_width())
+                            .hint_text("[00:12.34] Paste synced LRC lines here"),
+                    );
+                    ui.add_space(8.0);
+                    if accent_button(ui, "Apply Pasted LRC").clicked() {
+                        let parsed = kr_core::lyrics::parsing::parse_lrc(&state.lrc_paste);
+                        let cleaned = kr_core::lyrics::providers::tidy(parsed, title, artist);
+                        if cleaned.is_empty() {
+                            feedback =
+                                Some(("No valid timestamped LRC lines found".to_owned(), true));
+                        } else {
+                            let count = cleaned.len();
+                            match cache_save(
+                                &data_dir.join("cache"),
+                                title,
+                                artist,
+                                duration_secs,
+                                Some(&cleaned),
+                                true,
+                                "",
+                            ) {
+                                Ok(()) => {
+                                    let _ = send_reload_signal(data_dir);
+                                    state.lrc_paste.clear();
+                                    feedback = Some((
+                                        format!("Applied pasted LRC ({count} lines) to {title}"),
+                                        false,
+                                    ));
+                                }
+                                Err(err) => {
+                                    feedback =
+                                        Some((format!("Failed to save pasted LRC: {err}"), true));
+                                }
+                            }
+                        }
+                    }
+                });
             }
         },
     );
