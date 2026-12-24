@@ -1,0 +1,220 @@
+use std::path::Path;
+use std::process::Child;
+use std::time::SystemTime;
+
+use kr_core::config::Config;
+use kr_core::ipc::send_overlay_enabled;
+use kr_core::lyrics::model::Line;
+use kr_core::profiles::{GameProfile, ProfileStore, capture_path};
+use kr_core::stage::{RectF, Stage};
+use kr_platform::{ForegroundMonitor, OverlayWindow, Platform, TrayAction, WindowRect};
+
+use crate::actions::{file_mtime, handle_hotkey, spawn_settings_process};
+use crate::backend::RenderBackend;
+use crate::screensaver::ScreensaverHost;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn capture_active_screen(
+    dir: &Path,
+    profiles_path: &Path,
+    platform: &dyn Platform,
+    foreground: &mut dyn ForegroundMonitor,
+    profiles: &mut ProfileStore,
+    last_profiles_mtime: &mut Option<SystemTime>,
+    active_profile_key: &str,
+    rect: WindowRect,
+    stage: &mut Stage,
+    now_h: f64,
+) {
+    let fg_now = foreground.current();
+    let save_key = if !fg_now.exe_name.is_empty() && fg_now.fullscreen {
+        if !profiles.jeux.contains_key(&fg_now.exe_name) {
+            let display = fg_now
+                .exe_name
+                .strip_suffix(".exe")
+                .or_else(|| fg_now.exe_name.strip_suffix(".EXE"))
+                .unwrap_or(&fg_now.exe_name)
+                .to_owned();
+            profiles.jeux.insert(
+                fg_now.exe_name.clone(),
+                GameProfile {
+                    name: display,
+                    zones_interdites: profiles.jeu_inconnu.zones_interdites.clone(),
+                    ..Default::default()
+                },
+            );
+            let _ = profiles.save_atomic(profiles_path);
+            *last_profiles_mtime = file_mtime(profiles_path);
+        }
+        fg_now.exe_name
+    } else {
+        active_profile_key.to_owned()
+    };
+    match platform.capture_screen(rect).and_then(|(cw, ch, rgba)| {
+        let dest = capture_path(dir, &save_key);
+        kr_render::cover::save_capture_jpeg(&dest, cw, ch, &rgba)
+    }) {
+        Ok(()) => stage.toast(format!("Captured: {save_key}"), now_h),
+        Err(err) => stage.toast(format!("Capture failed: {err}"), now_h),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dispatch_hotkey(
+    id: &str,
+    dir: &Path,
+    profiles_path: &Path,
+    platform: &dyn Platform,
+    foreground: &mut dyn ForegroundMonitor,
+    profiles: &mut ProfileStore,
+    last_profiles_mtime: &mut Option<SystemTime>,
+    active_profile_key: &str,
+    active_profile_name: &str,
+    active_zones: &[(String, RectF)],
+    rect: WindowRect,
+    cfg: &mut Config,
+    stage: &mut Stage,
+    overlay: &mut dyn OverlayWindow,
+    renderer: &mut RenderBackend,
+    screensaver: &mut ScreensaverHost,
+    overlay_visible: &mut bool,
+    needs_redraw: &mut bool,
+    zones_until: &mut f64,
+    eff_s: f32,
+    now_h: f64,
+) {
+    if id == "screensaver" {
+        screensaver.toggle(platform, overlay, cfg);
+        renderer.set_visible(*overlay_visible && !screensaver.open);
+        *needs_redraw = true;
+    } else if id == "capture" {
+        capture_active_screen(
+            dir,
+            profiles_path,
+            platform,
+            foreground,
+            profiles,
+            last_profiles_mtime,
+            active_profile_key,
+            rect,
+            stage,
+            now_h,
+        );
+        *needs_redraw = true;
+    } else {
+        handle_hotkey(
+            id,
+            cfg,
+            stage,
+            now_h,
+            overlay,
+            renderer,
+            overlay_visible,
+            needs_redraw,
+            zones_until,
+            active_profile_name,
+            active_zones,
+            eff_s,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn handle_tray_action(
+    action: TrayAction,
+    dir: &Path,
+    platform: &dyn Platform,
+    cfg: &Config,
+    local_lines: &[Line],
+    pos_secs: f64,
+    has_track: bool,
+    now_secs: f64,
+    stage: &mut Stage,
+    overlay: &mut dyn OverlayWindow,
+    renderer: &mut RenderBackend,
+    screensaver: &mut ScreensaverHost,
+    settings_child: &mut Option<Child>,
+    overlay_visible: &mut bool,
+    last_overlay_ipc: &mut Option<bool>,
+    sync_paused: &mut bool,
+    preview_track_active: &mut bool,
+    card_since: &mut Option<f64>,
+    needs_redraw: &mut bool,
+    should_quit: &mut bool,
+) {
+    match action {
+        TrayAction::ToggleOverlay => {
+            *overlay_visible = !*overlay_visible;
+            #[cfg(not(feature = "software-render"))]
+            overlay.set_visible(*overlay_visible);
+            renderer.set_visible(*overlay_visible && !screensaver.open);
+            overlay.set_tray_visible_label(*overlay_visible);
+            let _ = send_overlay_enabled(dir, *overlay_visible);
+            *last_overlay_ipc = Some(*overlay_visible);
+            *needs_redraw = *overlay_visible;
+        }
+        TrayAction::ToggleSyncPause => {
+            *sync_paused = !*sync_paused;
+            overlay.set_tray_sync_paused(*sync_paused);
+            stage.toast(
+                if *sync_paused {
+                    "Lyric sync paused"
+                } else {
+                    "Lyric sync resumed"
+                },
+                now_secs,
+            );
+            *needs_redraw = true;
+        }
+        TrayAction::CopyLyricLine => {
+            if let Some(idx) = stage.line_to_show(local_lines, pos_secs)
+                && let Some(line) = local_lines.get(idx)
+            {
+                let ok = overlay.copy_to_clipboard(&line.text);
+                stage.toast(
+                    if ok {
+                        "Copied lyric line"
+                    } else {
+                        "Clipboard unavailable"
+                    },
+                    now_secs,
+                );
+            } else {
+                stage.toast("No active lyric line", now_secs);
+            }
+            *needs_redraw = true;
+        }
+        TrayAction::OpenUpdate | TrayAction::OpenSettings => spawn_settings_process(settings_child),
+        TrayAction::ToggleScreensaver => {
+            screensaver.toggle(platform, overlay, cfg);
+            renderer.set_visible(*overlay_visible && !screensaver.open);
+            *needs_redraw = true;
+        }
+        TrayAction::PreviewNotch => {
+            if !has_track {
+                *preview_track_active = true;
+            }
+            *card_since = Some(now_secs);
+            *needs_redraw = true;
+        }
+        TrayAction::ToggleAutoStart => {
+            #[cfg(windows)]
+            {
+                let next = !kr_platform::windows::overlay::is_auto_start_enabled();
+                match kr_platform::windows::overlay::set_auto_start_enabled(next) {
+                    Ok(()) => stage.toast(
+                        if next {
+                            "Run on Startup enabled"
+                        } else {
+                            "Run on Startup disabled"
+                        },
+                        now_secs,
+                    ),
+                    Err(err) => stage.toast(err, now_secs),
+                }
+                *needs_redraw = true;
+            }
+        }
+        TrayAction::Quit => *should_quit = true,
+    }
+}

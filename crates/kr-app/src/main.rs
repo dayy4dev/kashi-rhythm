@@ -2,6 +2,8 @@
 
 mod actions;
 mod backend;
+mod config_sync;
+mod events;
 mod media;
 mod media_worker;
 mod screensaver;
@@ -16,8 +18,7 @@ use std::time::{Duration, Instant};
 use kr_core::animation::{LineMotion, compute_line_motion};
 use kr_core::config::Config;
 use kr_core::ipc::{
-    default_data_dir, read_overlay_enabled, read_preview_signal, read_reload_signal,
-    send_overlay_enabled,
+    default_data_dir, read_preview_signal, read_reload_signal, send_overlay_enabled,
 };
 use kr_core::logs::log_line;
 use kr_core::lyrics::analysis::prepare_lines;
@@ -26,18 +27,18 @@ use kr_core::lyrics::offsets::get_track_offset;
 use kr_core::lyrics::romaji::{default_romaji_provider, fill_romaji_scripts};
 use kr_core::notch::compute_notch_frame;
 use kr_core::playback::PlaybackClock;
-use kr_core::profiles::{GameProfile, ProfileStore, capture_path};
+use kr_core::profiles::ProfileStore;
 use kr_core::stage::{RectF, Stage};
 use kr_platform::traits::default_hotkeys;
-use kr_platform::{PlatformEvent, TrayAction, current_platform};
+use kr_platform::{PlatformEvent, current_platform};
 #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
 use kr_render::FrameInput;
 use kr_render::NotchInput;
 
-use crate::actions::{
-    arg_value, file_mtime, handle_hotkey, select_monitor, spawn_settings_process,
-};
+use crate::actions::{arg_value, file_mtime, select_monitor};
 use crate::backend::RenderBackend;
+use crate::config_sync::poll_config_and_ipc;
+use crate::events::{dispatch_hotkey, handle_tray_action};
 use crate::media::SharedMedia;
 use crate::media_worker::spawn_media_worker;
 use crate::screensaver::ScreensaverHost;
@@ -710,151 +711,60 @@ fn main() {
                 PlatformEvent::HotkeyPressed(id) => {
                     let eff_s = cfg.scale * cur_scale;
                     let now_h = started.elapsed().as_secs_f64();
-                    if id == "screensaver" {
-                        screensaver.toggle(platform.as_ref(), overlay.as_mut(), &cfg);
-                        renderer.set_visible(overlay_visible && !screensaver.open);
-                        needs_redraw = true;
-                    } else if id == "capture" {
-                        let fg_now = foreground.current();
-                        let save_key = if !fg_now.exe_name.is_empty() && fg_now.fullscreen {
-                            if !profiles.jeux.contains_key(&fg_now.exe_name) {
-                                let display = fg_now
-                                    .exe_name
-                                    .strip_suffix(".exe")
-                                    .or_else(|| fg_now.exe_name.strip_suffix(".EXE"))
-                                    .unwrap_or(&fg_now.exe_name)
-                                    .to_owned();
-                                profiles.jeux.insert(
-                                    fg_now.exe_name.clone(),
-                                    GameProfile {
-                                        name: display,
-                                        zones_interdites: profiles
-                                            .jeu_inconnu
-                                            .zones_interdites
-                                            .clone(),
-                                        ..Default::default()
-                                    },
-                                );
-                                let _ = profiles.save_atomic(&profiles_path);
-                                last_profiles_mtime = file_mtime(&profiles_path);
-                            }
-                            fg_now.exe_name
-                        } else {
-                            active_profile_key.clone()
-                        };
-                        let rect = kr_platform::WindowRect {
-                            x: cur_origin_x,
-                            y: cur_origin_y,
-                            width: cur_width,
-                            height: cur_height,
-                        };
-                        match platform.capture_screen(rect).and_then(|(cw, ch, rgba)| {
-                            let dest = capture_path(&dir, &save_key);
-                            kr_render::cover::save_capture_jpeg(&dest, cw, ch, &rgba)
-                        }) {
-                            Ok(()) => stage.toast(format!("Captured: {save_key}"), now_h),
-                            Err(err) => stage.toast(format!("Capture failed: {err}"), now_h),
-                        }
-                        needs_redraw = true;
-                    } else {
-                        handle_hotkey(
-                            &id,
-                            &mut cfg,
-                            &mut stage,
-                            now_h,
-                            overlay.as_mut(),
-                            &mut renderer,
-                            &mut overlay_visible,
-                            &mut needs_redraw,
-                            &mut zones_until,
-                            &active_profile_name,
-                            &active_zones,
-                            eff_s,
-                        );
-                    }
+                    let rect = kr_platform::WindowRect {
+                        x: cur_origin_x,
+                        y: cur_origin_y,
+                        width: cur_width,
+                        height: cur_height,
+                    };
+                    dispatch_hotkey(
+                        &id,
+                        &dir,
+                        &profiles_path,
+                        platform.as_ref(),
+                        foreground.as_mut(),
+                        &mut profiles,
+                        &mut last_profiles_mtime,
+                        &active_profile_key,
+                        &active_profile_name,
+                        &active_zones,
+                        rect,
+                        &mut cfg,
+                        &mut stage,
+                        overlay.as_mut(),
+                        &mut renderer,
+                        &mut screensaver,
+                        &mut overlay_visible,
+                        &mut needs_redraw,
+                        &mut zones_until,
+                        eff_s,
+                        now_h,
+                    );
                 }
-                PlatformEvent::Tray(action) => match action {
-                    TrayAction::ToggleOverlay => {
-                        overlay_visible = !overlay_visible;
-                        #[cfg(not(feature = "software-render"))]
-                        overlay.set_visible(overlay_visible);
-                        renderer.set_visible(overlay_visible && !screensaver.open);
-                        overlay.set_tray_visible_label(overlay_visible);
-                        let _ = send_overlay_enabled(&dir, overlay_visible);
-                        last_overlay_ipc = Some(overlay_visible);
-                        needs_redraw = overlay_visible;
-                    }
-                    TrayAction::ToggleSyncPause => {
-                        sync_paused = !sync_paused;
-                        overlay.set_tray_sync_paused(sync_paused);
-                        stage.toast(
-                            if sync_paused {
-                                "Lyric sync paused"
-                            } else {
-                                "Lyric sync resumed"
-                            },
-                            started.elapsed().as_secs_f64(),
-                        );
-                        needs_redraw = true;
-                    }
-                    TrayAction::CopyLyricLine => {
-                        if let Some(idx) = stage.line_to_show(&local_lines, pos_secs)
-                            && let Some(line) = local_lines.get(idx)
-                        {
-                            let ok = overlay.copy_to_clipboard(&line.text);
-                            stage.toast(
-                                if ok {
-                                    "Copied lyric line"
-                                } else {
-                                    "Clipboard unavailable"
-                                },
-                                started.elapsed().as_secs_f64(),
-                            );
-                            needs_redraw = true;
-                        } else {
-                            stage.toast("No active lyric line", started.elapsed().as_secs_f64());
-                            needs_redraw = true;
-                        }
-                    }
-                    TrayAction::OpenUpdate => spawn_settings_process(&mut settings_child),
-                    TrayAction::ToggleScreensaver => {
-                        screensaver.toggle(platform.as_ref(), overlay.as_mut(), &cfg);
-                        renderer.set_visible(overlay_visible && !screensaver.open);
-                        needs_redraw = true;
-                    }
-                    TrayAction::PreviewNotch => {
-                        let now_p = started.elapsed().as_secs_f64();
-                        if track_opt.is_none() {
-                            preview_track_active = true;
-                        }
-                        card_since = Some(now_p);
-                        needs_redraw = true;
-                    }
-                    TrayAction::ToggleAutoStart => {
-                        #[cfg(windows)]
-                        {
-                            let next = !kr_platform::windows::overlay::is_auto_start_enabled();
-                            match kr_platform::windows::overlay::set_auto_start_enabled(next) {
-                                Ok(()) => {
-                                    cfg.auto_start = next;
-                                    let _ = cfg.save_atomic(&cfg_path);
-                                    let msg = if next {
-                                        "Run on startup enabled"
-                                    } else {
-                                        "Run on startup disabled"
-                                    };
-                                    stage.toast(msg, started.elapsed().as_secs_f64());
-                                }
-                                Err(err) => {
-                                    stage.toast(err, started.elapsed().as_secs_f64());
-                                }
-                            }
-                            needs_redraw = true;
-                        }
-                    }
-                    TrayAction::OpenSettings => spawn_settings_process(&mut settings_child),
-                    TrayAction::Quit => should_quit = true,
-                },
+                PlatformEvent::Tray(action) => {
+                    handle_tray_action(
+                        action,
+                        &dir,
+                        platform.as_ref(),
+                        &cfg,
+                        &local_lines,
+                        pos_secs,
+                        track_opt.is_some(),
+                        started.elapsed().as_secs_f64(),
+                        &mut stage,
+                        overlay.as_mut(),
+                        &mut renderer,
+                        &mut screensaver,
+                        &mut settings_child,
+                        &mut overlay_visible,
+                        &mut last_overlay_ipc,
+                        &mut sync_paused,
+                        &mut preview_track_active,
+                        &mut card_since,
+                        &mut needs_redraw,
+                        &mut should_quit,
+                    );
+                }
                 PlatformEvent::Screensaver(action) => {
                     let was_open = screensaver.open;
                     if screensaver.handle_action(action, overlay.as_mut(), &mut cfg, &cfg_path) {
@@ -872,200 +782,76 @@ fn main() {
         while let Some(id) = hotkeys.poll_pressed() {
             let eff_s = cfg.scale * cur_scale;
             let now_h = started.elapsed().as_secs_f64();
-            if id == "capture" {
-                let fg_now = foreground.current();
-                let save_key = if !fg_now.exe_name.is_empty() && fg_now.fullscreen {
-                    if !profiles.jeux.contains_key(&fg_now.exe_name) {
-                        let display = fg_now
-                            .exe_name
-                            .strip_suffix(".exe")
-                            .or_else(|| fg_now.exe_name.strip_suffix(".EXE"))
-                            .unwrap_or(&fg_now.exe_name)
-                            .to_owned();
-                        profiles.jeux.insert(
-                            fg_now.exe_name.clone(),
-                            GameProfile {
-                                name: display,
-                                zones_interdites: profiles.jeu_inconnu.zones_interdites.clone(),
-                                ..Default::default()
-                            },
-                        );
-                        let _ = profiles.save_atomic(&profiles_path);
-                        last_profiles_mtime = file_mtime(&profiles_path);
-                    }
-                    fg_now.exe_name
-                } else {
-                    active_profile_key.clone()
-                };
-                let rect = kr_platform::WindowRect {
-                    x: cur_origin_x,
-                    y: cur_origin_y,
-                    width: cur_width,
-                    height: cur_height,
-                };
-                match platform.capture_screen(rect).and_then(|(cw, ch, rgba)| {
-                    let dest = capture_path(&dir, &save_key);
-                    kr_render::cover::save_capture_jpeg(&dest, cw, ch, &rgba)
-                }) {
-                    Ok(()) => stage.toast(format!("Captured: {save_key}"), now_h),
-                    Err(err) => stage.toast(format!("Capture failed: {err}"), now_h),
-                }
-                needs_redraw = true;
-            } else {
-                handle_hotkey(
-                    &id,
-                    &mut cfg,
-                    &mut stage,
-                    now_h,
-                    overlay.as_mut(),
-                    &mut renderer,
-                    &mut overlay_visible,
-                    &mut needs_redraw,
-                    &mut zones_until,
-                    &active_profile_name,
-                    &active_zones,
-                    eff_s,
-                );
-            }
+            let rect = kr_platform::WindowRect {
+                x: cur_origin_x,
+                y: cur_origin_y,
+                width: cur_width,
+                height: cur_height,
+            };
+            dispatch_hotkey(
+                &id,
+                &dir,
+                &profiles_path,
+                platform.as_ref(),
+                foreground.as_mut(),
+                &mut profiles,
+                &mut last_profiles_mtime,
+                &active_profile_key,
+                &active_profile_name,
+                &active_zones,
+                rect,
+                &mut cfg,
+                &mut stage,
+                overlay.as_mut(),
+                &mut renderer,
+                &mut screensaver,
+                &mut overlay_visible,
+                &mut needs_redraw,
+                &mut zones_until,
+                eff_s,
+                now_h,
+            );
         }
 
         let poll_ipc = last_ipc_poll_secs < 0.0 || now_secs - last_ipc_poll_secs >= 0.25;
         if poll_ipc {
             last_ipc_poll_secs = now_secs;
-            if overlay_visible {
-                #[cfg(not(feature = "software-render"))]
-                overlay.raise_topmost();
-                renderer.raise_topmost();
-            }
-            let fg_now = foreground.current();
-            if fg_now.fullscreen != in_game {
-                in_game = fg_now.fullscreen;
-                let (pk, prof) =
-                    profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);
-                if pk != active_profile_key {
-                    active_profile_key = pk.to_owned();
-                    active_profile_name = prof.name.clone();
-                    active_zones = prof.zone_rects(cur_width as f32, cur_height as f32);
-                    stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
-                }
-            }
-            let cur_prof_mtime = file_mtime(&profiles_path);
-            if cur_prof_mtime != last_profiles_mtime {
-                last_profiles_mtime = cur_prof_mtime;
-                profiles = ProfileStore::load_or_create(&profiles_path);
-                let fg_now = foreground.current();
-                let (pk, prof) =
-                    profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);
-                active_profile_key = pk.to_owned();
-                active_profile_name = prof.name.clone();
-                active_zones = prof.zone_rects(cur_width as f32, cur_height as f32);
-                stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
-                if zones_until > started.elapsed().as_secs_f64() {
-                    renderer.show_zones(&active_zones, cfg.scale * cur_scale);
-                }
-            }
-
-            let cur_mtime = file_mtime(&cfg_path);
-            if cur_mtime != last_cfg_mtime {
-                last_cfg_mtime = cur_mtime;
-                let reloaded = Config::load_from_path(&cfg_path);
-                if reloaded != cfg {
-                    let worker_changed = reloaded.romaji.enabled != cfg.romaji.enabled
-                        || reloaded.romaji.japanese != cfg.romaji.japanese
-                        || reloaded.romaji.korean != cfg.romaji.korean
-                        || reloaded.lang != cfg.lang
-                        || reloaded.translation.enabled != cfg.translation.enabled
-                        || reloaded.translation.target != cfg.translation.target
-                        || reloaded.lyrics_source != cfg.lyrics_source
-                        || reloaded.liriqo != cfg.liriqo
-                        || reloaded.sources_blocked != cfg.sources_blocked
-                        || reloaded.sites_off != cfg.sites_off
-                        || reloaded.sites_other != cfg.sites_other;
-                    let screen_changed = reloaded.screen != cfg.screen;
-                    let layout_changed = reloaded.mode != cfg.mode
-                        || reloaded.position != cfg.position
-                        || reloaded.column_custom != cfg.column_custom
-                        || (reloaded.column_x - cfg.column_x).abs() > 0.0005
-                        || (reloaded.column_y - cfg.column_y).abs() > 0.0005
-                        || (reloaded.column_width - cfg.column_width).abs() > 0.0005
-                        || reloaded.stack != cfg.stack
-                        || screen_changed;
-                    cfg = reloaded;
-                    if screen_changed {
-                        let (mx, my, mw, mh, ms) = select_monitor(
-                            platform.as_ref(),
-                            &cfg.screen,
-                            cur_width,
-                            cur_height,
-                            cur_scale,
-                        );
-                        cur_origin_x = mx;
-                        cur_origin_y = my;
-                        cur_width = mw;
-                        cur_height = mh;
-                        cur_scale = ms;
-                        renderer.set_origin(mx, my);
-                        renderer.resize(mw, mh, ms);
-                        let fg_now = foreground.current();
-                        let (_, prof) = profiles.current_profile(
-                            &fg_now.exe_name,
-                            &fg_now.title,
-                            fg_now.fullscreen,
-                        );
-                        active_zones = prof.zone_rects(cur_width as f32, cur_height as f32);
-                        stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
-                    }
-                    if layout_changed {
-                        stage.reset_layout();
-                        screensaver.stage.reset_layout();
-                    }
-                    screensaver.sync_config(&cfg);
-                    overlay.set_tray_dark(cfg.settings_dark);
-                    if worker_changed && let Ok(mut guard) = media_state.lock() {
-                        guard.cfg = cfg.clone();
-                        guard.cfg_revision += 1;
-                    }
-                    needs_redraw = true;
-                }
-            }
-            let cur_preview_sig = read_preview_signal(&dir);
-            if cur_preview_sig != last_preview_sig {
-                last_preview_sig = cur_preview_sig;
-                if last_preview_sig.is_some() {
-                    if track_opt.is_none() {
-                        preview_track_active = true;
-                    }
-                    card_since = Some(started.elapsed().as_secs_f64());
-                    needs_redraw = true;
-                }
-            }
-            let cur_reload_sig = read_reload_signal(&dir);
-            if cur_reload_sig != last_reload_sig {
-                last_reload_sig = cur_reload_sig;
-                if last_reload_sig.is_some() {
-                    active_track_offset = track_opt
-                        .as_ref()
-                        .map_or(0.0, |t| get_track_offset(&dir, &t.title, &t.artist));
-                    if let Ok(mut guard) = media_state.lock() {
-                        guard.cfg_revision += 1;
-                    }
-                    needs_redraw = true;
-                }
-            }
-            let cur_overlay_ipc = read_overlay_enabled(&dir);
-            if cur_overlay_ipc != last_overlay_ipc {
-                last_overlay_ipc = cur_overlay_ipc;
-                if let Some(enabled) = cur_overlay_ipc
-                    && enabled != overlay_visible
-                {
-                    overlay_visible = enabled;
-                    #[cfg(not(feature = "software-render"))]
-                    overlay.set_visible(overlay_visible);
-                    renderer.set_visible(overlay_visible && !screensaver.open);
-                    overlay.set_tray_visible_label(overlay_visible);
-                    needs_redraw = overlay_visible;
-                }
-            }
+            poll_config_and_ipc(
+                &dir,
+                &cfg_path,
+                &profiles_path,
+                platform.as_ref(),
+                foreground.as_mut(),
+                &media_state,
+                track_opt.as_ref(),
+                started.elapsed().as_secs_f64(),
+                &mut cfg,
+                &mut last_cfg_mtime,
+                &mut profiles,
+                &mut last_profiles_mtime,
+                &mut in_game,
+                &mut active_profile_key,
+                &mut active_profile_name,
+                &mut active_zones,
+                zones_until,
+                &mut cur_origin_x,
+                &mut cur_origin_y,
+                &mut cur_width,
+                &mut cur_height,
+                &mut cur_scale,
+                &mut stage,
+                overlay.as_mut(),
+                &mut renderer,
+                &mut screensaver,
+                &mut overlay_visible,
+                &mut last_preview_sig,
+                &mut last_reload_sig,
+                &mut last_overlay_ipc,
+                &mut active_track_offset,
+                &mut preview_track_active,
+                &mut card_since,
+                &mut needs_redraw,
+            );
         }
 
         if should_quit {

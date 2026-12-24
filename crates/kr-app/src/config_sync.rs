@@ -1,0 +1,185 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use kr_core::config::Config;
+use kr_core::ipc::{read_overlay_enabled, read_preview_signal, read_reload_signal};
+use kr_core::lyrics::offsets::get_track_offset;
+use kr_core::playback::NowPlaying;
+use kr_core::profiles::ProfileStore;
+use kr_core::stage::{RectF, Stage};
+use kr_platform::{ForegroundMonitor, OverlayWindow, Platform};
+
+use crate::actions::{file_mtime, select_monitor};
+use crate::backend::RenderBackend;
+use crate::media::SharedMedia;
+use crate::screensaver::ScreensaverHost;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn poll_config_and_ipc(
+    dir: &Path,
+    cfg_path: &Path,
+    profiles_path: &Path,
+    platform: &dyn Platform,
+    foreground: &mut dyn ForegroundMonitor,
+    media_state: &Arc<Mutex<SharedMedia>>,
+    track_opt: Option<&NowPlaying>,
+    now_secs: f64,
+    cfg: &mut Config,
+    last_cfg_mtime: &mut Option<SystemTime>,
+    profiles: &mut ProfileStore,
+    last_profiles_mtime: &mut Option<SystemTime>,
+    in_game: &mut bool,
+    active_profile_key: &mut String,
+    active_profile_name: &mut String,
+    active_zones: &mut Vec<(String, RectF)>,
+    zones_until: f64,
+    cur_origin_x: &mut i32,
+    cur_origin_y: &mut i32,
+    cur_width: &mut u32,
+    cur_height: &mut u32,
+    cur_scale: &mut f32,
+    stage: &mut Stage,
+    overlay: &mut dyn OverlayWindow,
+    renderer: &mut RenderBackend,
+    screensaver: &mut ScreensaverHost,
+    overlay_visible: &mut bool,
+    last_preview_sig: &mut Option<String>,
+    last_reload_sig: &mut Option<String>,
+    last_overlay_ipc: &mut Option<bool>,
+    active_track_offset: &mut f32,
+    preview_track_active: &mut bool,
+    card_since: &mut Option<f64>,
+    needs_redraw: &mut bool,
+) {
+    if *overlay_visible {
+        #[cfg(not(feature = "software-render"))]
+        overlay.raise_topmost();
+        renderer.raise_topmost();
+    }
+
+    let fg_now = foreground.current();
+    if fg_now.fullscreen != *in_game {
+        *in_game = fg_now.fullscreen;
+        let (pk, prof) =
+            profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);
+        if pk != *active_profile_key {
+            *active_profile_key = pk.to_owned();
+            *active_profile_name = prof.name.clone();
+            *active_zones = prof.zone_rects(*cur_width as f32, *cur_height as f32);
+            stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
+        }
+    }
+
+    let cur_prof_mtime = file_mtime(profiles_path);
+    if cur_prof_mtime != *last_profiles_mtime {
+        *last_profiles_mtime = cur_prof_mtime;
+        *profiles = ProfileStore::load_or_create(profiles_path);
+        let fg_now = foreground.current();
+        let (pk, prof) =
+            profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);
+        *active_profile_key = pk.to_owned();
+        *active_profile_name = prof.name.clone();
+        *active_zones = prof.zone_rects(*cur_width as f32, *cur_height as f32);
+        stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
+        if zones_until > now_secs {
+            renderer.show_zones(active_zones, cfg.scale * *cur_scale);
+        }
+    }
+
+    let cur_mtime = file_mtime(cfg_path);
+    if cur_mtime != *last_cfg_mtime {
+        *last_cfg_mtime = cur_mtime;
+        let reloaded = Config::load_from_path(cfg_path);
+        if reloaded != *cfg {
+            let worker_changed = reloaded.romaji.enabled != cfg.romaji.enabled
+                || reloaded.romaji.japanese != cfg.romaji.japanese
+                || reloaded.romaji.korean != cfg.romaji.korean
+                || reloaded.lang != cfg.lang
+                || reloaded.translation.enabled != cfg.translation.enabled
+                || reloaded.translation.target != cfg.translation.target
+                || reloaded.lyrics_source != cfg.lyrics_source
+                || reloaded.liriqo != cfg.liriqo
+                || reloaded.sources_blocked != cfg.sources_blocked
+                || reloaded.sites_off != cfg.sites_off
+                || reloaded.sites_other != cfg.sites_other;
+            let screen_changed = reloaded.screen != cfg.screen;
+            let layout_changed = reloaded.mode != cfg.mode
+                || reloaded.position != cfg.position
+                || reloaded.column_custom != cfg.column_custom
+                || (reloaded.column_x - cfg.column_x).abs() > 0.0005
+                || (reloaded.column_y - cfg.column_y).abs() > 0.0005
+                || (reloaded.column_width - cfg.column_width).abs() > 0.0005
+                || reloaded.stack != cfg.stack
+                || screen_changed;
+            *cfg = reloaded;
+            if screen_changed {
+                let (mx, my, mw, mh, ms) =
+                    select_monitor(platform, &cfg.screen, *cur_width, *cur_height, *cur_scale);
+                *cur_origin_x = mx;
+                *cur_origin_y = my;
+                *cur_width = mw;
+                *cur_height = mh;
+                *cur_scale = ms;
+                renderer.set_origin(mx, my);
+                renderer.resize(mw, mh, ms);
+                let fg_now = foreground.current();
+                let (_, prof) =
+                    profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);
+                *active_zones = prof.zone_rects(*cur_width as f32, *cur_height as f32);
+                stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
+            }
+            if layout_changed {
+                stage.reset_layout();
+                screensaver.stage.reset_layout();
+            }
+            screensaver.sync_config(cfg);
+            overlay.set_tray_dark(cfg.settings_dark);
+            if worker_changed && let Ok(mut guard) = media_state.lock() {
+                guard.cfg = cfg.clone();
+                guard.cfg_revision += 1;
+            }
+            *needs_redraw = true;
+        }
+    }
+
+    let cur_preview_sig = read_preview_signal(dir);
+    if cur_preview_sig != *last_preview_sig {
+        *last_preview_sig = cur_preview_sig;
+        if last_preview_sig.is_some() {
+            if track_opt.is_none() {
+                *preview_track_active = true;
+            }
+            *card_since = Some(now_secs);
+            *needs_redraw = true;
+        }
+    }
+
+    let cur_reload_sig = read_reload_signal(dir);
+    if cur_reload_sig != *last_reload_sig {
+        *last_reload_sig = cur_reload_sig;
+        if last_reload_sig.is_some() {
+            *active_track_offset =
+                track_opt.map_or(0.0, |t| get_track_offset(dir, &t.title, &t.artist));
+            if let Ok(mut guard) = media_state.lock() {
+                guard.cfg_revision += 1;
+            }
+            *needs_redraw = true;
+        }
+    }
+
+    let cur_overlay_ipc = read_overlay_enabled(dir);
+    if cur_overlay_ipc != *last_overlay_ipc {
+        *last_overlay_ipc = cur_overlay_ipc;
+        if let Some(enabled) = cur_overlay_ipc
+            && enabled != *overlay_visible
+        {
+            *overlay_visible = enabled;
+            #[cfg(not(feature = "software-render"))]
+            overlay.set_visible(*overlay_visible);
+            renderer.set_visible(*overlay_visible && !screensaver.open);
+            overlay.set_tray_visible_label(*overlay_visible);
+            *needs_redraw = *overlay_visible;
+        }
+    }
+}
