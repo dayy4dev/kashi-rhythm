@@ -68,20 +68,25 @@ impl SettingsApp {
         ui.add_space(14.0);
         crate::theme::card_frame(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(
-                        egui::RichText::new(tr.media_app_filter)
-                            .size(13.5)
-                            .strong()
-                            .color(text_primary()),
-                    );
-                    ui.label(
-                        egui::RichText::new("Checked apps are ignored by the overlay.")
-                            .size(12.0)
-                            .color(text_muted()),
-                    );
-                });
+                let left_w = (ui.available_width() - 88.0).max(160.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            egui::RichText::new(tr.media_app_filter)
+                                .size(13.5)
+                                .strong()
+                                .color(text_primary()),
+                        );
+                        ui.label(
+                            egui::RichText::new("Checked apps are ignored by the overlay.")
+                                .size(12.0)
+                                .color(text_muted()),
+                        );
+                    },
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ghost_button_sm(ui, "Refresh").clicked() {
                         self.detected_sources = fetch_media_sources();
@@ -138,12 +143,15 @@ impl SettingsApp {
             }
 
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_blocked_source)
                         .desired_width(240.0)
+                        .margin(egui::Margin::symmetric(8, 5))
                         .hint_text("Add app ID (e.g. chrome.exe)"),
                 );
+                ui.add_space(4.0);
                 if ghost_button(ui, "Block App").clicked() {
                     let trimmed = self.new_blocked_source.trim().to_owned();
                     if !trimmed.is_empty()
@@ -165,14 +173,17 @@ impl SettingsApp {
         });
 
         ui.add_space(14.0);
-        if let Some((msg, is_err)) = render_lyrics_tools(
+        let (tools_changed, tools_feedback) = render_lyrics_tools(
             ui,
             &mut self.lyrics_tools,
             &self.data_dir,
+            &mut self.cfg.offset,
             self.now_playing.title.as_deref(),
             self.now_playing.artist.as_deref(),
             self.now_playing.duration_secs,
-        ) {
+        );
+        changed |= tools_changed;
+        if let Some((msg, is_err)) = tools_feedback {
             self.status = msg;
             self.status_error = is_err;
         }

@@ -118,6 +118,7 @@ fn main() {
         log_line(&dir, "WARN", &format!("Tray icon warning: {err}"));
         eprintln!("Tray icon warning: {err}");
     }
+    overlay.set_tray_dark(cfg.settings_dark);
     #[cfg(windows)]
     if cfg.auto_start && !kr_platform::windows::overlay::is_auto_start_enabled() {
         let _ = kr_platform::windows::overlay::set_auto_start_enabled(true);
@@ -1144,6 +1145,7 @@ fn main() {
                         screensaver.stage.reset_layout();
                     }
                     screensaver.sync_config(&cfg);
+                    overlay.set_tray_dark(cfg.settings_dark);
                     if worker_changed && let Ok(mut guard) = media_state.lock() {
                         guard.cfg = cfg.clone();
                         guard.cfg_revision += 1;

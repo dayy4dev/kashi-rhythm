@@ -95,22 +95,27 @@ impl SettingsApp {
 
         card_frame(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(
-                        egui::RichText::new(tr.presets)
-                            .size(13.5)
-                            .strong()
-                            .color(text_primary()),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "Switch between saved configurations or update the active one.",
-                        )
-                        .size(12.0)
-                        .color(text_muted()),
-                    );
-                });
+                let left_w = (ui.available_width() - 96.0).max(160.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            egui::RichText::new(tr.presets)
+                                .size(13.5)
+                                .strong()
+                                .color(text_primary()),
+                        );
+                        ui.label(
+                            egui::RichText::new(
+                                "Switch between saved configurations or update the active one.",
+                            )
+                            .size(12.0)
+                            .color(text_muted()),
+                        );
+                    },
+                );
                 if is_dirty {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         status_badge(ui, "Modified");

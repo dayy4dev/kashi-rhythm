@@ -167,6 +167,7 @@ pub trait OverlayWindow {
     fn set_tray_track(&mut self, _title: &str, _artist: &str) {}
     fn set_tray_sync_paused(&mut self, _paused: bool) {}
     fn set_tray_update(&mut self, _tag: Option<&str>) {}
+    fn set_tray_dark(&mut self, _dark: bool) {}
     fn copy_to_clipboard(&self, _text: &str) -> bool {
         false
     }

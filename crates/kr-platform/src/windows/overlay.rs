@@ -11,7 +11,6 @@ use raw_window_handle::{
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
@@ -25,13 +24,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, PostQuitMessage, QS_ALLINPUT, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY,
-    WM_DPICHANGED, WM_DRAWITEM, WM_MEASUREITEM, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_SIZE,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    WM_DPICHANGED, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::traits::{OverlayWindow, PlatformEvent, WindowRect};
+use crate::traits::{OverlayWindow, PlatformEvent, TrayAction, WindowRect};
 use crate::windows::tray_menu;
 
 const WM_TRAY_ICON: u32 = WM_APP + 1;
@@ -189,26 +188,11 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_TRAY_ICON => {
-            if (lparam.0 as u32 & 0xFFFF) == WM_RBUTTONUP {
+            let ev = lparam.0 as u32 & 0xFFFF;
+            if ev == WM_RBUTTONUP {
                 show_tray_menu(hwnd);
-            }
-            LRESULT(0)
-        }
-        WM_MEASUREITEM => {
-            if lparam.0 != 0 {
-                let mis = unsafe { &mut *(lparam.0 as *mut MEASUREITEMSTRUCT) };
-                if tray_menu::handle_measure_item(mis) {
-                    return LRESULT(1);
-                }
-            }
-            LRESULT(0)
-        }
-        WM_DRAWITEM => {
-            if lparam.0 != 0 {
-                let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
-                if tray_menu::handle_draw_item(dis) {
-                    return LRESULT(1);
-                }
+            } else if ev == WM_LBUTTONUP {
+                push_event(PlatformEvent::Tray(TrayAction::OpenSettings));
             }
             LRESULT(0)
         }
@@ -518,6 +502,10 @@ impl OverlayWindow for Win32OverlayWindow {
 
     fn set_tray_update(&mut self, tag: Option<&str>) {
         tray_menu::set_tray_update(tag);
+    }
+
+    fn set_tray_dark(&mut self, dark: bool) {
+        tray_menu::set_tray_dark(dark);
     }
 
     fn copy_to_clipboard(&self, text: &str) -> bool {

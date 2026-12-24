@@ -257,13 +257,16 @@ impl ZoneEditorState {
         });
 
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
             ui.label("Custom game .exe:");
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_exe)
                     .desired_width(180.0)
+                    .margin(egui::Margin::symmetric(8, 5))
                     .hint_text("MyGame.exe"),
             );
+            ui.add_space(4.0);
             if ghost_button_sm(ui, "+ Add Profile").clicked() {
                 let trimmed = self.new_exe.trim();
                 if !trimmed.is_empty() {

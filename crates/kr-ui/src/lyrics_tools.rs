@@ -194,23 +194,38 @@ pub(crate) fn render_lyrics_tools(
     ui: &mut egui::Ui,
     state: &mut LyricsToolsState,
     data_dir: &Path,
+    global_offset: &mut f32,
     track_title: Option<&str>,
     track_artist: Option<&str>,
     duration_secs: f64,
-) -> Option<(String, bool)> {
+) -> (bool, Option<(String, bool)>) {
     let title = track_title.unwrap_or("").trim();
     let artist = track_artist.unwrap_or("").trim();
     state.sync_track(data_dir, title, artist);
     let mut feedback = state.poll(ui.ctx());
+    let mut global_changed = false;
     let has_track = !title.is_empty();
 
     section_card_with_desc(
         ui,
-        "Per-Track Timing Offset",
-        Some(
-            "Fine-tune lyric sync for the currently playing song without changing your global offset.",
-        ),
+        "Timing Offset",
+        Some("Adjust the global delay for all songs or fine-tune the currently playing track."),
         |ui| {
+            form_row(ui, "Global offset", |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().slider_width = 210.0;
+                    global_changed |= ui
+                        .add(
+                            egui::Slider::new(global_offset, -5.0..=5.0)
+                                .step_by(0.1)
+                                .show_value(false),
+                        )
+                        .changed();
+                    slider_value_badge(ui, &format!("{:+.1} s", *global_offset));
+                });
+            });
+            ui.add_space(10.0);
+
             if !has_track {
                 ui.label(
                     egui::RichText::new("Play a track to adjust its individual timing offset.")
@@ -246,7 +261,7 @@ pub(crate) fn render_lyrics_tools(
                     slider_value_badge(ui, &format!("{:+.2} s", state.offset_value));
                 });
             });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if accent_button(ui, "Save Offset").clicked() {
@@ -263,7 +278,7 @@ pub(crate) fn render_lyrics_tools(
                         }
                     }
                 }
-                if ghost_button_sm(ui, "Reset Offset").clicked() {
+                if ghost_button_sm(ui, "Reset Track Offset").clicked() {
                     state.offset_value = 0.0;
                     match set_track_offset(data_dir, title, artist, 0.0) {
                         Ok(()) => {
@@ -292,8 +307,10 @@ pub(crate) fn render_lyrics_tools(
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut state.query)
                         .desired_width(260.0)
+                        .margin(egui::Margin::symmetric(8, 5))
                         .hint_text("Search song title and artist"),
                 );
+                ui.add_space(4.0);
                 let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let search_label = if state.searching {
                     "Searching..."
@@ -338,33 +355,38 @@ pub(crate) fn render_lyrics_tools(
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 3.0;
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 6.0;
-                                        ui.label(
-                                            egui::RichText::new(&item.title)
-                                                .size(12.5)
-                                                .strong()
-                                                .color(text_primary()),
+                                let info_w = (ui.available_width() - 80.0).max(160.0);
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(info_w, 0.0),
+                                    egui::Layout::top_down(egui::Align::LEFT),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.y = 3.0;
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                            ui.label(
+                                                egui::RichText::new(&item.title)
+                                                    .size(12.5)
+                                                    .strong()
+                                                    .color(text_primary()),
+                                            );
+                                            pill_tag(ui, item.provider.label());
+                                        });
+                                        let meta = format!(
+                                            "{} | {}",
+                                            if item.artist.is_empty() {
+                                                "Unknown artist"
+                                            } else {
+                                                &item.artist
+                                            },
+                                            format_duration(item.duration_secs)
                                         );
-                                        pill_tag(ui, item.provider.label());
-                                    });
-                                    let meta = format!(
-                                        "{} | {}",
-                                        if item.artist.is_empty() {
-                                            "Unknown artist"
-                                        } else {
-                                            &item.artist
-                                        },
-                                        format_duration(item.duration_secs)
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(meta)
-                                            .size(11.0)
-                                            .color(text_secondary()),
-                                    );
-                                });
+                                        ui.label(
+                                            egui::RichText::new(meta)
+                                                .size(11.0)
+                                                .color(text_secondary()),
+                                        );
+                                    },
+                                );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -405,5 +427,5 @@ pub(crate) fn render_lyrics_tools(
         },
     );
 
-    feedback
+    (global_changed, feedback)
 }
