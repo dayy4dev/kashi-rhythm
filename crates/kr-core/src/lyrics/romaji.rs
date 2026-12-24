@@ -232,7 +232,7 @@ mod ipadic {
 
     static SEGMENTER: OnceLock<Option<Segmenter>> = OnceLock::new();
 
-    fn external_dict_candidates() -> Vec<PathBuf> {
+    pub(super) fn external_dict_candidates() -> Vec<PathBuf> {
         let mut out = Vec::new();
         if let Ok(custom) = std::env::var("KR_DICT_DIR")
             && !custom.is_empty()
@@ -670,8 +670,19 @@ mod tests {
     }
 
     #[cfg(feature = "romaji-ipadic-mmap")]
+    fn ipadic_dict_available() -> bool {
+        cfg!(feature = "romaji-ipadic")
+            || ipadic::external_dict_candidates()
+                .iter()
+                .any(|p| p.exists())
+    }
+
+    #[cfg(feature = "romaji-ipadic-mmap")]
     #[test]
     fn lindera_handles_particles_kanji_and_sokuon() {
+        if !ipadic_dict_available() {
+            return;
+        }
         let provider = LinderaRomajiProvider;
         let spans = provider.spans("君は待っている");
         let readings: Vec<&str> = spans.iter().map(|s| s.reading.as_str()).collect();
@@ -687,6 +698,9 @@ mod tests {
     #[cfg(feature = "romaji-ipadic-mmap")]
     #[test]
     fn lindera_fixes_lyric_readings_without_breaking_names() {
+        if !ipadic_dict_available() {
+            return;
+        }
         let provider = LinderaRomajiProvider;
         assert_eq!(
             provider.full_line("早く君に伝えなきゃね"),
