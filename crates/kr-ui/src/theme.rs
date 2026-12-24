@@ -64,17 +64,17 @@ pub fn preview_bg() -> Color32 {
 
 pub fn border_subtle() -> Color32 {
     if is_dark() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 19)
+        Color32::from_rgba_unmultiplied(255, 255, 255, 16)
     } else {
-        Color32::from_rgba_unmultiplied(0, 0, 0, 22)
+        Color32::from_rgba_unmultiplied(0, 0, 0, 14)
     }
 }
 
 pub fn border_hover() -> Color32 {
     if is_dark() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 36)
+        Color32::from_rgba_unmultiplied(255, 255, 255, 32)
     } else {
-        Color32::from_rgba_unmultiplied(0, 0, 0, 44)
+        Color32::from_rgba_unmultiplied(0, 0, 0, 28)
     }
 }
 

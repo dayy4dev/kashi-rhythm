@@ -3,7 +3,8 @@ use std::path::Path;
 use kr_core::logs::{cache_file_count, clear_logs, log_path, log_size_bytes, read_tail};
 
 use crate::theme::{
-    border_subtle, danger_ghost_button_sm, ghost_button_sm, stage_dark, text_muted, text_secondary,
+    bg_base, border_subtle, danger_ghost_button_sm, ghost_button_sm, is_dark, stage_dark,
+    text_muted, text_primary, text_secondary,
 };
 
 #[derive(Default)]
@@ -103,8 +104,13 @@ impl LogsPanelState {
             });
 
         ui.add_space(12.0);
+        let (log_bg, log_fg) = if is_dark() {
+            (stage_dark(), text_secondary())
+        } else {
+            (bg_base(), text_primary())
+        };
         egui::Frame::new()
-            .fill(stage_dark())
+            .fill(log_bg)
             .stroke(egui::Stroke::new(1.0, border_subtle()))
             .corner_radius(8.0)
             .inner_margin(egui::Margin::symmetric(14, 12))
@@ -123,7 +129,7 @@ impl LogsPanelState {
                             egui::Label::new(
                                 egui::RichText::new(content)
                                     .size(11.0)
-                                    .color(text_secondary())
+                                    .color(log_fg)
                                     .monospace(),
                             )
                             .selectable(true),

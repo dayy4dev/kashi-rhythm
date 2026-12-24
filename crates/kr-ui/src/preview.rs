@@ -174,6 +174,19 @@ impl LiveTextFxPreview {
         let lines = [line];
         self.renderer.clear_stage_cache();
         self.stage.reset_layout();
+        self.stage.advance(
+            &lines,
+            Some(0),
+            0.0,
+            680.0,
+            140.0,
+            1.0,
+            44.0,
+            &pcfg,
+            None,
+            false,
+            |l, mw| self.renderer.measure_block(&pcfg, 1.0, l, mw),
+        );
         let layer = self.renderer.render_stage_lyrics(
             &pcfg,
             &lines,

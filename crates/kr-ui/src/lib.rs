@@ -221,6 +221,7 @@ impl eframe::App for SettingsApp {
         egui::Panel::left("kr_sidebar")
             .exact_size(SIDEBAR_WIDTH)
             .resizable(false)
+            .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(surface_sidebar())
@@ -232,7 +233,7 @@ impl eframe::App for SettingsApp {
                     }),
             )
             .show(ui, |ui| {
-                // Right border hairline.
+                // Single soft right divider line.
                 let panel_rect = ui.max_rect().expand2(egui::vec2(12.0, 18.0));
                 ui.painter().line_segment(
                     [
@@ -338,17 +339,18 @@ impl eframe::App for SettingsApp {
                     ui.add_space(2.0);
                 }
 
-                // Bottom Now Playing card + master overlay toggle.
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
-                        self.status = msg;
-                        self.status_error = err;
-                    }
-                });
+                // Compact Now Playing card + master overlay toggle pinned to bottom.
+                let remaining = (ui.available_height() - 96.0).max(12.0);
+                ui.add_space(remaining);
+                if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
+                    self.status = msg;
+                    self.status_error = err;
+                }
             });
 
-        // Main workspace top window strip.
+        // Main workspace top window strip (seamless, no hard separator line).
         egui::Panel::top("kr_window_strip")
+            .show_separator_line(false)
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
                 if title_bar::show(ui, self.cfg.settings_dark) {
@@ -360,6 +362,7 @@ impl eframe::App for SettingsApp {
 
         // Sticky bottom action bar.
         egui::Panel::bottom("kr_footer")
+            .show_separator_line(false)
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
                 hairline(ui);
