@@ -275,9 +275,9 @@ impl SettingsApp {
                     ui.add_space(4.0);
                     ui.label(
                         egui::RichText::new(if has_custom_icon {
-                            "Custom icon saved locally. Note: Discord IPC only displays HTTPS URLs or uploaded app assets remotely."
+                            "Stored locally only. Discord IPC requires a public HTTPS URL or an Art Asset uploaded in Discord Developer Portal."
                         } else {
-                            "Using default Kashi Rhythm icon. Custom local images are stored in %APPDATA%\\KashiRhythm."
+                            "Default small icon sends the GitHub raw icon URL (requires public repo access) with hover text \"Kashi Rhythm\"."
                         })
                         .size(11.0)
                         .color(text_muted()),

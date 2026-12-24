@@ -582,13 +582,30 @@ impl eframe::App for SettingsApp {
                     ui.add_space(2.0);
                 }
 
-                // Pin Now Playing card flush with symmetric 12px left, right, and bottom padding.
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
-                        self.status = msg;
-                        self.status_error = err;
-                    }
-                });
+                // Pin compact Now Playing card with symmetric 12px left, right, and bottom padding.
+                let card_h_id = egui::Id::unique("kr_np_card_height");
+                let prev_h = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<f32>(card_h_id))
+                    .unwrap_or(92.0);
+                let prev_spacing = ui.spacing().item_spacing.y;
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let remaining = (ui.available_height() - prev_h).max(12.0);
+                ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), remaining),
+                    egui::Sense::hover(),
+                );
+                let np_start_y = ui.cursor().min.y;
+                if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
+                    self.status = msg;
+                    self.status_error = err;
+                }
+                let measured_h = (ui.cursor().min.y - np_start_y).clamp(60.0, 140.0);
+                ui.spacing_mut().item_spacing.y = prev_spacing;
+                if (measured_h - prev_h).abs() > 0.5 {
+                    ui.ctx().data_mut(|d| d.insert_temp(card_h_id, measured_h));
+                    ui.ctx().request_repaint();
+                }
             });
 
         // Main workspace top window strip (seamless, no hard separator line).

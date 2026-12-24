@@ -517,8 +517,8 @@ pub fn offset_value_editor(
         let resp = ui.add(
             egui::TextEdit::singleline(&mut buf)
                 .id(te_id)
-                .desired_width(60.0)
-                .margin(Margin::symmetric(6, 2))
+                .desired_width(66.0)
+                .margin(Margin::symmetric(6, 4))
                 .font(egui::TextStyle::Monospace),
         );
         if !resp.has_focus() && ui.ctx().memory(|m| m.focused().is_none()) {
@@ -547,23 +547,19 @@ pub fn offset_value_editor(
         });
     } else {
         let label = format!("{:+.prec$} s", *value, prec = decimals);
-        let resp = egui::Frame::new()
-            .fill(bg_base())
-            .stroke(Stroke::new(1.0, border_subtle()))
-            .corner_radius(INNER_RADIUS)
-            .inner_margin(Margin::symmetric(7, 2))
-            .show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(label)
-                            .size(11.5)
-                            .color(text_secondary())
-                            .monospace(),
-                    )
-                    .sense(Sense::click()),
+        let resp = ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(label)
+                        .size(11.5)
+                        .color(text_secondary())
+                        .monospace(),
                 )
-            })
-            .inner
+                .fill(bg_base())
+                .stroke(Stroke::new(1.0, border_subtle()))
+                .min_size(Vec2::new(66.0, 27.0))
+                .corner_radius(INNER_RADIUS),
+            )
             .on_hover_text("Click to type offset value")
             .on_hover_cursor(egui::CursorIcon::Text);
         if resp.clicked() {
@@ -574,6 +570,8 @@ pub fn offset_value_editor(
             ui.ctx().request_repaint();
         }
     }
+
+    ui.add_space(6.0);
 
     let timeout = Duration::from_secs(3);
     let mut confirm_at = ui

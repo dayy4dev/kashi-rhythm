@@ -354,11 +354,13 @@ pub fn build_activity(
         obj.insert("timestamps".to_owned(), stamps);
     }
 
-    let album_text = clip_text(&track.album)
-        .filter(|alb| normalize_name(alb) != normalize_name(&track.title))
-        .unwrap_or_else(|| "Kashi Rhythm".to_owned());
+    let large_text = if let Some(artist) = clip_text(&track.artist) {
+        clip_text(&format!("{title} - {artist}")).unwrap_or_else(|| title.clone())
+    } else {
+        title.clone()
+    };
 
-    let mut assets = json!({ "large_text": album_text });
+    let mut assets = json!({ "large_text": large_text });
     if cfg.show_cover
         && let Some(url) = meta
             .and_then(|m| m.cover_url.as_deref())
