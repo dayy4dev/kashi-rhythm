@@ -1,17 +1,35 @@
 # Kashi Rhythm
 
-Desktop lyrics overlay written in Rust, targeting Windows first with a modular `Platform`
-trait architecture prepared for a future Linux backend.
+Desktop lyrics overlay written in Rust for Windows, with a modular `Platform` trait architecture prepared for a future Linux backend.
+
+[![Release](https://img.shields.io/github/v/release/dayy4dev/kashi-rhythm)](https://github.com/dayy4dev/kashi-rhythm/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+## Download
+
+Grab the latest Windows x64 build from [GitHub Releases](https://github.com/dayy4dev/kashi-rhythm/releases/latest):
+
+- `KashiRhythm-Setup-vX.Y.Z.exe`: Windows installer (recommended, includes optional startup task and desktop shortcut).
+- `kashi-rhythm.exe`: Portable single-file executable.
+
+## Features
+
+- **Real-time desktop lyrics** synced via Windows SMTC, supporting LRC, YRC (word-by-word karaoke), and TTML sources with local cache.
+- **Multiple lyric providers**: NetEase, LRCLIB, LiriQo, and local sidecar/embedded lyrics (`.lrc`, ID3v2 `USLT`/`TXXX`, FLAC Vorbis comments).
+- **Romanization & translation**: Contextual Japanese romaji (`lindera` IPADIC via `mmap` with `wana_kana` fallback), Korean Hangul romanization, and lyrics translation.
+- **Dynamic Island Notch**: Album-art accent extraction with OKLab 2-stop gradients, audio-reactive waveform, and an independent scale setting (`Notch` tab).
+- **Screen Saver stage window**: Standard window accessible from the system tray with right-click controls (`Fullscreen`/`F11`, `Solid`/`Gradient`/`Cover` backgrounds, OLED drift, clock, track info, and idle auto-open). The desktop overlay hides automatically while Screen Saver is open.
+- **Settings panel**: Neutral Studio Dark and Light themes (following the Windows OS theme preference by default), live previews for Text FX, Notch, and Romanization, preset dirty-state tracking with save/discard confirmations, confirmation modals for destructive actions, and 7 UI languages.
+- **Game Zones & hotkeys**: Deadzone positioning enforced in Edit mode only, automatic fullscreen/topmost handling for games, and global keyboard shortcuts.
+- **Built-in updater**: Checks GitHub Releases (`dayy4dev/kashi-rhythm`) and supports both portable self-replace and silent installer updates.
 
 ## Workspace
 
-- `crates/kr-core`: pure Rust domain logic, `config.json` storage, LRC/YRC/TTML parsing, lyric cache, NetEase/LRCLIB/LiriQo providers, translation, contextual Japanese romaji (`lindera` IPADIC via `mmap` + `wana_kana` fallback), Korean Hangul romanization, animation curves, notch morph math, file IPC, and GitHub Releases updater.
-- `crates/kr-platform`: OS abstraction traits, Win32/WinRT backend (`windows`: SMTC, `UpdateLayeredWindow` software layers, hidden event/tray host, optional DX12 overlay, global hotkeys, foreground monitor, single-instance lock, Run on Startup), Linux backend stub (`linux`), and `noop` test backend.
+- `crates/kr-core`: pure Rust domain logic, `config.json` storage, LRC/YRC/TTML parsing, lyric cache, NetEase/LRCLIB/LiriQo providers, translation, Japanese romaji, Korean romanization, presets, profiles, animation curves, notch morph math, file IPC, and updater.
+- `crates/kr-platform`: OS abstraction traits, Win32/WinRT backend (`windows`: SMTC, `UpdateLayeredWindow` software layers, hidden event/tray host, Screen Saver host window, optional DX12 overlay, global hotkeys, OS theme detection, single-instance lock, Run on Startup), Linux stub (`linux`), and `noop` test backend.
 - `crates/kr-render`: default `software` renderer (`tiny-skia` + targeted `cosmic-text` fonts + 3-pass box blur on tight bounding boxes, with cached static notch backdrop) plus optional `gpu-wgpu` DX12 `DirectComposition` renderer with Dual Kawase WGSL blur/shadow/glow/outline and SDF Dynamic Island notch card.
-- `crates/kr-ui`: lazy-spawned `egui`/`eframe` settings panel (`--settings` child process; closing releases 100% of UI memory) with integrated borderless title bar, light/dark modes, presets, and i18n.
+- `crates/kr-ui`: lazy-spawned `egui`/`eframe` settings panel (`--settings` child process; closing releases UI memory) with integrated borderless title bar, OS-synced light/dark modes, presets, live previews, and i18n.
 - `crates/kr-app`: single binary entrypoint (`kashi-rhythm`).
-
-See [PLAN.md](PLAN.md) for the architectural notes and roadmap.
 
 ## Usage
 
@@ -36,6 +54,13 @@ See [PLAN.md](PLAN.md) for the architectural notes and roadmap.
 | Cycle animation style (`Kinetic` / `Karaoke` / `Simple`) | `Ctrl+Alt+S` |
 | Timing offset `+0.2 s` / `-0.2 s` | `Ctrl+Alt+Up` / `Ctrl+Alt+Down` |
 
+### Data Location & Environment Variables
+
+User data is stored in `%APPDATA%\KashiRhythm` (`config.json`, `presets.json`, `profiles.json`, `kashi-rhythm.log`, `cache`, `dict`).
+
+- `KR_DATA_DIR`: override the data directory.
+- `KR_DICT_DIR`: override the IPADIC dictionary directory.
+
 ### External IPADIC Dictionary & Feature Flags
 
 By default, `kashi-rhythm` loads Lindera's IPADIC dictionary via OS `mmap` instead of embedding ~45 MB inside the executable. It checks these locations in order and falls back to `wana_kana` for kana-only runs if none are present:
@@ -52,7 +77,7 @@ Optional Cargo features on `kashi-rhythm`:
 
 ## Measured Release Metrics (Windows, Intel UHD Graphics iGPU, 16 logical CPUs)
 
-Built with `cargo build --release --bin kashi-rhythm` (`opt-level = "s"`, `lto = "fat"`, `strip = true`):
+Measured with `cargo build --release --bin kashi-rhythm` (`opt-level = "s"`, `lto = "fat"`, `strip = true`):
 
 | Metric | Before (DX12 + `embed-ipadic`) | After (`software-render` + `mmap`) |
 | :--- | :--- | :--- |
@@ -73,3 +98,7 @@ cargo clippy -p kashi-rhythm --no-default-features --features gpu-wgpu -- -D war
 cargo test --workspace
 cargo test -p kr-core --features romaji-ipadic-mmap
 ```
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
