@@ -166,10 +166,16 @@ impl SettingsApp {
         let profiles_path = data_dir.join("profiles.json");
         let presets_path = data_dir.join("presets.json");
         let presets = PresetStore::load(&presets_path);
-        let cfg = Config::load_from_path(&cfg_path);
+        let platform = kr_platform::current_platform();
+        let has_saved_theme = std::fs::read_to_string(&cfg_path)
+            .ok()
+            .is_some_and(|text| text.contains("\"settings_dark\""));
+        let mut cfg = Config::load_from_path(&cfg_path);
+        if !has_saved_theme {
+            cfg.settings_dark = platform.system_prefers_dark().unwrap_or(true);
+        }
         let active_preset = presets.find_matching(&cfg);
         apply_theme(&cc.egui_ctx, cfg.settings_dark);
-        let platform = kr_platform::current_platform();
         let monitors = platform.monitors();
         let installed_fonts = platform.list_fonts();
         let detected_sources = fetch_media_sources();
@@ -246,12 +252,17 @@ impl SettingsApp {
         }
     }
 
-    fn execute_confirm_action(&mut self, action: ConfirmAction) {
+    fn execute_confirm_action(&mut self, action: ConfirmAction, ctx: &egui::Context) {
         match action {
             ConfirmAction::ResetDefaults => {
                 let keep_lang = self.cfg.lang.clone();
                 self.cfg = Config::default();
                 self.cfg.lang = keep_lang;
+                self.cfg.settings_dark = kr_platform::current_platform()
+                    .system_prefers_dark()
+                    .unwrap_or(true);
+                apply_visuals(ctx, self.cfg.settings_dark);
+                self.active_preset = None;
                 self.save_now();
                 self.status = "Defaults restored".to_owned();
                 self.status_error = false;
@@ -352,7 +363,7 @@ impl SettingsApp {
             });
         if confirmed {
             self.confirm_action = None;
-            self.execute_confirm_action(action);
+            self.execute_confirm_action(action, ui.ctx());
         } else if close {
             self.confirm_action = None;
         }

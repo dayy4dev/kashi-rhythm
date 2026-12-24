@@ -57,6 +57,32 @@ pub fn is_auto_start_enabled() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// Reads Windows app theme preference (`AppsUseLightTheme`: 0 = dark, 1 = light).
+pub fn system_prefers_dark() -> Option<bool> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "AppsUseLightTheme",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    if text.contains("0x0") {
+        Some(true)
+    } else if text.contains("0x1") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 pub fn set_auto_start_enabled(enabled: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let out = if enabled {

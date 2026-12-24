@@ -233,6 +233,9 @@ pub trait Platform {
     fn local_time_hh_mm(&self) -> Option<String> {
         None
     }
+    fn system_prefers_dark(&self) -> Option<bool> {
+        None
+    }
     fn create_media_session(&self) -> Result<Box<dyn MediaSession>, String>;
     fn create_foreground_monitor(&self) -> Box<dyn ForegroundMonitor>;
     fn create_hotkey_manager(&self) -> Box<dyn HotkeyManager>;

@@ -62,6 +62,10 @@ impl Platform for WindowsPlatform {
         Some(screensaver::local_time_hh_mm())
     }
 
+    fn system_prefers_dark(&self) -> Option<bool> {
+        overlay::system_prefers_dark()
+    }
+
     fn create_media_session(&self) -> Result<Box<dyn MediaSession>, String> {
         let session = smtc::SmtcMediaSession::open()?;
         Ok(Box::new(session))

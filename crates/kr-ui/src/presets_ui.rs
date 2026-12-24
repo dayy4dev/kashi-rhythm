@@ -11,9 +11,11 @@ pub(crate) enum PresetDialog {
     SaveAs {
         name: String,
         error: Option<String>,
+        switch_after: Option<String>,
     },
     ConfirmOverwrite {
         name: String,
+        switch_after: Option<String>,
     },
     ConfirmDelete {
         name: String,
@@ -26,18 +28,24 @@ pub(crate) enum PresetDialog {
     ConfirmSwitch {
         target: String,
     },
+    ConfirmSwitchCustom {
+        target: String,
+    },
 }
 
 fn inline_prompt_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space(10.0);
+    ui.add_space(12.0);
     egui::Frame::new()
         .fill(bg_base())
         .stroke(egui::Stroke::new(1.0, border_subtle()))
         .corner_radius(CONTROL_RADIUS)
-        .inner_margin(egui::Margin::symmetric(14, 10))
+        .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            add_contents(ui);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
+                add_contents(ui);
+            });
         });
 }
 
@@ -112,7 +120,7 @@ impl SettingsApp {
 
             ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                 let selected_label = match self.active_preset.as_deref() {
                     Some(name) if is_dirty => format!("{name} *"),
                     Some(name) => name.to_owned(),
@@ -138,6 +146,11 @@ impl SettingsApp {
                                         self.preset_dialog = PresetDialog::ConfirmSwitch {
                                             target: name.clone(),
                                         };
+                                    } else if !has_active {
+                                        // Warn when leaving unsaved Custom / Reset Defaults state.
+                                        self.preset_dialog = PresetDialog::ConfirmSwitchCustom {
+                                            target: name.clone(),
+                                        };
                                     } else {
                                         self.apply_preset(name);
                                     }
@@ -146,7 +159,6 @@ impl SettingsApp {
                         }
                     });
 
-                ui.add_space(2.0);
                 if ui
                     .add_enabled_ui(is_dirty, |ui| accent_button(ui, "Update"))
                     .inner
@@ -160,6 +172,7 @@ impl SettingsApp {
                     self.preset_dialog = PresetDialog::SaveAs {
                         name: String::new(),
                         error: None,
+                        switch_after: None,
                     };
                 }
 
@@ -205,9 +218,24 @@ impl SettingsApp {
 
         match self.preset_dialog.clone() {
             PresetDialog::None => {}
-            PresetDialog::SaveAs { mut name, error } => {
+            PresetDialog::SaveAs {
+                mut name,
+                error,
+                switch_after,
+            } => {
                 inline_prompt_frame(ui, |ui| {
+                    let heading = if let Some(ref target) = switch_after {
+                        format!("Save current settings before switching to \"{target}\":")
+                    } else {
+                        "Save current configuration as a new preset:".to_owned()
+                    };
+                    ui.label(
+                        egui::RichText::new(heading)
+                            .size(12.5)
+                            .color(text_primary()),
+                    );
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut name)
                                 .desired_width(220.0)
@@ -222,17 +250,27 @@ impl SettingsApp {
                                 next_dialog = Some(PresetDialog::SaveAs {
                                     name,
                                     error: Some("Preset name cannot be empty".to_owned()),
+                                    switch_after,
                                 });
                             } else if self.presets.presets.contains_key(&trimmed) {
-                                next_dialog =
-                                    Some(PresetDialog::ConfirmOverwrite { name: trimmed });
+                                next_dialog = Some(PresetDialog::ConfirmOverwrite {
+                                    name: trimmed,
+                                    switch_after,
+                                });
                             } else if self.save_preset_as(&trimmed, "Saved") {
+                                if let Some(target) = switch_after {
+                                    self.apply_preset(&target);
+                                }
                                 next_dialog = Some(PresetDialog::None);
                             }
                         } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
                         } else {
-                            next_dialog = Some(PresetDialog::SaveAs { name, error });
+                            next_dialog = Some(PresetDialog::SaveAs {
+                                name,
+                                error,
+                                switch_after,
+                            });
                         }
                     });
                     if let Some(PresetDialog::SaveAs {
@@ -240,17 +278,26 @@ impl SettingsApp {
                         ..
                     }) = next_dialog
                     {
-                        ui.add_space(4.0);
                         ui.label(egui::RichText::new(msg).size(12.0).color(danger_text()));
                     }
                 });
             }
-            PresetDialog::ConfirmOverwrite { name } => {
+            PresetDialog::ConfirmOverwrite { name, switch_after } => {
                 inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Preset \"{name}\" already exists. Overwrite it?"
+                        ))
+                        .size(12.5)
+                        .color(text_primary()),
+                    );
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("Preset \"{name}\" already exists. Overwrite it?"));
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                         if accent_button(ui, "Overwrite").clicked() {
                             if self.save_preset_as(&name, "Overwrote") {
+                                if let Some(target) = switch_after {
+                                    self.apply_preset(&target);
+                                }
                                 next_dialog = Some(PresetDialog::None);
                             }
                         } else if ghost_button(ui, "Cancel").clicked() {
@@ -261,8 +308,13 @@ impl SettingsApp {
             }
             PresetDialog::ConfirmDelete { name } => {
                 inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("Delete preset \"{name}\"?"))
+                            .size(12.5)
+                            .color(text_primary()),
+                    );
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("Delete preset \"{name}\"?"));
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                         if danger_ghost_button(ui, "Delete").clicked() {
                             if self.presets.delete(&name) {
                                 if let Err(err) = self.presets.save_atomic(&self.presets_path) {
@@ -289,7 +341,13 @@ impl SettingsApp {
                 error,
             } => {
                 inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("Rename preset \"{old}\":"))
+                            .size(12.5)
+                            .color(text_primary()),
+                    );
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut new_name)
                                 .desired_width(220.0)
@@ -337,7 +395,6 @@ impl SettingsApp {
                         ..
                     }) = next_dialog
                     {
-                        ui.add_space(4.0);
                         ui.label(egui::RichText::new(msg).size(12.0).color(danger_text()));
                     }
                 });
@@ -348,14 +405,47 @@ impl SettingsApp {
                     .clone()
                     .unwrap_or_else(|| "current preset".to_owned());
                 inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Save changes to \"{current}\" before switching to \"{target}\"?"
+                        ))
+                        .size(12.5)
+                        .color(text_primary()),
+                    );
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("Save changes to \"{current}\" before switching?"));
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                         if accent_button(ui, "Save & Switch").clicked() {
                             if let Some(active) = self.active_preset.clone() {
                                 self.save_preset_as(&active, "Updated");
                             }
                             self.apply_preset(&target);
                             next_dialog = Some(PresetDialog::None);
+                        } else if ghost_button(ui, "Discard & Switch").clicked() {
+                            self.apply_preset(&target);
+                            next_dialog = Some(PresetDialog::None);
+                        } else if ghost_button(ui, "Cancel").clicked() {
+                            next_dialog = Some(PresetDialog::None);
+                        }
+                    });
+                });
+            }
+            PresetDialog::ConfirmSwitchCustom { target } => {
+                inline_prompt_frame(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Your current custom settings are not saved as a preset. Save them before switching to \"{target}\"?"
+                        ))
+                        .size(12.5)
+                        .color(text_primary()),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                        if accent_button(ui, "Save As & Switch").clicked() {
+                            next_dialog = Some(PresetDialog::SaveAs {
+                                name: String::new(),
+                                error: None,
+                                switch_after: Some(target),
+                            });
                         } else if ghost_button(ui, "Discard & Switch").clicked() {
                             self.apply_preset(&target);
                             next_dialog = Some(PresetDialog::None);
