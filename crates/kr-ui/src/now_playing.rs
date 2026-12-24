@@ -168,88 +168,92 @@ impl NowPlayingCard {
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (cover_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
-                    if let Some(tex) = &self.cover_tex {
-                        ui.painter().image(
-                            tex.id(),
+                ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.horizontal(|ui| {
+                        let (cover_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
+                        if let Some(tex) = &self.cover_tex {
+                            ui.painter().image(
+                                tex.id(),
+                                cover_rect,
+                                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                        } else {
+                            ui.painter()
+                                .rect_filled(cover_rect, 5.0, surface_elevated());
+                        }
+                        ui.painter().rect_stroke(
                             cover_rect,
-                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
+                            5.0,
+                            Stroke::new(1.0, border_subtle()),
+                            egui::StrokeKind::Inside,
                         );
-                    } else {
-                        ui.painter()
-                            .rect_filled(cover_rect, 5.0, surface_elevated());
-                    }
-                    ui.painter().rect_stroke(
-                        cover_rect,
-                        5.0,
-                        Stroke::new(1.0, border_subtle()),
-                        egui::StrokeKind::Inside,
-                    );
-                    ui.add_space(2.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        let title = self.title.as_deref().unwrap_or("Nothing playing");
-                        let artist = self
-                            .artist
-                            .as_deref()
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or("Idle");
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(title).size(12.0).strong().color(
-                                if self.title.is_some() {
-                                    text_primary()
-                                } else {
-                                    text_muted()
-                                },
-                            ))
-                            .truncate(),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(artist).size(11.0).color(text_muted()),
-                            )
-                            .truncate(),
-                        );
+                        ui.add_space(2.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            let title = self.title.as_deref().unwrap_or("Nothing playing");
+                            let artist = self
+                                .artist
+                                .as_deref()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("Idle");
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(title).size(12.0).strong().color(
+                                        if self.title.is_some() {
+                                            text_primary()
+                                        } else {
+                                            text_muted()
+                                        },
+                                    ),
+                                )
+                                .truncate(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(artist).size(11.0).color(text_muted()),
+                                )
+                                .truncate(),
+                            );
+                        });
                     });
-                });
 
-                ui.add_space(8.0);
-                let line = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-                ui.painter().rect_filled(line, 0.0, border_subtle());
-                ui.add_space(8.0);
+                    ui.add_space(8.0);
+                    let line = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
+                    ui.painter().rect_filled(line, 0.0, border_subtle());
+                    ui.add_space(8.0);
 
-                ui.horizontal(|ui| {
-                    let status_label = if self.overlay_enabled {
-                        "Overlay active"
-                    } else {
-                        "Overlay hidden"
-                    };
-                    ui.label(
-                        egui::RichText::new(status_label)
-                            .size(11.0)
-                            .color(text_muted()),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let resp = toggle_switch(ui, &mut self.overlay_enabled, true);
-                        if resp.changed() {
-                            match send_overlay_enabled(data_dir, self.overlay_enabled) {
-                                Ok(()) => {
-                                    let msg = if self.overlay_enabled {
-                                        "Overlay shown"
-                                    } else {
-                                        "Overlay hidden"
-                                    };
-                                    feedback = Some((msg.to_owned(), false));
-                                }
-                                Err(err) => {
-                                    feedback =
-                                        Some((format!("Overlay toggle failed: {err}"), true));
+                    ui.horizontal(|ui| {
+                        let status_label = if self.overlay_enabled {
+                            "Overlay active"
+                        } else {
+                            "Overlay hidden"
+                        };
+                        ui.label(
+                            egui::RichText::new(status_label)
+                                .size(11.0)
+                                .color(text_muted()),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let resp = toggle_switch(ui, &mut self.overlay_enabled, true);
+                            if resp.changed() {
+                                match send_overlay_enabled(data_dir, self.overlay_enabled) {
+                                    Ok(()) => {
+                                        let msg = if self.overlay_enabled {
+                                            "Overlay shown"
+                                        } else {
+                                            "Overlay hidden"
+                                        };
+                                        feedback = Some((msg.to_owned(), false));
+                                    }
+                                    Err(err) => {
+                                        feedback =
+                                            Some((format!("Overlay toggle failed: {err}"), true));
+                                    }
                                 }
                             }
-                        }
+                        });
                     });
                 });
             });

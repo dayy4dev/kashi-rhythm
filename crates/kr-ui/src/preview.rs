@@ -1,8 +1,10 @@
 use std::time::Instant;
 
 use egui::{ColorImage, TextureHandle, TextureOptions};
-use kr_core::config::Config;
+use kr_core::config::{AnimationStyle, Config, DisplayMode, Position};
+use kr_core::lyrics::model::Line;
 use kr_core::notch::compute_notch_frame;
+use kr_core::stage::Stage;
 use kr_render::{NotchInput, SoftwareRenderer};
 
 pub(crate) struct LiveNotchPreview {
@@ -92,5 +94,122 @@ impl LiveNotchPreview {
             }
         };
         Some((tex, egui::vec2(layer.width as f32, layer.height as f32)))
+    }
+}
+
+pub(crate) struct LiveTextFxPreview {
+    renderer: SoftwareRenderer,
+    stage: Stage,
+    last_key: String,
+    last_cover_rev: u64,
+    tex: Option<TextureHandle>,
+    tex_size: egui::Vec2,
+}
+
+impl LiveTextFxPreview {
+    pub(crate) fn new() -> Self {
+        Self {
+            renderer: SoftwareRenderer::new(680, 140, 1.0),
+            stage: Stage::default(),
+            last_key: String::new(),
+            last_cover_rev: u64::MAX,
+            tex: None,
+            tex_size: egui::vec2(680.0, 140.0),
+        }
+    }
+
+    pub(crate) fn render(
+        &mut self,
+        ctx: &egui::Context,
+        cfg: &Config,
+        sample: &str,
+        cover_bytes: Option<&[u8]>,
+        cover_rev: u64,
+    ) -> Option<(TextureHandle, egui::Vec2)> {
+        if cover_rev != self.last_cover_rev {
+            self.last_cover_rev = cover_rev;
+            self.renderer.set_cover(cover_bytes, cfg.card.blur_radius);
+        }
+        let key = format!(
+            "{sample}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            cfg.font,
+            cfg.color.as_str(),
+            cfg.shadow.enabled,
+            (cfg.shadow.opacity * 100.0).round() as i32,
+            (cfg.shadow.blur * 100.0).round() as i32,
+            cfg.shadow.offset_x,
+            cfg.shadow.offset_y,
+            cfg.shadow.color.to_hex(),
+            cfg.glow.enabled,
+            (cfg.glow.intensity * 100.0).round() as i32,
+            cfg.outline.enabled,
+            (cfg.outline.width * 100.0).round() as i32,
+            cfg.outline.color.to_hex(),
+            cover_rev,
+            (cfg.scale * 100.0).round() as i32,
+        );
+        if key == self.last_key
+            && let Some(tex) = &self.tex
+        {
+            return Some((tex.clone(), self.tex_size));
+        }
+        self.last_key = key;
+
+        let mut pcfg = cfg.clone();
+        pcfg.mode = DisplayMode::Classic;
+        pcfg.position = Position::Center;
+        pcfg.style = AnimationStyle::Simple;
+        pcfg.scale = cfg.scale.clamp(0.75, 1.15);
+        pcfg.column_custom = true;
+        pcfg.column_x = 0.05;
+        pcfg.column_y = 0.16;
+        pcfg.column_width = 0.90;
+        pcfg.romaji.enabled = false;
+        pcfg.translation.enabled = false;
+        pcfg.particles = false;
+        pcfg.beat_text = false;
+        pcfg.title_drop = kr_core::config::TitleDropMode::Never;
+
+        let line = Line::new(0.0, sample);
+        let lines = [line];
+        self.renderer.clear_stage_cache();
+        self.stage.reset_layout();
+        let layer = self.renderer.render_stage_lyrics(
+            &pcfg,
+            &lines,
+            &mut self.stage,
+            1.0,
+            0.5,
+            1.0,
+            None,
+        )?;
+
+        let w = layer.width as usize;
+        let h = layer.height as usize;
+        let mut rgba = vec![0u8; w * h * 4];
+        for (src, dst) in layer
+            .bgra_premul
+            .chunks_exact(4)
+            .zip(rgba.chunks_exact_mut(4))
+        {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+        let img = ColorImage::from_rgba_premultiplied([w, h], &rgba);
+        self.tex_size = egui::vec2(layer.width as f32, layer.height as f32);
+        let tex = match self.tex.as_mut() {
+            Some(existing) => {
+                existing.set(img, TextureOptions::LINEAR);
+                existing.clone()
+            }
+            None => {
+                let handle = ctx.load_texture("kr_real_fx_preview", img, TextureOptions::LINEAR);
+                self.tex = Some(handle.clone());
+                handle
+            }
+        };
+        Some((tex, self.tex_size))
     }
 }

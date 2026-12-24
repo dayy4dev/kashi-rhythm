@@ -77,6 +77,7 @@ pub(crate) struct SettingsApp {
     pub(crate) updates: updates::UpdatesState,
     now_playing: now_playing::NowPlayingCard,
     notch_preview: preview::LiveNotchPreview,
+    text_fx_preview: preview::LiveTextFxPreview,
     pub(crate) tab: Tab,
     pub(crate) dirty_since: Option<Instant>,
     pub(crate) status: String,
@@ -128,6 +129,7 @@ impl SettingsApp {
             updates,
             now_playing,
             notch_preview: preview::LiveNotchPreview::new(),
+            text_fx_preview: preview::LiveTextFxPreview::new(),
             tab: Tab::General,
             dirty_since: None,
             status: "Saved to config.json".to_owned(),
@@ -411,91 +413,103 @@ impl eframe::App for SettingsApp {
                     });
             });
 
-        // Centered scrollable workspace content.
+        // Centered scrollable workspace content (uses f32 spacing to avoid Margin i8 overflow).
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(bg_base())
-                    .inner_margin(egui::Margin::symmetric(28, 6)),
+                    .inner_margin(egui::Margin {
+                        left: 28,
+                        right: 28,
+                        top: 8,
+                        bottom: 0,
+                    }),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let max_w = 820.0_f32;
+                    let max_w = 1040.0_f32;
                     let avail = ui.available_width();
-                    let pad_x = ((avail - max_w) * 0.5).max(0.0);
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: pad_x as i8,
-                            right: pad_x as i8,
-                            top: 4,
-                            bottom: 24,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width((avail - pad_x * 2.0).max(200.0));
-                            // Single page header (no duplicate breadcrumb).
-                            ui.label(
-                                egui::RichText::new(self.tab_title(self.tab))
-                                    .size(22.0)
-                                    .strong()
-                                    .color(text_primary()),
-                            );
-                            ui.add_space(2.0);
-                            ui.label(
-                                egui::RichText::new(self.tab.subtitle())
-                                    .size(12.5)
-                                    .color(text_muted()),
-                            );
-                            ui.add_space(18.0);
+                    let content_w = avail.min(max_w).max(200.0);
+                    let pad_x = ((avail - content_w) * 0.5).max(0.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        if pad_x > 0.0 {
+                            ui.add_space(pad_x);
+                        }
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(content_w, 0.0),
+                            egui::Layout::top_down(egui::Align::LEFT),
+                            |ui| {
+                                ui.set_width(content_w);
+                                // Generous top breathing room above page title.
+                                ui.add_space(18.0);
+                                ui.label(
+                                    egui::RichText::new(self.tab_title(self.tab))
+                                        .size(22.0)
+                                        .strong()
+                                        .color(text_primary()),
+                                );
+                                ui.add_space(3.0);
+                                ui.label(
+                                    egui::RichText::new(self.tab.subtitle())
+                                        .size(12.5)
+                                        .color(text_muted()),
+                                );
+                                ui.add_space(18.0);
 
-                            match self.tab {
-                                Tab::General => self.render_general(ui),
-                                Tab::TextFx => self.render_text_fx(ui),
-                                Tab::Language => self.render_language(ui),
-                                Tab::CoverCard => self.render_cover_card(ui),
-                                Tab::ScreenSaver => self.render_screensaver(ui),
-                                Tab::Sources => self.render_sources(ui),
-                                Tab::Zones => {
-                                    let mut saved = None;
-                                    section_card(ui, tr.game_zones_title, |ui| {
-                                        saved = self.zone_editor.show(
-                                            ui,
-                                            &self.data_dir,
-                                            &self.profiles_path,
-                                        );
-                                    });
-                                    if let Some(msg) = saved {
-                                        self.status_error = msg.contains("failed");
-                                        self.status = msg;
+                                match self.tab {
+                                    Tab::General => self.render_general(ui),
+                                    Tab::TextFx => self.render_text_fx(ui),
+                                    Tab::Language => self.render_language(ui),
+                                    Tab::CoverCard => self.render_cover_card(ui),
+                                    Tab::ScreenSaver => self.render_screensaver(ui),
+                                    Tab::Sources => self.render_sources(ui),
+                                    Tab::Zones => {
+                                        let mut saved = None;
+                                        section_card(ui, tr.game_zones_title, |ui| {
+                                            saved = self.zone_editor.show(
+                                                ui,
+                                                &self.data_dir,
+                                                &self.profiles_path,
+                                            );
+                                        });
+                                        if let Some(msg) = saved {
+                                            self.status_error = msg.contains("failed");
+                                            self.status = msg;
+                                        }
                                     }
-                                }
-                                Tab::CyberLogs => {
-                                    let mut changed = false;
-                                    let mut feedback = None;
-                                    section_card(ui, "Updates", |ui| {
-                                        let res =
-                                            self.updates.show(ui, &mut self.cfg.auto_update_check);
-                                        changed = res.0;
-                                        feedback = res.1;
-                                    });
-                                    if changed {
-                                        self.mark_dirty();
-                                    }
-                                    if let Some((msg, err)) = feedback {
-                                        self.status = msg;
-                                        self.status_error = err;
-                                    }
-                                    ui.add_space(14.0);
-                                    section_card(ui, tr.logs_title, |ui| {
-                                        if let Some((msg, err)) =
-                                            self.logs_panel.show(ui, &self.data_dir)
-                                        {
+                                    Tab::CyberLogs => {
+                                        let mut changed = false;
+                                        let mut feedback = None;
+                                        section_card(ui, "Updates", |ui| {
+                                            let res = self
+                                                .updates
+                                                .show(ui, &mut self.cfg.auto_update_check);
+                                            changed = res.0;
+                                            feedback = res.1;
+                                        });
+                                        if changed {
+                                            self.mark_dirty();
+                                        }
+                                        if let Some((msg, err)) = feedback {
                                             self.status = msg;
                                             self.status_error = err;
                                         }
-                                    });
+                                        ui.add_space(14.0);
+                                        section_card(ui, tr.logs_title, |ui| {
+                                            if let Some((msg, err)) =
+                                                self.logs_panel.show(ui, &self.data_dir)
+                                            {
+                                                self.status = msg;
+                                                self.status_error = err;
+                                            }
+                                        });
+                                    }
                                 }
-                            }
-                        });
+                                ui.add_space(24.0);
+                            },
+                        );
+                    });
                 });
             });
 
