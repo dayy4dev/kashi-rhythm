@@ -125,6 +125,8 @@ impl DiscordHandle {
             position_secs: position_secs.max(0.0),
             playing: t.playing,
             observed_at_ms: now_ms,
+            app_id: t.app_id.clone(),
+            site: t.site.clone(),
         });
         let (lock, cvar) = &*self.shared;
         if let Ok(mut guard) = lock.lock() {
@@ -185,6 +187,23 @@ fn send_activity(
     pipe.write_all(&frame)?;
     let (op, body) = read_frame(pipe)?;
     validate_reply_frame(op, &body)
+}
+
+fn lookup_meta(
+    lookup: &mut CoverLookup,
+    track: Option<&PresenceTrack>,
+    cfg: &DiscordSettings,
+) -> Option<kr_core::discord::TrackMeta> {
+    let t = track?;
+    if !t.playing && cfg.clear_on_pause {
+        return None;
+    }
+    let need_duration = t.duration_secs <= 0.0;
+    if cfg.show_cover || cfg.show_song_button || need_duration {
+        lookup.lookup(&t.title, &t.artist)
+    } else {
+        None
+    }
 }
 
 fn set_status(dir: &Path, prev: &mut String, next: &str) {
@@ -265,15 +284,8 @@ fn run_worker(shared: Arc<(Mutex<DiscordShared>, Condvar)>, data_dir: PathBuf) {
             }
         }
 
-        let cover_url = if cfg.show_cover {
-            track
-                .as_ref()
-                .filter(|t| t.playing || !cfg.clear_on_pause)
-                .and_then(|t| cover_lookup.lookup(&t.title, &t.artist))
-        } else {
-            None
-        };
-        let activity = build_activity(track.as_ref(), cover_url.as_deref(), &cfg);
+        let meta = lookup_meta(&mut cover_lookup, track.as_ref(), &cfg);
+        let activity = build_activity(track.as_ref(), meta.as_ref(), &cfg);
 
         if has_sent && same_activity(last_sent.as_ref(), activity.as_ref()) {
             continue;
@@ -301,15 +313,8 @@ fn run_worker(shared: Arc<(Mutex<DiscordShared>, Condvar)>, data_dir: PathBuf) {
         if stop_now {
             break;
         }
-        let cover_now = if cfg_now.show_cover {
-            track_now
-                .as_ref()
-                .filter(|t| t.playing || !cfg_now.clear_on_pause)
-                .and_then(|t| cover_lookup.lookup(&t.title, &t.artist))
-        } else {
-            None
-        };
-        let activity_now = build_activity(track_now.as_ref(), cover_now.as_deref(), &cfg_now);
+        let meta_now = lookup_meta(&mut cover_lookup, track_now.as_ref(), &cfg_now);
+        let activity_now = build_activity(track_now.as_ref(), meta_now.as_ref(), &cfg_now);
 
         if let Some(ref mut active_pipe) = pipe {
             match send_activity(active_pipe.as_mut(), activity_now.as_ref()) {

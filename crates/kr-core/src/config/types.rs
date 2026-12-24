@@ -520,6 +520,7 @@ pub struct DiscordSettings {
     pub enabled: bool,
     pub client_id: String,
     pub show_cover: bool,
+    pub show_song_button: bool,
     pub show_button: bool,
     pub clear_on_pause: bool,
 }
@@ -530,6 +531,7 @@ impl Default for DiscordSettings {
             enabled: false,
             client_id: String::new(),
             show_cover: true,
+            show_song_button: true,
             show_button: true,
             clear_on_pause: true,
         }

@@ -40,6 +40,17 @@ pub struct PresenceTrack {
     pub position_secs: f64,
     pub playing: bool,
     pub observed_at_ms: i64,
+    pub app_id: String,
+    pub site: String,
+}
+
+/// Optional track metadata fetched from public Deezer / iTunes APIs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackMeta {
+    pub cover_url: Option<String>,
+    pub track_url: Option<String>,
+    pub track_source: Option<&'static str>,
+    pub duration_secs: Option<f64>,
 }
 
 impl PresenceTrack {
@@ -169,10 +180,73 @@ fn primary_artist(raw: &str) -> String {
     trimmed[..end].trim().to_owned()
 }
 
+fn resolve_song_button(
+    track: &PresenceTrack,
+    meta: Option<&TrackMeta>,
+) -> Option<(&'static str, String)> {
+    let query_raw = format!("{} {}", track.artist.trim(), track.title.trim())
+        .trim()
+        .to_owned();
+    if query_raw.is_empty() {
+        return None;
+    }
+    let encoded = urlencoding::encode(&query_raw);
+    let site = track.site.to_ascii_lowercase();
+    let app = track.app_id.to_ascii_lowercase();
+
+    let (label, url) = if (site == "deezer" || app.contains("deezer"))
+        && let Some(link) = meta
+            .and_then(|m| m.track_url.as_deref())
+            .filter(|u| u.starts_with("https://www.deezer.com/"))
+    {
+        ("Listen on Deezer", link.to_owned())
+    } else if (site == "applemusic" || app.contains("apple"))
+        && let Some(link) = meta
+            .and_then(|m| m.track_url.as_deref())
+            .filter(|u| u.starts_with("https://music.apple.com/"))
+    {
+        ("Listen on Apple Music", link.to_owned())
+    } else if site == "spotify" || app.contains("spotify") {
+        (
+            "Listen on Spotify",
+            format!("https://open.spotify.com/search/{encoded}"),
+        )
+    } else if site == "ytmusic" || app.contains("ytm") || app.contains("youtube music") {
+        (
+            "Listen on YT Music",
+            format!("https://music.youtube.com/search?q={encoded}"),
+        )
+    } else if site == "youtube" {
+        (
+            "Listen on YouTube",
+            format!("https://www.youtube.com/results?search_query={encoded}"),
+        )
+    } else if let Some(m) = meta
+        && let Some(link) = m.track_url.as_deref().filter(|u| u.starts_with("https://"))
+    {
+        let lbl = match m.track_source {
+            Some("Apple Music") => "Listen on Apple Music",
+            _ => "Listen on Deezer",
+        };
+        (lbl, link.to_owned())
+    } else {
+        (
+            "Find Song",
+            format!("https://music.youtube.com/search?q={encoded}"),
+        )
+    };
+
+    if url.len() <= 512 && label.len() <= 32 {
+        Some((label, url))
+    } else {
+        None
+    }
+}
+
 /// Builds a `SET_ACTIVITY` activity payload, or `None` when presence should be cleared.
 pub fn build_activity(
     track: Option<&PresenceTrack>,
-    cover_url: Option<&str>,
+    meta: Option<&TrackMeta>,
     cfg: &DiscordSettings,
 ) -> Option<Value> {
     let track = track?;
@@ -194,8 +268,15 @@ pub fn build_activity(
         let pos_ms = (track.position_secs.max(0.0) * 1000.0).round() as i64;
         let start_ms = track.observed_at_ms.saturating_sub(pos_ms);
         let mut stamps = json!({ "start": start_ms });
-        if track.duration_secs.is_finite() && track.duration_secs > 0.0 {
-            let end_ms = start_ms.saturating_add((track.duration_secs * 1000.0).round() as i64);
+        let duration_secs = if track.duration_secs.is_finite() && track.duration_secs > 0.0 {
+            track.duration_secs
+        } else {
+            meta.and_then(|m| m.duration_secs)
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .unwrap_or(0.0)
+        };
+        if duration_secs > 0.0 {
+            let end_ms = start_ms.saturating_add((duration_secs * 1000.0).round() as i64);
             stamps
                 .as_object_mut()
                 .expect("object")
@@ -210,7 +291,9 @@ pub fn build_activity(
 
     let mut assets = json!({ "large_text": album_text });
     if cfg.show_cover
-        && let Some(url) = cover_url.filter(|u| u.starts_with("https://"))
+        && let Some(url) = meta
+            .and_then(|m| m.cover_url.as_deref())
+            .filter(|u| u.starts_with("https://"))
     {
         assets
             .as_object_mut()
@@ -219,11 +302,17 @@ pub fn build_activity(
     }
     obj.insert("assets".to_owned(), assets);
 
-    if cfg.show_button {
-        obj.insert(
-            "buttons".to_owned(),
-            json!([{ "label": "Kashi Rhythm", "url": KASHI_RHYTHM_REPO_URL }]),
-        );
+    let mut buttons = Vec::with_capacity(2);
+    if cfg.show_song_button
+        && let Some((label, url)) = resolve_song_button(track, meta)
+    {
+        buttons.push(json!({ "label": label, "url": url }));
+    }
+    if cfg.show_button && buttons.len() < 2 {
+        buttons.push(json!({ "label": "Kashi Rhythm", "url": KASHI_RHYTHM_REPO_URL }));
+    }
+    if !buttons.is_empty() {
+        obj.insert("buttons".to_owned(), Value::Array(buttons));
     }
 
     Some(activity)
@@ -326,10 +415,10 @@ pub fn validate_reply_frame(op: u32, body: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Bounded in-memory cover URL resolver backed by public Deezer and iTunes endpoints.
+/// Bounded in-memory cover, link, and duration resolver backed by Deezer and iTunes.
 pub struct CoverLookup {
     agent: ureq::Agent,
-    cache: HashMap<String, Option<String>>,
+    cache: HashMap<String, Option<TrackMeta>>,
     order: VecDeque<String>,
 }
 
@@ -353,7 +442,7 @@ impl CoverLookup {
         }
     }
 
-    pub fn lookup(&mut self, title: &str, artist: &str) -> Option<String> {
+    pub fn lookup(&mut self, title: &str, artist: &str) -> Option<TrackMeta> {
         let song = strip_title_annotations(title);
         if song.is_empty() {
             return None;
@@ -389,7 +478,7 @@ impl CoverLookup {
         resp.body_mut().read_json::<Value>().ok()
     }
 
-    fn query_deezer(&self, song: &str, singer: &str) -> Option<String> {
+    fn query_deezer(&self, song: &str, singer: &str) -> Option<TrackMeta> {
         let q = format!("{singer} {song}").trim().to_owned();
         let url = format!("{DEEZER_SEARCH_URL}?q={}&limit=8", urlencoding::encode(&q));
         let data = self.get_json(&url)?;
@@ -405,19 +494,34 @@ impl CoverLookup {
             if !singer.is_empty() && !names_match(singer, item_artist) {
                 continue;
             }
-            let art = item
+            let cover_url = item
                 .pointer("/album/cover_big")
                 .or_else(|| item.pointer("/album/cover_xl"))
                 .and_then(Value::as_str)
-                .unwrap_or("");
-            if art.starts_with("https://") {
-                return Some(art.to_owned());
+                .filter(|u| u.starts_with("https://"))
+                .map(str::to_owned);
+            let track_url = item
+                .get("link")
+                .and_then(Value::as_str)
+                .filter(|u| u.starts_with("https://"))
+                .map(str::to_owned);
+            let duration_secs = item
+                .get("duration")
+                .and_then(Value::as_f64)
+                .filter(|d| *d > 0.0);
+            if cover_url.is_some() || track_url.is_some() || duration_secs.is_some() {
+                return Some(TrackMeta {
+                    cover_url,
+                    track_url,
+                    track_source: Some("Deezer"),
+                    duration_secs,
+                });
             }
         }
         None
     }
 
-    fn query_itunes(&self, song: &str, singer: &str) -> Option<String> {
+    fn query_itunes(&self, song: &str, singer: &str) -> Option<TrackMeta> {
         let term = format!("{singer} {song}").trim().to_owned();
         let url = format!(
             "{ITUNES_SEARCH_URL}?term={}&media=music&entity=song&limit=8",
@@ -433,12 +537,28 @@ impl CoverLookup {
             if !singer.is_empty() && !names_match(singer, item_artist) {
                 continue;
             }
-            let art = item
+            let cover_url = item
                 .get("artworkUrl100")
                 .and_then(Value::as_str)
-                .unwrap_or("");
-            if art.starts_with("https://") {
-                return Some(art.replace("100x100bb", "512x512bb"));
+                .filter(|u| u.starts_with("https://"))
+                .map(|u| u.replace("100x100bb", "512x512bb"));
+            let track_url = item
+                .get("trackViewUrl")
+                .and_then(Value::as_str)
+                .filter(|u| u.starts_with("https://"))
+                .map(str::to_owned);
+            let duration_secs = item
+                .get("trackTimeMillis")
+                .and_then(Value::as_f64)
+                .map(|ms| ms / 1000.0)
+                .filter(|d| *d > 0.0);
+            if cover_url.is_some() || track_url.is_some() || duration_secs.is_some() {
+                return Some(TrackMeta {
+                    cover_url,
+                    track_url,
+                    track_source: Some("Apple Music"),
+                    duration_secs,
+                });
             }
         }
         None
@@ -505,18 +625,46 @@ mod tests {
             position_secs: 30.0,
             playing: true,
             observed_at_ms: 1_700_000_030_000,
+            app_id: "Spotify.exe".to_owned(),
+            site: String::new(),
+        };
+        let meta = TrackMeta {
+            cover_url: Some("https://cdn.example.com/a.jpg".to_owned()),
+            track_url: Some("https://www.deezer.com/track/42".to_owned()),
+            track_source: Some("Deezer"),
+            duration_secs: Some(215.0),
         };
         let mut t2 = t1.clone();
         t2.observed_at_ms += 1_500;
 
-        let a1 = build_activity(Some(&t1), Some("https://cdn.example.com/a.jpg"), &cfg);
-        let a2 = build_activity(Some(&t2), Some("https://cdn.example.com/a.jpg"), &cfg);
+        let a1 = build_activity(Some(&t1), Some(&meta), &cfg);
+        let a2 = build_activity(Some(&t2), Some(&meta), &cfg);
         assert!(same_activity(a1.as_ref(), a2.as_ref()));
+
+        let buttons = a1
+            .as_ref()
+            .and_then(|v| v.get("buttons"))
+            .and_then(Value::as_array)
+            .expect("buttons");
+        assert_eq!(buttons.len(), 2);
+        assert_eq!(buttons[0]["label"], "Listen on Spotify");
+        assert_eq!(buttons[1]["label"], "Kashi Rhythm");
 
         let mut t3 = t1.clone();
         t3.observed_at_ms += 5_000;
-        let a3 = build_activity(Some(&t3), Some("https://cdn.example.com/a.jpg"), &cfg);
+        let a3 = build_activity(Some(&t3), Some(&meta), &cfg);
         assert!(!same_activity(a1.as_ref(), a3.as_ref()));
+
+        let mut no_dur = t1.clone();
+        no_dur.duration_secs = 0.0;
+        no_dur.app_id = "chrome.exe".to_owned();
+        let fallback_act = build_activity(Some(&no_dur), Some(&meta), &cfg).expect("fallback");
+        assert!(fallback_act.pointer("/timestamps/end").is_some());
+        assert_eq!(fallback_act["buttons"][0]["label"], "Listen on Deezer");
+        assert_eq!(
+            fallback_act["buttons"][0]["url"],
+            "https://www.deezer.com/track/42"
+        );
 
         let mut paused = t1;
         paused.playing = false;

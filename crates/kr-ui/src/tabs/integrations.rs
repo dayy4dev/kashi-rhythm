@@ -98,6 +98,15 @@ impl SettingsApp {
                 ui.add_space(10.0);
                 changed |= toggle_row(
                     ui,
+                    &mut self.cfg.discord.show_song_button,
+                    "Show song link button",
+                    Some(
+                        "Uses direct Deezer/Apple Music links when available, or search links for Spotify and YouTube.",
+                    ),
+                );
+                ui.add_space(10.0);
+                changed |= toggle_row(
+                    ui,
                     &mut self.cfg.discord.show_button,
                     "Show Kashi Rhythm link button",
                     Some("Adds a profile button opening the GitHub repository."),
@@ -119,7 +128,7 @@ impl SettingsApp {
                     .color(text_muted()),
             );
             ui.add_space(6.0);
-            preview_stage_frame(ui, 92.0, |ui| {
+            preview_stage_frame(ui, 118.0, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
                     let (art_rect, _) =
@@ -173,7 +182,28 @@ impl SettingsApp {
                                 .size(12.0)
                                 .color(egui::Color32::from_rgb(0xB8, 0xBE, 0xC8)),
                         );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let time_col = egui::Color32::from_rgb(0x9E, 0xA4, 0xB2);
+                            ui.label(egui::RichText::new("0:42").size(10.5).color(time_col));
+                            let bar_w = (ui.available_width() - 40.0).clamp(80.0, 220.0);
+                            let (bar_rect, _) = ui
+                                .allocate_exact_size(egui::vec2(bar_w, 4.0), egui::Sense::hover());
+                            ui.painter().rect_filled(
+                                bar_rect,
+                                2.0,
+                                egui::Color32::from_white_alpha(38),
+                            );
+                            let fill_rect = egui::Rect::from_min_size(
+                                bar_rect.min,
+                                egui::vec2(bar_rect.width() * 0.34, bar_rect.height()),
+                            );
+                            ui.painter().rect_filled(fill_rect, 2.0, title_col);
+                            ui.label(egui::RichText::new("3:35").size(10.5).color(time_col));
+                        });
                         if !self.cfg.discord.clear_on_pause {
+                            ui.add_space(2.0);
                             ui.label(
                                 egui::RichText::new("Stays visible while paused")
                                     .size(11.0)
@@ -181,9 +211,13 @@ impl SettingsApp {
                             );
                         }
                     });
+                });
 
-                    if self.cfg.discord.show_button {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.cfg.discord.show_song_button || self.cfg.discord.show_button {
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let draw_btn = |ui: &mut egui::Ui, label: &str| {
                             egui::Frame::new()
                                 .fill(egui::Color32::from_rgb(0x2B, 0x2D, 0x31))
                                 .stroke(egui::Stroke::new(1.0, egui::Color32::from_white_alpha(24)))
@@ -191,14 +225,18 @@ impl SettingsApp {
                                 .inner_margin(egui::Margin::symmetric(12, 6))
                                 .show(ui, |ui| {
                                     ui.label(
-                                        egui::RichText::new("Kashi Rhythm")
-                                            .size(11.5)
-                                            .color(PREVIEW_INK),
+                                        egui::RichText::new(label).size(11.5).color(PREVIEW_INK),
                                     );
                                 });
-                        });
-                    }
-                });
+                        };
+                        if self.cfg.discord.show_song_button {
+                            draw_btn(ui, "Listen on Spotify");
+                        }
+                        if self.cfg.discord.show_button {
+                            draw_btn(ui, "Kashi Rhythm");
+                        }
+                    });
+                }
             });
         });
 

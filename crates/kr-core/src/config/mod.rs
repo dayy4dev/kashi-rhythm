@@ -265,6 +265,7 @@ mod tests {
         cfg.discord.enabled = true;
         cfg.discord.client_id = "  123456789012345678  ".to_owned();
         cfg.discord.show_cover = false;
+        cfg.discord.show_song_button = false;
         cfg.discord.show_button = true;
         cfg.discord.clear_on_pause = false;
         cfg.clamp();
