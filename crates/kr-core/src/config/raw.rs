@@ -3,9 +3,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AnimationStyle, ColorMode, Config, CoverCardSettings, DisplayMode, GlowSettings, HeldStyle,
-    LyricSource, OutlineSettings, Position, RgbColor, RomajiSettings, ScreensaverBgMode,
-    ScreensaverSettings, ShadowSettings, TitleDropMode, TranslationSettings, TranslationTarget,
+    AnimationStyle, ColorMode, Config, CoverCardSettings, DiscordSettings, DisplayMode,
+    GlowSettings, HeldStyle, LyricSource, OutlineSettings, Position, RgbColor, RomajiSettings,
+    ScreensaverBgMode, ScreensaverSettings, ShadowSettings, TitleDropMode, TranslationSettings,
+    TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -87,6 +88,11 @@ pub(super) struct RawConfig {
     screensaver_show_track: bool,
     screensaver_exit_on_input: bool,
     screensaver_auto_idle_mins: u32,
+    discord_enabled: bool,
+    discord_client_id: String,
+    discord_show_cover: bool,
+    discord_show_button: bool,
+    discord_clear_on_pause: bool,
     hotkeys: BTreeMap<String, String>,
 }
 
@@ -175,6 +181,11 @@ impl From<&Config> for RawConfig {
             screensaver_show_track: c.screensaver.show_track,
             screensaver_exit_on_input: c.screensaver.exit_on_input,
             screensaver_auto_idle_mins: c.screensaver.auto_idle_mins,
+            discord_enabled: c.discord.enabled,
+            discord_client_id: c.discord.client_id.clone(),
+            discord_show_cover: c.discord.show_cover,
+            discord_show_button: c.discord.show_button,
+            discord_clear_on_pause: c.discord.clear_on_pause,
             hotkeys: c.hotkeys.clone(),
         }
     }
@@ -288,6 +299,13 @@ impl From<RawConfig> for Config {
                 show_track: r.screensaver_show_track,
                 exit_on_input: r.screensaver_exit_on_input,
                 auto_idle_mins: r.screensaver_auto_idle_mins,
+            },
+            discord: DiscordSettings {
+                enabled: r.discord_enabled,
+                client_id: r.discord_client_id,
+                show_cover: r.discord_show_cover,
+                show_button: r.discord_show_button,
+                clear_on_pause: r.discord_clear_on_pause,
             },
             hotkeys: r.hotkeys,
         };

@@ -228,6 +228,12 @@ pub trait BeatListener: Send {
     fn poll_beat(&mut self) -> Option<f32>;
 }
 
+/// Framed transport over Discord's local IPC named pipe or Unix socket.
+pub trait DiscordIpcTransport: Send {
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), String>;
+    fn read_exact(&mut self, buf: &mut [u8]) -> Result<(), String>;
+}
+
 /// Lightweight bitmap-backed overlay layer presented via per-pixel alpha
 /// (e.g. Win32 `UpdateLayeredWindow`) without a GPU swapchain.
 pub trait SoftwareLayer {
@@ -275,6 +281,9 @@ pub trait Platform {
     fn create_foreground_monitor(&self) -> Box<dyn ForegroundMonitor>;
     fn create_hotkey_manager(&self) -> Box<dyn HotkeyManager>;
     fn create_beat_listener(&self) -> Result<Box<dyn BeatListener>, String>;
+    fn open_discord_ipc(&self) -> Result<Box<dyn DiscordIpcTransport>, String> {
+        Err("Discord IPC not supported on this platform".to_owned())
+    }
     fn create_player_control(&self) -> Result<Box<dyn PlayerControl>, String> {
         Err("Player control not supported on this platform".to_owned())
     }

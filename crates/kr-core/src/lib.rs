@@ -2,6 +2,7 @@ pub mod animation;
 pub mod backup;
 pub mod beat;
 pub mod config;
+pub mod discord;
 pub mod ipc;
 pub mod logs;
 pub mod lyrics;

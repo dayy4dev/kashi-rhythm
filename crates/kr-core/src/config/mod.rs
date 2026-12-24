@@ -47,6 +47,7 @@ pub struct Config {
     pub translation: TranslationSettings,
     pub card: CoverCardSettings,
     pub screensaver: ScreensaverSettings,
+    pub discord: DiscordSettings,
     pub hotkeys: BTreeMap<String, String>,
 }
 
@@ -88,6 +89,7 @@ impl Default for Config {
             translation: TranslationSettings::default(),
             card: CoverCardSettings::default(),
             screensaver: ScreensaverSettings::default(),
+            discord: DiscordSettings::default(),
             hotkeys: BTreeMap::new(),
         }
     }
@@ -130,6 +132,7 @@ impl Config {
         self.card.frost = self.card.frost.clamp(0.0, 0.4);
         self.card.duration = self.card.duration.clamp(2.0, 15.0);
         self.screensaver.auto_idle_mins = self.screensaver.auto_idle_mins.min(60);
+        self.discord.client_id = self.discord.client_id.trim().to_owned();
     }
 
     pub fn from_json_lossy(json: &str) -> Self {
@@ -251,6 +254,25 @@ mod tests {
         let dumped = cfg.to_json_pretty().expect("serialize");
         let reparsed = Config::from_json_lossy(&dumped);
         assert_eq!(cfg, reparsed);
+    }
+
+    #[test]
+    fn round_trips_discord_settings() {
+        let mut cfg = Config::default();
+        assert!(!cfg.discord.enabled);
+        assert_eq!(cfg.discord.effective_client_id(), DEFAULT_DISCORD_APP_ID);
+
+        cfg.discord.enabled = true;
+        cfg.discord.client_id = "  123456789012345678  ".to_owned();
+        cfg.discord.show_cover = false;
+        cfg.discord.show_button = true;
+        cfg.discord.clear_on_pause = false;
+        cfg.clamp();
+
+        let json = cfg.to_json_pretty().expect("serialize");
+        let reparsed = Config::from_json_lossy(&json);
+        assert_eq!(reparsed.discord, cfg.discord);
+        assert_eq!(reparsed.discord.effective_client_id(), "123456789012345678");
     }
 
     #[test]

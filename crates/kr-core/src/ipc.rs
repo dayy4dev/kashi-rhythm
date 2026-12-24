@@ -10,6 +10,7 @@ use crate::config::write_atomic;
 pub const PREVIEW_SIGNAL_FILE: &str = "ipc-preview.stamp";
 pub const OVERLAY_STATE_FILE: &str = "ipc-overlay.state";
 pub const RELOAD_SIGNAL_FILE: &str = "ipc-reload.stamp";
+pub const DISCORD_STATE_FILE: &str = "ipc-discord.state";
 
 pub fn default_data_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("KR_DATA_DIR")
@@ -94,6 +95,21 @@ pub fn send_reload_signal(data_dir: &Path) -> io::Result<()> {
 
 pub fn read_reload_signal(data_dir: &Path) -> Option<String> {
     fs::read_to_string(reload_signal_path(data_dir))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+pub fn discord_state_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(DISCORD_STATE_FILE)
+}
+
+pub fn write_discord_state(data_dir: &Path, state: &str) -> io::Result<()> {
+    write_atomic(&discord_state_path(data_dir), state.as_bytes())
+}
+
+pub fn read_discord_state(data_dir: &Path) -> Option<String> {
+    fs::read_to_string(discord_state_path(data_dir))
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())

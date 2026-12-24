@@ -3,6 +3,7 @@
 mod actions;
 mod backend;
 mod config_sync;
+mod discord;
 mod events;
 mod media;
 mod media_worker;
@@ -38,6 +39,7 @@ use kr_render::NotchInput;
 use crate::actions::{arg_value, file_mtime, select_monitor};
 use crate::backend::RenderBackend;
 use crate::config_sync::poll_config_and_ipc;
+use crate::discord::DiscordHandle;
 use crate::events::{dispatch_hotkey, handle_tray_action};
 use crate::media::SharedMedia;
 use crate::media_worker::spawn_media_worker;
@@ -175,6 +177,10 @@ fn main() {
     let smtc_thread = (!skip_smtc)
         .then(|| spawn_media_worker(media_state_bg, media_running_bg, cache_dir))
         .flatten();
+    let mut discord = DiscordHandle::new(dir.clone());
+    if !skip_smtc {
+        discord.sync_config(&cfg.discord);
+    }
 
     let demo_storage = demo_line.map(|text| {
         let mut line = Line::new(0.0, text);
@@ -389,6 +395,14 @@ fn main() {
         } else {
             raw_pos_secs
         };
+        if !skip_smtc {
+            let discord_pos = if track_opt.is_some() {
+                clock.position(now_secs).max(0.0)
+            } else {
+                0.0
+            };
+            discord.update_track(track_opt.as_ref(), discord_pos);
+        }
         if let Ok(mut guard) = update_tag_slot.lock()
             && let Some(tag) = guard.take()
         {
@@ -852,6 +866,7 @@ fn main() {
                 overlay.as_mut(),
                 &mut renderer,
                 &mut screensaver,
+                &mut discord,
                 &mut overlay_visible,
                 &mut last_preview_sig,
                 &mut last_reload_sig,
@@ -873,6 +888,7 @@ fn main() {
         let _ = child.wait();
     }
     drop(beat_listener);
+    discord.shutdown();
     media_running.store(false, Ordering::Relaxed);
     if let Some(handle) = smtc_thread {
         let _ = handle.join();

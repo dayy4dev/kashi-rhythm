@@ -107,6 +107,7 @@ enum Tab {
     CoverCard,
     ScreenSaver,
     Sources,
+    Integrations,
     Zones,
     CyberLogs,
 }
@@ -120,6 +121,7 @@ impl Tab {
             Tab::CoverCard => "Customize the Dynamic Island notch card appearance.",
             Tab::ScreenSaver => "Dedicated fullscreen lyric stage and OLED burn-in protection.",
             Tab::Sources => "Lyrics providers, browser site filters, and blocked media apps.",
+            Tab::Integrations => "Connect external apps like Discord Rich Presence.",
             Tab::Zones => "Define forbidden HUD regions so lyrics avoid covering game UI.",
             Tab::CyberLogs => "Check for releases and inspect runtime diagnostics.",
         }
@@ -384,6 +386,7 @@ impl SettingsApp {
             Tab::CoverCard => tr.tab_cover_card,
             Tab::ScreenSaver => "Screen Saver",
             Tab::Sources => tr.tab_sources,
+            Tab::Integrations => tr.tab_integrations,
             Tab::Zones => tr.tab_zones,
             Tab::CyberLogs => tr.tab_cyber_logs,
         }
@@ -475,7 +478,7 @@ impl eframe::App for SettingsApp {
 
                 ui.add_space(18.0);
 
-                // 8 navigation tabs.
+                // 9 navigation tabs.
                 let tabs = [
                     Tab::General,
                     Tab::TextFx,
@@ -483,6 +486,7 @@ impl eframe::App for SettingsApp {
                     Tab::CoverCard,
                     Tab::ScreenSaver,
                     Tab::Sources,
+                    Tab::Integrations,
                     Tab::Zones,
                     Tab::CyberLogs,
                 ];
@@ -659,6 +663,7 @@ impl eframe::App for SettingsApp {
                                     Tab::CoverCard => self.render_cover_card(ui),
                                     Tab::ScreenSaver => self.render_screensaver(ui),
                                     Tab::Sources => self.render_sources(ui),
+                                    Tab::Integrations => self.render_integrations(ui),
                                     Tab::Zones => {
                                         let mut saved = None;
                                         section_card(ui, tr.game_zones_title, |ui| {

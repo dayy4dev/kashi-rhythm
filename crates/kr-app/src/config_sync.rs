@@ -14,6 +14,7 @@ use kr_platform::{ForegroundMonitor, HotkeyManager, OverlayWindow, Platform};
 
 use crate::actions::{file_mtime, select_monitor};
 use crate::backend::RenderBackend;
+use crate::discord::DiscordHandle;
 use crate::media::SharedMedia;
 use crate::screensaver::ScreensaverHost;
 
@@ -46,6 +47,7 @@ pub(crate) fn poll_config_and_ipc(
     overlay: &mut dyn OverlayWindow,
     renderer: &mut RenderBackend,
     screensaver: &mut ScreensaverHost,
+    discord: &mut DiscordHandle,
     overlay_visible: &mut bool,
     last_preview_sig: &mut Option<String>,
     last_reload_sig: &mut Option<String>,
@@ -108,6 +110,7 @@ pub(crate) fn poll_config_and_ipc(
                 || reloaded.sites_other != cfg.sites_other;
             let screen_changed = reloaded.screen != cfg.screen;
             let hotkeys_changed = reloaded.hotkeys != cfg.hotkeys;
+            let discord_changed = reloaded.discord != cfg.discord;
             let layout_changed = reloaded.mode != cfg.mode
                 || reloaded.position != cfg.position
                 || reloaded.column_custom != cfg.column_custom
@@ -138,6 +141,9 @@ pub(crate) fn poll_config_and_ipc(
                 screensaver.stage.reset_layout();
             }
             screensaver.sync_config(cfg);
+            if discord_changed {
+                discord.sync_config(&cfg.discord);
+            }
             overlay.set_tray_dark(cfg.settings_dark);
             if hotkeys_changed {
                 let failed = hotkeys.bind(&resolve_hotkeys(&cfg.hotkeys));

@@ -508,6 +508,46 @@ impl ScreensaverBgMode {
     }
 }
 
+/// Default Discord Application ID registered for Kashi Rhythm.
+pub const DEFAULT_DISCORD_APP_ID: &str = "1585628312523243614";
+
+/// Public repository URL linked from Discord Rich Presence.
+pub const KASHI_RHYTHM_REPO_URL: &str = "https://github.com/dayy4dev/kashi-rhythm";
+
+/// Native Discord Rich Presence integration settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscordSettings {
+    pub enabled: bool,
+    pub client_id: String,
+    pub show_cover: bool,
+    pub show_button: bool,
+    pub clear_on_pause: bool,
+}
+
+impl Default for DiscordSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            client_id: String::new(),
+            show_cover: true,
+            show_button: true,
+            clear_on_pause: true,
+        }
+    }
+}
+
+impl DiscordSettings {
+    /// Returns the validated custom Application ID, or the built-in default.
+    pub fn effective_client_id(&self) -> &str {
+        let trimmed = self.client_id.trim();
+        if crate::discord::is_valid_client_id(trimmed) {
+            trimmed
+        } else {
+            DEFAULT_DISCORD_APP_ID
+        }
+    }
+}
+
 /// Customizable Screen Saver stage window settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreensaverSettings {

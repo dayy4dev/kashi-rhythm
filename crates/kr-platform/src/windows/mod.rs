@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod capture;
 pub mod control;
+pub mod discord_ipc;
 pub mod fonts;
 pub mod foreground;
 pub mod hotkeys;
@@ -19,8 +20,9 @@ use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEM
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 use crate::traits::{
-    BeatListener, ForegroundMonitor, HotkeyManager, InstanceLock, MediaSession, MonitorInfo,
-    OverlayWindow, Platform, PlayerControl, ScreensaverWindow, SoftwareLayer, WindowRect,
+    BeatListener, DiscordIpcTransport, ForegroundMonitor, HotkeyManager, InstanceLock,
+    MediaSession, MonitorInfo, OverlayWindow, Platform, PlayerControl, ScreensaverWindow,
+    SoftwareLayer, WindowRect,
 };
 
 #[derive(Debug, Default)]
@@ -83,6 +85,11 @@ impl Platform for WindowsPlatform {
     fn create_beat_listener(&self) -> Result<Box<dyn BeatListener>, String> {
         let listener = audio::WasapiBeatListener::start()?;
         Ok(Box::new(listener))
+    }
+
+    fn open_discord_ipc(&self) -> Result<Box<dyn DiscordIpcTransport>, String> {
+        let pipe = discord_ipc::Win32DiscordPipe::connect()?;
+        Ok(Box::new(pipe))
     }
 
     fn create_player_control(&self) -> Result<Box<dyn PlayerControl>, String> {
