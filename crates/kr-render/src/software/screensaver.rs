@@ -12,6 +12,40 @@ const DOT_D: f32 = 12.0;
 const DOT_GAP: f32 = 8.0;
 const RIGHT_PAD: f32 = 16.0;
 
+#[derive(Debug, PartialEq, Eq)]
+struct BgCacheKey {
+    w: u32,
+    h: u32,
+    mode: ScreensaverBgMode,
+    bg_rgb: [u8; 3],
+    cover_rev: u64,
+    p0: [u8; 3],
+    p1: [u8; 3],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct TitleBarCacheKey {
+    w: u32,
+    bar_h: u32,
+    scale_x100: u32,
+    is_maximized: bool,
+    hover_button: u8,
+}
+
+#[derive(Default)]
+pub(super) struct ScreensaverCache {
+    bg_key: Option<BgCacheKey>,
+    bg_base: Vec<u8>,
+    frame_buf: Vec<u8>,
+    clock_key: (String, u32),
+    clock_img: Option<(u32, u32, Vec<u8>)>,
+    track_key: (String, String, u32, u32),
+    track_img: Option<(u32, u32, Vec<u8>)>,
+    title_key: Option<TitleBarCacheKey>,
+    title_text_img: Option<(i32, i32, u32, u32, Vec<u8>)>,
+    lights_img: Option<(u32, u32, Vec<u8>)>,
+}
+
 impl SoftwareRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn render_screensaver_frame(
@@ -28,121 +62,78 @@ impl SoftwareRenderer {
         show_title_bar: bool,
         is_maximized: bool,
         hover_button: u8,
-    ) -> (u32, u32, Vec<u8>) {
+    ) -> (u32, u32, &[u8]) {
         let w = self.screen_w.max(1);
         let h = self.screen_h.max(1);
-        let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
         let pulse = if cfg.screensaver.beat_pulse {
             beat_energy.clamp(0.0, 1.0)
         } else {
             0.0
         };
 
-        match cfg.screensaver.bg_mode {
-            ScreensaverBgMode::Solid => {
-                let c = cfg.screensaver.bg_color;
-                let lift = (pulse * 12.0).round() as u8;
-                let px = [
-                    c.b.saturating_add(lift),
-                    c.g.saturating_add(lift),
-                    c.r.saturating_add(lift),
-                    255u8,
-                ];
-                for chunk in bgra.chunks_exact_mut(4) {
-                    chunk.copy_from_slice(&px);
-                }
-            }
-            ScreensaverBgMode::Gradient => {
-                let p0 = self.palette[0];
-                let p1 = self.palette[1];
-                let gain = 1.0 + pulse * 0.22;
-                let c0 = [
-                    p0[0] as f32 * 0.30 * gain,
-                    p0[1] as f32 * 0.30 * gain,
-                    p0[2] as f32 * 0.30 * gain,
-                ];
-                let c1 = [
-                    p1[0] as f32 * 0.22 * gain,
-                    p1[1] as f32 * 0.22 * gain,
-                    p1[2] as f32 * 0.22 * gain,
-                ];
-                let wf = (w - 1).max(1) as f32;
-                let hf = (h - 1).max(1) as f32;
-                for y in 0..h {
-                    let ty = y as f32 / hf;
-                    let row_off = (y as usize) * (w as usize) * 4;
-                    for x in 0..w {
-                        let t = (x as f32 / wf * 0.45 + ty * 0.55).clamp(0.0, 1.0);
-                        let r = (c0[0] + (c1[0] - c0[0]) * t).round().clamp(0.0, 255.0) as u8;
-                        let g = (c0[1] + (c1[1] - c0[1]) * t).round().clamp(0.0, 255.0) as u8;
-                        let b = (c0[2] + (c1[2] - c0[2]) * t).round().clamp(0.0, 255.0) as u8;
-                        let i = row_off + (x as usize) * 4;
-                        bgra[i] = b;
-                        bgra[i + 1] = g;
-                        bgra[i + 2] = r;
-                        bgra[i + 3] = 255;
-                    }
-                }
-            }
-            ScreensaverBgMode::Cover => {
-                if let Some(ref frost) = self.frosted_pixmap {
-                    let fw = frost.width() as usize;
-                    let fh = frost.height() as usize;
-                    let src = frost.data();
-                    let sx_step =
-                        (fw.saturating_sub(1) as f32) / (w.saturating_sub(1).max(1) as f32);
-                    let sy_step =
-                        (fh.saturating_sub(1) as f32) / (h.saturating_sub(1).max(1) as f32);
-                    // Bilinear cover-fit with dark scrim so lyrics keep smooth contrast.
-                    let cover_gain = 0.42 + pulse * 0.08;
-                    for y in 0..h {
-                        let fy = (y as f32) * sy_step;
-                        let y0 = (fy.floor() as usize).min(fh.saturating_sub(1));
-                        let y1 = (y0 + 1).min(fh.saturating_sub(1));
-                        let ty = fy - y0 as f32;
-                        let row0 = y0 * fw * 4;
-                        let row1 = y1 * fw * 4;
-                        let drow = (y as usize) * (w as usize) * 4;
-                        for x in 0..w {
-                            let fx = (x as f32) * sx_step;
-                            let x0 = (fx.floor() as usize).min(fw.saturating_sub(1));
-                            let x1 = (x0 + 1).min(fw.saturating_sub(1));
-                            let tx = fx - x0 as f32;
-                            let i00 = row0 + x0 * 4;
-                            let i10 = row0 + x1 * 4;
-                            let i01 = row1 + x0 * 4;
-                            let i11 = row1 + x1 * 4;
-                            let w00 = (1.0 - tx) * (1.0 - ty);
-                            let w10 = tx * (1.0 - ty);
-                            let w01 = (1.0 - tx) * ty;
-                            let w11 = tx * ty;
-                            let r = (src[i00] as f32 * w00
-                                + src[i10] as f32 * w10
-                                + src[i01] as f32 * w01
-                                + src[i11] as f32 * w11)
-                                * cover_gain;
-                            let g = (src[i00 + 1] as f32 * w00
-                                + src[i10 + 1] as f32 * w10
-                                + src[i01 + 1] as f32 * w01
-                                + src[i11 + 1] as f32 * w11)
-                                * cover_gain;
-                            let b = (src[i00 + 2] as f32 * w00
-                                + src[i10 + 2] as f32 * w10
-                                + src[i01 + 2] as f32 * w01
-                                + src[i11 + 2] as f32 * w11)
-                                * cover_gain;
-                            let di = drow + (x as usize) * 4;
-                            bgra[di] = b.round().clamp(0.0, 255.0) as u8;
-                            bgra[di + 1] = g.round().clamp(0.0, 255.0) as u8;
-                            bgra[di + 2] = r.round().clamp(0.0, 255.0) as u8;
-                            bgra[di + 3] = 255;
+        let bg_key = BgCacheKey {
+            w,
+            h,
+            mode: cfg.screensaver.bg_mode,
+            bg_rgb: [
+                cfg.screensaver.bg_color.r,
+                cfg.screensaver.bg_color.g,
+                cfg.screensaver.bg_color.b,
+            ],
+            cover_rev: self.cover_rev,
+            p0: self.palette[0],
+            p1: self.palette[1],
+        };
+        if self.ss_cache.bg_key.as_ref() != Some(&bg_key) {
+            self.ss_cache.bg_base = build_bg_base(
+                w,
+                h,
+                cfg.screensaver.bg_mode,
+                bg_key.bg_rgb,
+                self.palette,
+                self.frosted_pixmap.as_ref(),
+            );
+            self.ss_cache.bg_key = Some(bg_key);
+        }
+
+        let needed = (w as usize) * (h as usize) * 4;
+        if self.ss_cache.frame_buf.len() != needed {
+            self.ss_cache.frame_buf.resize(needed, 0);
+        }
+        let mut bgra = std::mem::take(&mut self.ss_cache.frame_buf);
+        bgra.copy_from_slice(&self.ss_cache.bg_base);
+
+        // Apply lightweight integer brightness lift only when beat pulse is active.
+        if pulse > 0.005 {
+            match cfg.screensaver.bg_mode {
+                ScreensaverBgMode::Solid => {
+                    let lift = (pulse * 12.0).round() as u8;
+                    if lift > 0 {
+                        for chunk in bgra.chunks_exact_mut(4) {
+                            chunk[0] = chunk[0].saturating_add(lift);
+                            chunk[1] = chunk[1].saturating_add(lift);
+                            chunk[2] = chunk[2].saturating_add(lift);
                         }
                     }
-                } else {
-                    let c = cfg.screensaver.bg_color;
-                    let px = [c.b, c.g, c.r, 255u8];
-                    for chunk in bgra.chunks_exact_mut(4) {
-                        chunk.copy_from_slice(&px);
+                }
+                ScreensaverBgMode::Gradient => {
+                    let gain = (256.0 * (1.0 + pulse * 0.22)).round() as u32;
+                    if gain > 256 {
+                        for chunk in bgra.chunks_exact_mut(4) {
+                            chunk[0] = ((chunk[0] as u32 * gain) >> 8).min(255) as u8;
+                            chunk[1] = ((chunk[1] as u32 * gain) >> 8).min(255) as u8;
+                            chunk[2] = ((chunk[2] as u32 * gain) >> 8).min(255) as u8;
+                        }
+                    }
+                }
+                ScreensaverBgMode::Cover => {
+                    let gain = (256.0 * (1.0 + pulse * 0.19)).round() as u32;
+                    if gain > 256 {
+                        for chunk in bgra.chunks_exact_mut(4) {
+                            chunk[0] = ((chunk[0] as u32 * gain) >> 8).min(255) as u8;
+                            chunk[1] = ((chunk[1] as u32 * gain) >> 8).min(255) as u8;
+                            chunk[2] = ((chunk[2] as u32 * gain) >> 8).min(255) as u8;
+                        }
                     }
                 }
             }
@@ -203,159 +194,320 @@ impl SoftwareRenderer {
         }
 
         let scale = self.scale_factor.max(1.0);
+        let scale_x100 = (scale * 100.0).round() as u32;
+
         if cfg.screensaver.show_clock
             && let Some(clock) = clock_text
             && !clock.is_empty()
         {
-            let px = (26.0 * scale).round().max(16.0);
-            let mut buf = Buffer::new(&mut self.font_system, Metrics::new(px, px * 1.2));
-            buf.set_size(Some(220.0 * scale), Some(px * 1.5));
-            buf.set_text(
-                clock,
-                &Attrs::new().family(Family::SansSerif),
-                Shaping::Basic,
-                None,
-            );
-            buf.shape_until_scroll(&mut self.font_system, false);
-            let x = (w as i32) - (116.0 * scale).round() as i32 + drift_x;
-            let y_base = if show_title_bar { 50.0 } else { 28.0 };
-            let y = (y_base * scale).round() as i32 + drift_y;
-            stamp_rgba_text_on_bgra(
-                &mut bgra,
-                w,
-                h,
-                &mut self.font_system,
-                &mut self.swash_cache,
-                &buf,
-                x,
-                y,
-                [255, 255, 255],
-                0.78,
-            );
+            if self.ss_cache.clock_key.0 != clock || self.ss_cache.clock_key.1 != scale_x100 {
+                let px = (26.0 * scale).round().max(16.0);
+                let mut buf = Buffer::new(&mut self.font_system, Metrics::new(px, px * 1.2));
+                buf.set_size(Some(220.0 * scale), Some(px * 1.5));
+                buf.set_text(
+                    clock,
+                    &Attrs::new().family(Family::SansSerif),
+                    Shaping::Basic,
+                    None,
+                );
+                buf.shape_until_scroll(&mut self.font_system, false);
+                let tw = (220.0 * scale).ceil() as u32;
+                let th = (px * 1.8).ceil() as u32;
+                self.ss_cache.clock_img = Some(rasterize_text_bgra(
+                    &mut self.font_system,
+                    &mut self.swash_cache,
+                    &buf,
+                    tw,
+                    th,
+                    [255, 255, 255],
+                    0.78,
+                ));
+                self.ss_cache.clock_key = (clock.to_owned(), scale_x100);
+            }
+            if let Some((tw, th, ref img)) = self.ss_cache.clock_img {
+                let x = (w as i32) - (116.0 * scale).round() as i32 + drift_x;
+                let y_base = if show_title_bar { 50.0 } else { 28.0 };
+                let y = (y_base * scale).round() as i32 + drift_y;
+                blend_premul_bgra(&mut bgra, w, h, img, tw, th, x, y, 255);
+            }
         }
 
         if cfg.screensaver.show_track && !track_title.is_empty() {
-            let label = if track_artist.is_empty() {
-                track_title.to_owned()
-            } else {
-                format!("{track_title}  -  {track_artist}")
-            };
-            let px = (17.0 * scale).round().max(13.0);
-            let max_w = (w as f32 * 0.65).max(200.0);
-            let mut buf = Buffer::new(&mut self.font_system, Metrics::new(px, px * 1.3));
-            buf.set_size(Some(max_w), Some(px * 1.6));
-            buf.set_text(
-                &label,
-                &Attrs::new().family(Family::SansSerif),
-                Shaping::Advanced,
-                None,
-            );
-            buf.shape_until_scroll(&mut self.font_system, false);
-            let x = (32.0 * scale).round() as i32 + drift_x;
-            let y = (h as i32) - (52.0 * scale).round() as i32 + drift_y;
-            stamp_rgba_text_on_bgra(
-                &mut bgra,
-                w,
-                h,
-                &mut self.font_system,
-                &mut self.swash_cache,
-                &buf,
-                x,
-                y,
-                [255, 255, 255],
-                0.72,
-            );
+            if self.ss_cache.track_key.0 != track_title
+                || self.ss_cache.track_key.1 != track_artist
+                || self.ss_cache.track_key.2 != w
+                || self.ss_cache.track_key.3 != scale_x100
+            {
+                let label = if track_artist.is_empty() {
+                    track_title.to_owned()
+                } else {
+                    format!("{track_title}  -  {track_artist}")
+                };
+                let px = (17.0 * scale).round().max(13.0);
+                let max_w = (w as f32 * 0.65).max(200.0);
+                let mut buf = Buffer::new(&mut self.font_system, Metrics::new(px, px * 1.3));
+                buf.set_size(Some(max_w), Some(px * 1.6));
+                buf.set_text(
+                    &label,
+                    &Attrs::new().family(Family::SansSerif),
+                    Shaping::Advanced,
+                    None,
+                );
+                buf.shape_until_scroll(&mut self.font_system, false);
+                let tw = max_w.ceil().min(w as f32) as u32;
+                let th = (px * 1.9).ceil() as u32;
+                self.ss_cache.track_img = Some(rasterize_text_bgra(
+                    &mut self.font_system,
+                    &mut self.swash_cache,
+                    &buf,
+                    tw,
+                    th,
+                    [255, 255, 255],
+                    0.72,
+                ));
+                self.ss_cache.track_key = (
+                    track_title.to_owned(),
+                    track_artist.to_owned(),
+                    w,
+                    scale_x100,
+                );
+            }
+            if let Some((tw, th, ref img)) = self.ss_cache.track_img {
+                let x = (32.0 * scale).round() as i32 + drift_x;
+                let y = (h as i32) - (52.0 * scale).round() as i32 + drift_y;
+                blend_premul_bgra(&mut bgra, w, h, img, tw, th, x, y, 255);
+            }
         }
 
         if show_title_bar {
-            draw_seamless_title_bar(
-                &mut bgra,
+            let bar_h = (TITLE_BAR_H * scale).round().max(24.0) as u32;
+            let draw_h = bar_h.min(h);
+            // Subtle fading scrim so centered title and traffic lights read over bright covers.
+            for y in 0..draw_h {
+                let t = 1.0 - (y as f32 / draw_h.max(1) as f32);
+                let alpha = (t * t * 0.22 * 255.0).round() as u32;
+                if alpha == 0 {
+                    continue;
+                }
+                let inv = 255 - alpha;
+                let row = (y as usize) * (w as usize) * 4;
+                for x in 0..w as usize {
+                    let di = row + x * 4;
+                    bgra[di] = ((bgra[di] as u32 * inv + 127) / 255) as u8;
+                    bgra[di + 1] = ((bgra[di + 1] as u32 * inv + 127) / 255) as u8;
+                    bgra[di + 2] = ((bgra[di + 2] as u32 * inv + 127) / 255) as u8;
+                }
+            }
+
+            let tkey = TitleBarCacheKey {
                 w,
-                h,
-                scale,
-                &mut self.font_system,
-                &mut self.swash_cache,
+                bar_h: draw_h,
+                scale_x100,
                 is_maximized,
                 hover_button,
-            );
+            };
+            if self.ss_cache.title_key.as_ref() != Some(&tkey) {
+                let px = (12.5 * scale).round().max(11.0);
+                let mut buf = Buffer::new(&mut self.font_system, Metrics::new(px, px * 1.25));
+                buf.set_size(Some((w as f32 * 0.5).max(160.0)), Some(bar_h as f32));
+                buf.set_text(
+                    "Kashi Rhythm Stage",
+                    &Attrs::new().family(Family::SansSerif),
+                    Shaping::Basic,
+                    None,
+                );
+                buf.shape_until_scroll(&mut self.font_system, false);
+                let text_w = buf
+                    .layout_runs()
+                    .map(|run| run.line_w)
+                    .fold(0.0_f32, f32::max);
+                let tw = (text_w.ceil() as u32 + 12).min(w);
+                let th = draw_h;
+                let (iw, ih, img) = rasterize_text_bgra(
+                    &mut self.font_system,
+                    &mut self.swash_cache,
+                    &buf,
+                    tw,
+                    th,
+                    [237, 237, 237],
+                    0.84,
+                );
+                let ox = (((w as f32) - text_w) * 0.5).round() as i32;
+                let oy = (((bar_h as f32) - px * 1.2) * 0.5).round() as i32;
+                self.ss_cache.title_text_img = Some((ox, oy, iw, ih, img));
+                self.ss_cache.lights_img =
+                    build_traffic_lights_bgra(w, draw_h, scale, is_maximized, hover_button);
+                self.ss_cache.title_key = Some(tkey);
+            }
+
+            if let Some((ox, oy, tw, th, ref img)) = self.ss_cache.title_text_img {
+                blend_premul_bgra(&mut bgra, w, h, img, tw, th, ox, oy, 255);
+            }
+            if let Some((lw, lh, ref img)) = self.ss_cache.lights_img {
+                blend_premul_bgra(&mut bgra, w, h, img, lw, lh, (w - lw) as i32, 0, 255);
+            }
         }
 
-        (w, h, bgra)
+        self.ss_cache.frame_buf = bgra;
+        (w, h, &self.ss_cache.frame_buf)
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_seamless_title_bar(
-    bgra: &mut [u8],
+fn build_bg_base(
     w: u32,
     h: u32,
-    scale: f32,
-    font_system: &mut cosmic_text::FontSystem,
-    swash_cache: &mut cosmic_text::SwashCache,
-    is_maximized: bool,
-    hover_button: u8,
-) {
-    let bar_h = (TITLE_BAR_H * scale).round().max(24.0) as u32;
-    let draw_h = bar_h.min(h);
-    // Subtle fading scrim so centered title and traffic lights read over bright covers.
-    for y in 0..draw_h {
-        let t = 1.0 - (y as f32 / draw_h.max(1) as f32);
-        let alpha = (t * t * 0.22 * 255.0).round() as u32;
-        if alpha == 0 {
-            continue;
+    mode: ScreensaverBgMode,
+    bg_rgb: [u8; 3],
+    palette: [[u8; 3]; 3],
+    frosted: Option<&Pixmap>,
+) -> Vec<u8> {
+    let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+    match mode {
+        ScreensaverBgMode::Solid => {
+            let px = [bg_rgb[2], bg_rgb[1], bg_rgb[0], 255u8];
+            for chunk in bgra.chunks_exact_mut(4) {
+                chunk.copy_from_slice(&px);
+            }
         }
-        let inv = 255 - alpha;
-        let row = (y as usize) * (w as usize) * 4;
-        for x in 0..w as usize {
-            let di = row + x * 4;
-            bgra[di] = ((bgra[di] as u32 * inv + 127) / 255) as u8;
-            bgra[di + 1] = ((bgra[di + 1] as u32 * inv + 127) / 255) as u8;
-            bgra[di + 2] = ((bgra[di + 2] as u32 * inv + 127) / 255) as u8;
+        ScreensaverBgMode::Gradient => {
+            let p0 = palette[0];
+            let p1 = palette[1];
+            let c0 = [
+                p0[0] as f32 * 0.30,
+                p0[1] as f32 * 0.30,
+                p0[2] as f32 * 0.30,
+            ];
+            let c1 = [
+                p1[0] as f32 * 0.22,
+                p1[1] as f32 * 0.22,
+                p1[2] as f32 * 0.22,
+            ];
+            let wf = (w - 1).max(1) as f32;
+            let hf = (h - 1).max(1) as f32;
+            for y in 0..h {
+                let ty = y as f32 / hf;
+                let row_off = (y as usize) * (w as usize) * 4;
+                for x in 0..w {
+                    let t = (x as f32 / wf * 0.45 + ty * 0.55).clamp(0.0, 1.0);
+                    let r = (c0[0] + (c1[0] - c0[0]) * t).round().clamp(0.0, 255.0) as u8;
+                    let g = (c0[1] + (c1[1] - c0[1]) * t).round().clamp(0.0, 255.0) as u8;
+                    let b = (c0[2] + (c1[2] - c0[2]) * t).round().clamp(0.0, 255.0) as u8;
+                    let i = row_off + (x as usize) * 4;
+                    bgra[i] = b;
+                    bgra[i + 1] = g;
+                    bgra[i + 2] = r;
+                    bgra[i + 3] = 255;
+                }
+            }
+        }
+        ScreensaverBgMode::Cover => {
+            if let Some(frost) = frosted {
+                let fw = frost.width() as usize;
+                let fh = frost.height() as usize;
+                let src = frost.data();
+                let sx_step = (fw.saturating_sub(1) as f32) / (w.saturating_sub(1).max(1) as f32);
+                let sy_step = (fh.saturating_sub(1) as f32) / (h.saturating_sub(1).max(1) as f32);
+                // Bilinear cover-fit with dark scrim so lyrics keep smooth contrast.
+                let cover_gain = 0.42_f32;
+                for y in 0..h {
+                    let fy = (y as f32) * sy_step;
+                    let y0 = (fy.floor() as usize).min(fh.saturating_sub(1));
+                    let y1 = (y0 + 1).min(fh.saturating_sub(1));
+                    let ty = fy - y0 as f32;
+                    let row0 = y0 * fw * 4;
+                    let row1 = y1 * fw * 4;
+                    let drow = (y as usize) * (w as usize) * 4;
+                    for x in 0..w {
+                        let fx = (x as f32) * sx_step;
+                        let x0 = (fx.floor() as usize).min(fw.saturating_sub(1));
+                        let x1 = (x0 + 1).min(fw.saturating_sub(1));
+                        let tx = fx - x0 as f32;
+                        let i00 = row0 + x0 * 4;
+                        let i10 = row0 + x1 * 4;
+                        let i01 = row1 + x0 * 4;
+                        let i11 = row1 + x1 * 4;
+                        let w00 = (1.0 - tx) * (1.0 - ty);
+                        let w10 = tx * (1.0 - ty);
+                        let w01 = (1.0 - tx) * ty;
+                        let w11 = tx * ty;
+                        let r = (src[i00] as f32 * w00
+                            + src[i10] as f32 * w10
+                            + src[i01] as f32 * w01
+                            + src[i11] as f32 * w11)
+                            * cover_gain;
+                        let g = (src[i00 + 1] as f32 * w00
+                            + src[i10 + 1] as f32 * w10
+                            + src[i01 + 1] as f32 * w01
+                            + src[i11 + 1] as f32 * w11)
+                            * cover_gain;
+                        let b = (src[i00 + 2] as f32 * w00
+                            + src[i10 + 2] as f32 * w10
+                            + src[i01 + 2] as f32 * w01
+                            + src[i11 + 2] as f32 * w11)
+                            * cover_gain;
+                        let di = drow + (x as usize) * 4;
+                        bgra[di] = b.round().clamp(0.0, 255.0) as u8;
+                        bgra[di + 1] = g.round().clamp(0.0, 255.0) as u8;
+                        bgra[di + 2] = r.round().clamp(0.0, 255.0) as u8;
+                        bgra[di + 3] = 255;
+                    }
+                }
+            } else {
+                let px = [bg_rgb[2], bg_rgb[1], bg_rgb[0], 255u8];
+                for chunk in bgra.chunks_exact_mut(4) {
+                    chunk.copy_from_slice(&px);
+                }
+            }
         }
     }
+    bgra
+}
 
-    let title = "Kashi Rhythm Stage";
-    let px = (12.5 * scale).round().max(11.0);
-    let mut buf = Buffer::new(font_system, Metrics::new(px, px * 1.25));
-    buf.set_size(Some((w as f32 * 0.5).max(160.0)), Some(bar_h as f32));
-    buf.set_text(
-        title,
-        &Attrs::new().family(Family::SansSerif),
-        Shaping::Basic,
-        None,
-    );
-    buf.shape_until_scroll(font_system, false);
-    let text_w = buf
-        .layout_runs()
-        .map(|run| run.line_w)
-        .fold(0.0_f32, f32::max);
-    let ox = (((w as f32) - text_w) * 0.5).round() as i32;
-    let oy = (((bar_h as f32) - px * 1.2) * 0.5).round() as i32;
-    stamp_rgba_text_on_bgra(
-        bgra,
-        w,
-        h,
+fn rasterize_text_bgra(
+    font_system: &mut cosmic_text::FontSystem,
+    swash_cache: &mut cosmic_text::SwashCache,
+    buf: &Buffer,
+    tw: u32,
+    th: u32,
+    rgb: [u8; 3],
+    opacity: f32,
+) -> (u32, u32, Vec<u8>) {
+    let mut out = vec![0u8; (tw as usize) * (th as usize) * 4];
+    stamp_buffer(
         font_system,
         swash_cache,
-        &buf,
-        ox,
-        oy,
-        [237, 237, 237],
-        0.84,
+        buf,
+        0,
+        0,
+        tw as usize,
+        th as usize,
+        rgb,
+        opacity,
+        None,
+        &mut out,
     );
+    // `stamp_buffer` outputs premultiplied RGBA; convert to BGRA once when cached.
+    for px in out.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    (tw, th, out)
+}
 
-    // macOS traffic-light buttons matching `kr-ui/src/title_bar.rs`.
+fn build_traffic_lights_bgra(
+    w: u32,
+    bar_h: u32,
+    scale: f32,
+    is_maximized: bool,
+    hover_button: u8,
+) -> Option<(u32, u32, Vec<u8>)> {
     let dot_d = DOT_D * scale;
     let dot_gap = DOT_GAP * scale;
     let group_w = dot_d * 3.0 + dot_gap * 2.0;
     let pad_w = (group_w + RIGHT_PAD * scale + 16.0 * scale).ceil() as u32;
-    let pad_h = draw_h;
-    if pad_w == 0 || pad_h == 0 || pad_w > w {
-        return;
+    if pad_w == 0 || bar_h == 0 || pad_w > w {
+        return None;
     }
-    let Some(mut pm) = Pixmap::new(pad_w, pad_h) else {
-        return;
-    };
+    let mut pm = Pixmap::new(pad_w, bar_h)?;
     let right = pad_w as f32 - RIGHT_PAD * scale;
     let cy = (bar_h as f32) * 0.5;
     let r = dot_d * 0.5;
@@ -477,28 +629,11 @@ fn draw_seamless_title_bar(
         }
     }
 
-    // `tiny-skia` produces premultiplied RGBA; blend with R/B swapped onto BGRA.
-    let src = pm.data();
-    let dst_ox = (w - pad_w) as usize;
-    for y in 0..pad_h as usize {
-        let srow = y * (pad_w as usize) * 4;
-        let drow = y * (w as usize) * 4;
-        for x in 0..pad_w as usize {
-            let si = srow + x * 4;
-            let sa = src[si + 3] as u32;
-            if sa == 0 {
-                continue;
-            }
-            let sr = src[si] as u32;
-            let sg = src[si + 1] as u32;
-            let sb = src[si + 2] as u32;
-            let inv = 255 - sa;
-            let di = drow + (dst_ox + x) * 4;
-            bgra[di] = (sb + (bgra[di] as u32 * inv + 127) / 255).min(255) as u8;
-            bgra[di + 1] = (sg + (bgra[di + 1] as u32 * inv + 127) / 255).min(255) as u8;
-            bgra[di + 2] = (sr + (bgra[di + 2] as u32 * inv + 127) / 255).min(255) as u8;
-        }
+    let mut bgra = pm.take();
+    for px in bgra.chunks_exact_mut(4) {
+        px.swap(0, 2);
     }
+    Some((pad_w, bar_h, bgra))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -544,64 +679,6 @@ fn blend_premul_bgra(
             dst[di + 1] = (sg + (dst[di + 1] as u32 * inv + 127) / 255).min(255) as u8;
             dst[di + 2] = (sr + (dst[di + 2] as u32 * inv + 127) / 255).min(255) as u8;
             dst[di + 3] = 255;
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stamp_rgba_text_on_bgra(
-    bgra: &mut [u8],
-    dw: u32,
-    dh: u32,
-    font_system: &mut cosmic_text::FontSystem,
-    swash_cache: &mut cosmic_text::SwashCache,
-    buf: &Buffer,
-    ox: i32,
-    oy: i32,
-    rgb: [u8; 3],
-    opacity: f32,
-) {
-    let tw = 420u32.min(dw);
-    let th = 64u32.min(dh);
-    let mut tmp = vec![0u8; (tw as usize) * (th as usize) * 4];
-    stamp_buffer(
-        font_system,
-        swash_cache,
-        buf,
-        0,
-        0,
-        tw as usize,
-        th as usize,
-        rgb,
-        opacity,
-        None,
-        &mut tmp,
-    );
-    // `stamp_buffer` outputs premultiplied RGBA; swap R/B on the fly while blending into BGRA.
-    let x0 = ox.max(0);
-    let y0 = oy.max(0);
-    let x1 = (ox + tw as i32).min(dw as i32);
-    let y1 = (oy + th as i32).min(dh as i32);
-    for y in y0..y1 {
-        let sy = (y - oy) as usize;
-        let srow = sy * (tw as usize) * 4;
-        let drow = (y as usize) * (dw as usize) * 4;
-        for x in x0..x1 {
-            let sx = (x - ox) as usize;
-            let si = srow + sx * 4;
-            let sa = tmp[si + 3] as u32;
-            if sa == 0 {
-                continue;
-            }
-            let sr = tmp[si] as u32;
-            let sg = tmp[si + 1] as u32;
-            let sb = tmp[si + 2] as u32;
-            let inv = 255 - sa;
-            let di = drow + (x as usize) * 4;
-            bgra[di] = (sb + (bgra[di] as u32 * inv + 127) / 255).min(255) as u8;
-            bgra[di + 1] = (sg + (bgra[di + 1] as u32 * inv + 127) / 255).min(255) as u8;
-            bgra[di + 2] = (sr + (bgra[di + 2] as u32 * inv + 127) / 255).min(255) as u8;
-            bgra[di + 3] = 255;
         }
     }
 }

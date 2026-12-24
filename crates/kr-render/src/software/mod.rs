@@ -117,6 +117,7 @@ pub struct SoftwareRenderer {
     notch_time_key: (i64, i64, u32),
     notch_elapsed_buf: Option<Buffer>,
     notch_total_buf: Option<Buffer>,
+    ss_cache: screensaver::ScreensaverCache,
     frame_count: u64,
 }
 
@@ -147,6 +148,7 @@ impl SoftwareRenderer {
             notch_time_key: (-1, -1, 0),
             notch_elapsed_buf: None,
             notch_total_buf: None,
+            ss_cache: screensaver::ScreensaverCache::default(),
             frame_count: 0,
         }
     }

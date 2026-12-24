@@ -257,7 +257,7 @@ impl ScreensaverHost {
                 is_maximized,
                 hover_button,
             );
-            win.present_opaque_bgra(w, h, &bgra);
+            win.present_opaque_bgra(w, h, bgra);
         }
         #[cfg(not(feature = "software-render"))]
         {
