@@ -422,7 +422,6 @@ impl LyricsClient {
         }
     }
 
-    /// Searches LRCLIB and NetEase for candidate synced lyrics matching a free-text query.
     pub fn search_candidates(&self, query: &str, limit_per_provider: usize) -> Vec<LyricCandidate> {
         let q = query.trim();
         if q.is_empty() {
@@ -549,7 +548,6 @@ impl LyricsClient {
         out
     }
 
-    /// Fetches and normalizes lyrics for a user-selected search candidate.
     pub fn fetch_candidate_lyrics(
         &self,
         candidate: &LyricCandidate,

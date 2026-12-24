@@ -467,3 +467,23 @@ impl SettingsApp {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_dialog_defaults_to_none() {
+        assert!(matches!(PresetDialog::default(), PresetDialog::None));
+    }
+
+    #[test]
+    fn preset_store_rename_and_match_behavior() {
+        let mut store = kr_core::presets::PresetStore::default();
+        let cfg = kr_core::config::Config::default();
+        store.save_preset("Default", &cfg).expect("save preset");
+        assert_eq!(store.find_matching(&cfg).as_deref(), Some("Default"));
+        assert!(store.rename("Default", "Clean").is_ok());
+        assert_eq!(store.find_matching(&cfg).as_deref(), Some("Clean"));
+    }
+}

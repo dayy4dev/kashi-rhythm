@@ -429,3 +429,33 @@ pub(crate) fn render_lyrics_tools(
 
     (global_changed, feedback)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn formats_track_duration_strings() {
+        assert_eq!(format_duration(0.0), "--:--");
+        assert_eq!(format_duration(-5.0), "--:--");
+        assert_eq!(format_duration(65.2), "1:05");
+        assert_eq!(format_duration(239.9), "4:00");
+    }
+
+    #[test]
+    fn sync_track_loads_offset_and_prefills_query() {
+        let dir = std::env::temp_dir().join(format!("kr-ui-lyrics-tools-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        set_track_offset(&dir, "Blue", "Artist", 1.5).expect("save offset");
+
+        let mut state = LyricsToolsState::default();
+        state.sync_track(&dir, "Blue", "Artist");
+        assert!((state.offset_value - 1.5).abs() < 0.001);
+        assert_eq!(state.query, "Blue Artist");
+
+        state.sync_track(&dir, "", "");
+        assert_eq!(state.offset_value, 0.0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

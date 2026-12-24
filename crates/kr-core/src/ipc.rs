@@ -1,5 +1,4 @@
-//! Lightweight cross-platform file IPC between the lazy `--settings` child process
-//! and the background overlay daemon.
+//! File IPC between the `--settings` child process and the overlay daemon.
 
 use std::fs;
 use std::io;
@@ -44,7 +43,6 @@ pub fn preview_signal_path(data_dir: &Path) -> PathBuf {
     data_dir.join(PREVIEW_SIGNAL_FILE)
 }
 
-/// Emits a monotonic preview-notch signal readable by the daemon loop.
 pub fn send_preview_signal(data_dir: &Path) -> io::Result<()> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -53,7 +51,6 @@ pub fn send_preview_signal(data_dir: &Path) -> io::Result<()> {
     write_atomic(&preview_signal_path(data_dir), stamp.to_string().as_bytes())
 }
 
-/// Returns the latest preview signal value, if present.
 pub fn read_preview_signal(data_dir: &Path) -> Option<String> {
     fs::read_to_string(preview_signal_path(data_dir))
         .ok()
@@ -65,7 +62,6 @@ pub fn overlay_state_path(data_dir: &Path) -> PathBuf {
     data_dir.join(OVERLAY_STATE_FILE)
 }
 
-/// Writes the desired overlay visibility (`"1"` = shown, `"0"` = hidden) for live IPC.
 pub fn send_overlay_enabled(data_dir: &Path, enabled: bool) -> io::Result<()> {
     write_atomic(
         &overlay_state_path(data_dir),
@@ -73,7 +69,6 @@ pub fn send_overlay_enabled(data_dir: &Path, enabled: bool) -> io::Result<()> {
     )
 }
 
-/// Reads the desired overlay visibility from the IPC state file, if written.
 pub fn read_overlay_enabled(data_dir: &Path) -> Option<bool> {
     match fs::read_to_string(overlay_state_path(data_dir))
         .ok()?
@@ -89,7 +84,6 @@ pub fn reload_signal_path(data_dir: &Path) -> PathBuf {
     data_dir.join(RELOAD_SIGNAL_FILE)
 }
 
-/// Emits a monotonic signal telling the daemon to reload cached lyrics and track offsets.
 pub fn send_reload_signal(data_dir: &Path) -> io::Result<()> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -98,7 +92,6 @@ pub fn send_reload_signal(data_dir: &Path) -> io::Result<()> {
     write_atomic(&reload_signal_path(data_dir), stamp.to_string().as_bytes())
 }
 
-/// Returns the latest lyrics/offset reload signal value, if present.
 pub fn read_reload_signal(data_dir: &Path) -> Option<String> {
     fs::read_to_string(reload_signal_path(data_dir))
         .ok()

@@ -1,5 +1,4 @@
-//! Custom rounded Win32 popup window for the system tray menu,
-//! styled to match Kashi Rhythm's Neutral Studio Dark and Light themes.
+//! Rounded Win32 popup window for the system tray menu.
 
 use std::cell::RefCell;
 
@@ -408,7 +407,6 @@ fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, st: &PopupState) {
         FillRect(hdc, &full, bg_brush);
         let _ = DeleteObject(bg_brush.into());
 
-        // Crisp 1px inner border matching the card stroke in Settings UI.
         let border_pen = CreatePen(PS_SOLID, 1, pal.border);
         let null_brush = CreateSolidBrush(pal.bg);
         let old_b = SelectObject(hdc, null_brush.into());

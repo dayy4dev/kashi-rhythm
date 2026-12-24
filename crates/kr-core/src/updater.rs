@@ -5,6 +5,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 pub const GITHUB_REPO: &str = "dayy4dev/kashi-rhythm";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -16,6 +17,7 @@ pub struct ReleaseInfo {
     pub html_url: String,
     pub asset_url: Option<String>,
     pub asset_name: Option<String>,
+    pub checksum_url: Option<String>,
     pub notes: String,
 }
 
@@ -129,6 +131,12 @@ pub fn check_latest_release() -> UpdateStatus {
         release.assets.first()
     };
 
+    let checksum_url = release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+        .map(|a| a.browser_download_url.clone());
+
     let notes = release
         .body
         .lines()
@@ -144,8 +152,38 @@ pub fn check_latest_release() -> UpdateStatus {
         html_url: release.html_url,
         asset_url: picked_asset.map(|a| a.browser_download_url.clone()),
         asset_name: picked_asset.map(|a| a.name.clone()),
+        checksum_url,
         notes,
     })
+}
+
+pub fn parse_sha256sum(contents: &str, asset_name: &str) -> Option<String> {
+    for line in contents.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        let clean_name = name.trim_start_matches('*');
+        if hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && clean_name.eq_ignore_ascii_case(asset_name)
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
+    let digest = Sha256::digest(bytes);
+    let mut actual = String::with_capacity(64);
+    for byte in digest {
+        actual.push_str(&format!("{byte:02x}"));
+    }
+    actual.eq_ignore_ascii_case(expected_hex.trim())
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
@@ -193,6 +231,24 @@ pub fn download_and_install(release: &ReleaseInfo) -> Result<PathBuf, String> {
         .asset_name
         .as_deref()
         .unwrap_or("kashi-rhythm-update.exe");
+    if let Some(checksum_url) = release.checksum_url.as_deref() {
+        let mut c_resp = agent
+            .get(checksum_url)
+            .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+            .call()
+            .map_err(|e| format!("Checksum download failed: {e}"))?;
+        let sums_text = c_resp
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| format!("Checksum read failed: {e}"))?;
+        if let Some(expected) = parse_sha256sum(&sums_text, file_name) {
+            if !verify_sha256(&bytes, &expected) {
+                return Err("SHA-256 verification failed for downloaded update.".to_owned());
+            }
+        } else {
+            return Err(format!("No SHA-256 entry found for {file_name}."));
+        }
+    }
     let tmp_path = std::env::temp_dir().join(format!("kr-update-{file_name}"));
     let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Temp create failed: {e}"))?;
     f.write_all(&bytes)
@@ -256,5 +312,23 @@ mod tests {
             pick_windows_asset(&assets).map(|a| a.name.as_str()),
             Some("kashi-rhythm.exe")
         );
+    }
+
+    #[test]
+    fn parses_and_verifies_sha256_checksums() {
+        let data = b"kashi-rhythm";
+        let digest = Sha256::digest(data);
+        let mut hex = String::with_capacity(64);
+        for b in digest {
+            hex.push_str(&format!("{b:02x}"));
+        }
+        let sums = format!(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  other.exe\n{hex}  kashi-rhythm.exe\n"
+        );
+        let parsed = parse_sha256sum(&sums, "kashi-rhythm.exe").expect("hash entry");
+        assert_eq!(parsed, hex);
+        assert!(verify_sha256(data, &parsed));
+        assert!(!verify_sha256(b"tampered", &parsed));
+        assert_eq!(parse_sha256sum(&sums, "missing.exe"), None);
     }
 }
