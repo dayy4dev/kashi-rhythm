@@ -1,5 +1,6 @@
 //! Cross-platform OS service traits.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kr_core::playback::NowPlaying;
@@ -80,6 +81,22 @@ pub fn default_hotkeys() -> Vec<HotkeyBinding> {
             shortcut: "Ctrl+Alt+R".to_owned(),
         },
     ]
+}
+
+/// Applies user shortcut overrides onto `default_hotkeys()`.
+pub fn resolve_hotkeys(overrides: &BTreeMap<String, String>) -> Vec<HotkeyBinding> {
+    default_hotkeys()
+        .into_iter()
+        .map(|mut binding| {
+            if let Some(custom) = overrides.get(&binding.id) {
+                let trimmed = custom.trim();
+                if !trimmed.is_empty() {
+                    binding.shortcut = trimmed.to_owned();
+                }
+            }
+            binding
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

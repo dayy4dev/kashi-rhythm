@@ -1,6 +1,7 @@
 mod raw;
 mod types;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -46,6 +47,7 @@ pub struct Config {
     pub translation: TranslationSettings,
     pub card: CoverCardSettings,
     pub screensaver: ScreensaverSettings,
+    pub hotkeys: BTreeMap<String, String>,
 }
 
 impl Default for Config {
@@ -86,6 +88,7 @@ impl Default for Config {
             translation: TranslationSettings::default(),
             card: CoverCardSettings::default(),
             screensaver: ScreensaverSettings::default(),
+            hotkeys: BTreeMap::new(),
         }
     }
 }
@@ -248,5 +251,18 @@ mod tests {
         let dumped = cfg.to_json_pretty().expect("serialize");
         let reparsed = Config::from_json_lossy(&dumped);
         assert_eq!(cfg, reparsed);
+    }
+
+    #[test]
+    fn round_trips_custom_hotkeys() {
+        let mut cfg = Config::default();
+        cfg.hotkeys
+            .insert("toggle".to_owned(), "Ctrl+Shift+L".to_owned());
+        let json = cfg.to_json_pretty().expect("serialize");
+        let reparsed = Config::from_json_lossy(&json);
+        assert_eq!(
+            reparsed.hotkeys.get("toggle").map(String::as_str),
+            Some("Ctrl+Shift+L")
+        );
     }
 }

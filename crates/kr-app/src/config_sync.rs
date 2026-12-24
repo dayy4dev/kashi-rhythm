@@ -4,11 +4,13 @@ use std::time::SystemTime;
 
 use kr_core::config::Config;
 use kr_core::ipc::{read_overlay_enabled, read_preview_signal, read_reload_signal};
+use kr_core::logs::log_line;
 use kr_core::lyrics::offsets::get_track_offset;
 use kr_core::playback::NowPlaying;
 use kr_core::profiles::ProfileStore;
 use kr_core::stage::{RectF, Stage};
-use kr_platform::{ForegroundMonitor, OverlayWindow, Platform};
+use kr_platform::traits::resolve_hotkeys;
+use kr_platform::{ForegroundMonitor, HotkeyManager, OverlayWindow, Platform};
 
 use crate::actions::{file_mtime, select_monitor};
 use crate::backend::RenderBackend;
@@ -22,6 +24,7 @@ pub(crate) fn poll_config_and_ipc(
     profiles_path: &Path,
     platform: &dyn Platform,
     foreground: &mut dyn ForegroundMonitor,
+    hotkeys: &mut dyn HotkeyManager,
     media_state: &Arc<Mutex<SharedMedia>>,
     track_opt: Option<&NowPlaying>,
     now_secs: f64,
@@ -104,6 +107,7 @@ pub(crate) fn poll_config_and_ipc(
                 || reloaded.sites_off != cfg.sites_off
                 || reloaded.sites_other != cfg.sites_other;
             let screen_changed = reloaded.screen != cfg.screen;
+            let hotkeys_changed = reloaded.hotkeys != cfg.hotkeys;
             let layout_changed = reloaded.mode != cfg.mode
                 || reloaded.position != cfg.position
                 || reloaded.column_custom != cfg.column_custom
@@ -135,6 +139,16 @@ pub(crate) fn poll_config_and_ipc(
             }
             screensaver.sync_config(cfg);
             overlay.set_tray_dark(cfg.settings_dark);
+            if hotkeys_changed {
+                let failed = hotkeys.bind(&resolve_hotkeys(&cfg.hotkeys));
+                if !failed.is_empty() {
+                    let msg = format!("Hotkeys unavailable: {}", failed.join(", "));
+                    log_line(dir, "WARN", &msg);
+                    stage.toast(msg, now_secs);
+                } else {
+                    stage.toast("Hotkeys updated", now_secs);
+                }
+            }
             if worker_changed && let Ok(mut guard) = media_state.lock() {
                 guard.cfg = cfg.clone();
                 guard.cfg_revision += 1;

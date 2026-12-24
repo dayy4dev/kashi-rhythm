@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -85,6 +87,7 @@ pub(super) struct RawConfig {
     screensaver_show_track: bool,
     screensaver_exit_on_input: bool,
     screensaver_auto_idle_mins: u32,
+    hotkeys: BTreeMap<String, String>,
 }
 
 impl Default for RawConfig {
@@ -172,6 +175,7 @@ impl From<&Config> for RawConfig {
             screensaver_show_track: c.screensaver.show_track,
             screensaver_exit_on_input: c.screensaver.exit_on_input,
             screensaver_auto_idle_mins: c.screensaver.auto_idle_mins,
+            hotkeys: c.hotkeys.clone(),
         }
     }
 }
@@ -285,6 +289,7 @@ impl From<RawConfig> for Config {
                 exit_on_input: r.screensaver_exit_on_input,
                 auto_idle_mins: r.screensaver_auto_idle_mins,
             },
+            hotkeys: r.hotkeys,
         };
         cfg.clamp();
         cfg

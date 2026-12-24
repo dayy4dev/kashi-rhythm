@@ -1,3 +1,4 @@
+mod hotkeys_ui;
 mod i18n;
 pub mod logs_panel;
 mod lyrics_tools;
@@ -143,6 +144,7 @@ pub(crate) struct SettingsApp {
     pub(crate) zone_editor: zone_editor::ZoneEditorState,
     pub(crate) logs_panel: logs_panel::LogsPanelState,
     pub(crate) lyrics_tools: lyrics_tools::LyricsToolsState,
+    pub(crate) hotkeys_ui: hotkeys_ui::HotkeysUiState,
     pub(crate) updates: updates::UpdatesState,
     now_playing: now_playing::NowPlayingCard,
     notch_preview: preview::LiveNotchPreview,
@@ -203,6 +205,7 @@ impl SettingsApp {
             zone_editor,
             logs_panel: logs_panel::LogsPanelState::default(),
             lyrics_tools: lyrics_tools::LyricsToolsState::default(),
+            hotkeys_ui: hotkeys_ui::HotkeysUiState::default(),
             updates,
             now_playing,
             notch_preview: preview::LiveNotchPreview::new(),

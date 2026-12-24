@@ -3,6 +3,7 @@ use kr_core::config::{
 };
 
 use crate::SettingsApp;
+use crate::hotkeys_ui::render_hotkeys_card;
 use crate::theme::{
     chip_button, divider, form_row, pill_tag, section_card, segmented_bar, slider_value_badge,
     text_muted, toggle_row,
@@ -273,6 +274,9 @@ impl SettingsApp {
                 );
             });
         });
+
+        ui.add_space(14.0);
+        changed |= render_hotkeys_card(ui, &mut self.hotkeys_ui, &mut self.cfg.hotkeys);
 
         if changed {
             self.mark_dirty();

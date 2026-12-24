@@ -29,7 +29,7 @@ use kr_core::notch::compute_notch_frame;
 use kr_core::playback::PlaybackClock;
 use kr_core::profiles::ProfileStore;
 use kr_core::stage::{RectF, Stage};
-use kr_platform::traits::default_hotkeys;
+use kr_platform::traits::resolve_hotkeys;
 use kr_platform::{PlatformEvent, current_platform};
 #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
 use kr_render::FrameInput;
@@ -137,7 +137,7 @@ fn main() {
         };
 
     let mut hotkeys = platform.create_hotkey_manager();
-    let failed_hotkeys = hotkeys.bind(&default_hotkeys());
+    let failed_hotkeys = hotkeys.bind(&resolve_hotkeys(&cfg.hotkeys));
     let mut foreground = platform.create_foreground_monitor();
     let mut beat_listener = if demo_line.is_none() {
         match platform.create_beat_listener() {
@@ -824,6 +824,7 @@ fn main() {
                 &profiles_path,
                 platform.as_ref(),
                 foreground.as_mut(),
+                hotkeys.as_mut(),
                 &media_state,
                 track_opt.as_ref(),
                 started.elapsed().as_secs_f64(),

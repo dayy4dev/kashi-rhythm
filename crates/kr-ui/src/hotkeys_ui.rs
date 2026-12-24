@@ -1,0 +1,336 @@
+use std::collections::BTreeMap;
+
+use egui::{Event, Key, Modifiers};
+use kr_platform::traits::default_hotkeys;
+
+use crate::theme::{
+    accent_button_sm, danger_text, ghost_button_sm, kbd_badge, section_card_with_desc, text_muted,
+    text_primary, text_secondary,
+};
+
+#[derive(Default)]
+pub(crate) struct HotkeysUiState {
+    pub(crate) recording_id: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+fn hotkey_label(id: &str) -> &'static str {
+    match id {
+        "toggle" => "Toggle overlay",
+        "mode" => "Cycle display mode",
+        "color" => "Toggle album / white color",
+        "style" => "Cycle animation style",
+        "earlier" => "Timing offset -0.2 s",
+        "later" => "Timing offset +0.2 s",
+        "zones" => "Show game deadzones",
+        "capture" => "Capture game screenshot",
+        "screensaver" => "Toggle Screen Saver",
+        "refetch" => "Re-fetch active lyrics",
+        _ => "Shortcut",
+    }
+}
+
+fn egui_key_to_name(key: Key) -> Option<&'static str> {
+    match key {
+        Key::ArrowUp => Some("Up"),
+        Key::ArrowDown => Some("Down"),
+        Key::ArrowLeft => Some("Left"),
+        Key::ArrowRight => Some("Right"),
+        Key::Space => Some("Space"),
+        Key::Enter => Some("Enter"),
+        Key::Tab => Some("Tab"),
+        Key::Num0 => Some("0"),
+        Key::Num1 => Some("1"),
+        Key::Num2 => Some("2"),
+        Key::Num3 => Some("3"),
+        Key::Num4 => Some("4"),
+        Key::Num5 => Some("5"),
+        Key::Num6 => Some("6"),
+        Key::Num7 => Some("7"),
+        Key::Num8 => Some("8"),
+        Key::Num9 => Some("9"),
+        Key::A => Some("A"),
+        Key::B => Some("B"),
+        Key::C => Some("C"),
+        Key::D => Some("D"),
+        Key::E => Some("E"),
+        Key::F => Some("F"),
+        Key::G => Some("G"),
+        Key::H => Some("H"),
+        Key::I => Some("I"),
+        Key::J => Some("J"),
+        Key::K => Some("K"),
+        Key::L => Some("L"),
+        Key::M => Some("M"),
+        Key::N => Some("N"),
+        Key::O => Some("O"),
+        Key::P => Some("P"),
+        Key::Q => Some("Q"),
+        Key::R => Some("R"),
+        Key::S => Some("S"),
+        Key::T => Some("T"),
+        Key::U => Some("U"),
+        Key::V => Some("V"),
+        Key::W => Some("W"),
+        Key::X => Some("X"),
+        Key::Y => Some("Y"),
+        Key::Z => Some("Z"),
+        Key::F1 => Some("F1"),
+        Key::F2 => Some("F2"),
+        Key::F3 => Some("F3"),
+        Key::F4 => Some("F4"),
+        Key::F5 => Some("F5"),
+        Key::F6 => Some("F6"),
+        Key::F7 => Some("F7"),
+        Key::F8 => Some("F8"),
+        Key::F9 => Some("F9"),
+        Key::F10 => Some("F10"),
+        Key::F11 => Some("F11"),
+        Key::F12 => Some("F12"),
+        _ => None,
+    }
+}
+
+fn format_shortcut(mods: Modifiers, key: Key) -> Option<String> {
+    let key_name = egui_key_to_name(key)?;
+    let mut parts = Vec::new();
+    if mods.ctrl || mods.command {
+        parts.push("Ctrl");
+    }
+    if mods.alt {
+        parts.push("Alt");
+    }
+    if mods.shift {
+        parts.push("Shift");
+    }
+    if mods.mac_cmd {
+        parts.push("Win");
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    parts.push(key_name);
+    Some(parts.join("+"))
+}
+
+fn find_conflict(
+    defaults: &[kr_platform::traits::HotkeyBinding],
+    overrides: &BTreeMap<String, String>,
+    target_id: &str,
+    candidate: &str,
+) -> Option<String> {
+    defaults.iter().find_map(|b| {
+        if b.id == target_id {
+            return None;
+        }
+        let active = overrides
+            .get(&b.id)
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(b.shortcut.as_str());
+        if active.eq_ignore_ascii_case(candidate) {
+            Some(b.id.clone())
+        } else {
+            None
+        }
+    })
+}
+
+pub(crate) fn render_hotkeys_card(
+    ui: &mut egui::Ui,
+    state: &mut HotkeysUiState,
+    overrides: &mut BTreeMap<String, String>,
+) -> bool {
+    let mut changed = false;
+    let defaults = default_hotkeys();
+
+    if let Some(rec_id) = state.recording_id.clone() {
+        let mut captured: Option<Result<String, String>> = None;
+        let mut cancelled = false;
+        ui.input(|input| {
+            for ev in &input.events {
+                if let Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } = ev
+                {
+                    if *key == Key::Escape {
+                        cancelled = true;
+                        break;
+                    }
+                    if let Some(formatted) = format_shortcut(*modifiers, *key) {
+                        if let Some(other) =
+                            find_conflict(&defaults, overrides, &rec_id, &formatted)
+                        {
+                            captured = Some(Err(format!(
+                                "{formatted} is already assigned to {}",
+                                hotkey_label(&other)
+                            )));
+                        } else {
+                            captured = Some(Ok(formatted));
+                        }
+                        break;
+                    } else if egui_key_to_name(*key).is_some() {
+                        captured = Some(Err(
+                            "Include at least one modifier (Ctrl, Alt, or Shift).".to_owned(),
+                        ));
+                        break;
+                    }
+                }
+            }
+        });
+        if cancelled {
+            state.recording_id = None;
+            state.error = None;
+        } else if let Some(res) = captured {
+            match res {
+                Ok(shortcut) => {
+                    let default_val = defaults
+                        .iter()
+                        .find(|b| b.id == rec_id)
+                        .map(|b| b.shortcut.as_str());
+                    if default_val.is_some_and(|d| d.eq_ignore_ascii_case(&shortcut)) {
+                        overrides.remove(&rec_id);
+                    } else {
+                        overrides.insert(rec_id, shortcut);
+                    }
+                    state.recording_id = None;
+                    state.error = None;
+                    changed = true;
+                }
+                Err(msg) => {
+                    state.error = Some(msg);
+                }
+            }
+        }
+    }
+
+    section_card_with_desc(
+        ui,
+        "Keyboard Shortcuts",
+        Some("Click a shortcut to record a new key combination. Press Esc to cancel."),
+        |ui| {
+            if let Some(err) = &state.error {
+                ui.label(egui::RichText::new(err).size(11.5).color(danger_text()));
+                ui.add_space(6.0);
+            }
+
+            for binding in &defaults {
+                let is_custom = overrides
+                    .get(&binding.id)
+                    .is_some_and(|s| !s.trim().is_empty());
+                let current = overrides
+                    .get(&binding.id)
+                    .map(String::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(binding.shortcut.as_str())
+                    .to_owned();
+                let is_recording = state.recording_id.as_deref() == Some(binding.id.as_str());
+
+                ui.horizontal(|ui| {
+                    let left_w = (ui.available_width() - 210.0).max(140.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, 0.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label(
+                                egui::RichText::new(hotkey_label(&binding.id))
+                                    .size(12.5)
+                                    .color(if is_custom {
+                                        text_primary()
+                                    } else {
+                                        text_secondary()
+                                    }),
+                            );
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let reset_clicked = ui
+                            .add_enabled_ui(is_custom, |ui| ghost_button_sm(ui, "Reset").clicked())
+                            .inner;
+                        if reset_clicked {
+                            overrides.remove(&binding.id);
+                            if is_recording {
+                                state.recording_id = None;
+                            }
+                            state.error = None;
+                            changed = true;
+                        }
+                        if is_recording {
+                            if accent_button_sm(ui, "Press keys...").clicked() {
+                                state.recording_id = None;
+                                state.error = None;
+                            }
+                        } else if ghost_button_sm(ui, "Edit").clicked() {
+                            state.recording_id = Some(binding.id.clone());
+                            state.error = None;
+                        }
+                        kbd_badge(ui, &current);
+                    });
+                });
+                ui.add_space(6.0);
+            }
+
+            if !overrides.is_empty() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ghost_button_sm(ui, "Reset All Shortcuts").clicked() {
+                        overrides.clear();
+                        state.recording_id = None;
+                        state.error = None;
+                        changed = true;
+                    }
+                    ui.label(
+                        egui::RichText::new("Restores default Ctrl+Alt bindings.")
+                            .size(11.5)
+                            .color(text_muted()),
+                    );
+                });
+            }
+        },
+    );
+
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_shortcuts_with_modifiers() {
+        let mods = Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            format_shortcut(mods, Key::L).as_deref(),
+            Some("Ctrl+Shift+L")
+        );
+        assert_eq!(format_shortcut(Modifiers::NONE, Key::L), None);
+    }
+
+    #[test]
+    fn detects_duplicate_hotkey_conflicts() {
+        let defaults = default_hotkeys();
+        let mut overrides = BTreeMap::new();
+        assert_eq!(
+            find_conflict(&defaults, &overrides, "mode", "Ctrl+Alt+L").as_deref(),
+            Some("toggle")
+        );
+        assert_eq!(
+            find_conflict(&defaults, &overrides, "toggle", "Ctrl+Alt+L"),
+            None
+        );
+        overrides.insert("toggle".to_owned(), "Ctrl+Shift+L".to_owned());
+        assert_eq!(
+            find_conflict(&defaults, &overrides, "mode", "Ctrl+Shift+L").as_deref(),
+            Some("toggle")
+        );
+    }
+}
