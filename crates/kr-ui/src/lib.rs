@@ -310,7 +310,7 @@ impl SettingsApp {
             });
 
         let mut close = false;
-        let mut confirmed = false;
+        let mut confirmed = ui.input(|i| i.key_pressed(egui::Key::Enter));
         egui::Area::new(egui::Id::unique("kr_confirm_dialog"))
             .order(egui::Order::Tooltip)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -338,6 +338,9 @@ impl SettingsApp {
                             } else {
                                 accent_button(ui, confirm_label)
                             };
+                            if ui.ctx().memory(|m| m.focused().is_none()) {
+                                confirm_resp.request_focus();
+                            }
                             if confirm_resp.clicked() {
                                 confirmed = true;
                             }
@@ -572,13 +575,8 @@ impl eframe::App for SettingsApp {
                             ui.painter()
                                 .circle_filled(dot_rect.center(), 3.2, dot_color);
                             ui.add_space(2.0);
-                            let display_status = if self.status == "Ready" {
-                                tr.saved
-                            } else {
-                                self.status.as_str()
-                            };
                             ui.label(
-                                egui::RichText::new(display_status)
+                                egui::RichText::new(self.status.as_str())
                                     .color(if self.status_error {
                                         danger_text()
                                     } else {

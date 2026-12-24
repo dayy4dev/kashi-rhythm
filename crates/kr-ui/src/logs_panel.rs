@@ -125,7 +125,7 @@ impl LogsPanelState {
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         let content = if self.log_text.is_empty() {
-                            "No log entries yet."
+                            "No log entries yet. Start the Kashi Rhythm overlay to record diagnostics."
                         } else {
                             self.log_text.as_str()
                         };

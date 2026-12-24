@@ -33,8 +33,8 @@ impl SettingsApp {
                 ui.set_min_height(92.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
-                        egui::RichText::new("LIVE TEXT FX PREVIEW")
-                            .size(10.5)
+                        egui::RichText::new("Live text FX preview")
+                            .size(11.0)
                             .color(egui::Color32::from_rgb(0xE2, 0xE5, 0xEB)),
                     );
                     ui.add_space(8.0);

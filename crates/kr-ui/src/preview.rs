@@ -17,7 +17,7 @@ pub(crate) struct LiveNotchPreview {
 impl LiveNotchPreview {
     pub(crate) fn new() -> Self {
         Self {
-            renderer: SoftwareRenderer::new(420, 140, 1.0),
+            renderer: SoftwareRenderer::new(620, 200, 1.0),
             last_cover_rev: u64::MAX,
             tex: None,
             started: Instant::now(),
@@ -41,13 +41,13 @@ impl LiveNotchPreview {
             self.last_cover_rev = cover_rev;
             self.renderer.set_cover(cover_bytes, cfg.card.blur_radius);
         }
-        // Render at full expanded notch size so concave ears and layout match live overlay.
+        // Render using the independent notch scale so slider changes update live.
         let mut preview_cfg = cfg.clone();
         preview_cfg.card.enabled = true;
         preview_cfg.card.always_show = true;
-        preview_cfg.scale = 1.0;
+        preview_cfg.card.scale = cfg.card.scale.clamp(0.6, 1.6);
 
-        let frame = compute_notch_frame(420.0, 1.0, 10.0, true, 5.0);
+        let frame = compute_notch_frame(620.0, preview_cfg.card.scale, 10.0, true, 5.0);
         let now_secs = self.started.elapsed().as_secs_f32();
         let notch_in = NotchInput {
             frame,

@@ -462,6 +462,7 @@ impl Default for TranslationSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CoverCardSettings {
     pub enabled: bool,
+    pub scale: f32,
     pub blur: bool,
     pub blur_radius: i32,
     pub opacity: f32,
@@ -474,6 +475,7 @@ impl Default for CoverCardSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            scale: 1.0,
             blur: true,
             blur_radius: 18,
             opacity: 0.78,
@@ -671,6 +673,7 @@ struct RawConfig {
     translation_color: String,
     translation_shadow: bool,
     card: bool,
+    card_scale: f32,
     card_blur: bool,
     card_blur_radius: f32,
     card_opacity: f32,
@@ -754,6 +757,7 @@ impl From<&Config> for RawConfig {
             translation_color: c.translation.color.to_hex(),
             translation_shadow: c.translation.shadow,
             card: c.card.enabled,
+            card_scale: c.card.scale,
             card_blur: c.card.blur,
             card_blur_radius: c.card.blur_radius as f32,
             card_opacity: c.card.opacity,
@@ -865,6 +869,11 @@ impl From<RawConfig> for Config {
             },
             card: CoverCardSettings {
                 enabled: r.card,
+                scale: if r.card_scale.is_finite() {
+                    r.card_scale
+                } else {
+                    1.0
+                },
                 blur: r.card_blur,
                 blur_radius: r.card_blur_radius.round() as i32,
                 opacity: r.card_opacity,
@@ -923,6 +932,7 @@ impl Config {
         self.translation.scale = self.translation.scale.clamp(0.3, 0.8);
         self.translation.gap = self.translation.gap.clamp(-4, 24);
         self.translation.opacity = self.translation.opacity.clamp(0.2, 1.0);
+        self.card.scale = self.card.scale.clamp(0.6, 1.6);
         self.card.blur_radius = self.card.blur_radius.clamp(0, 32);
         self.card.opacity = self.card.opacity.clamp(0.35, 1.0);
         self.card.frost = self.card.frost.clamp(0.0, 0.4);

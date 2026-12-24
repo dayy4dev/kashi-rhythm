@@ -98,8 +98,23 @@ impl SettingsApp {
                     rom.color.b,
                     preview_alpha,
                 );
+                let lum = 0.2126 * (rom.color.r as f32 / 255.0)
+                    + 0.7152 * (rom.color.g as f32 / 255.0)
+                    + 0.0722 * (rom.color.b as f32 / 255.0);
+                let dark_text = lum < 0.32;
+                let (stage_bg, main_fg) = if dark_text {
+                    (
+                        egui::Color32::from_rgb(0xE6, 0xE6, 0xE8),
+                        egui::Color32::from_rgb(0x18, 0x18, 0x18),
+                    )
+                } else {
+                    (
+                        egui::Color32::from_rgb(0x1E, 0x1F, 0x24),
+                        egui::Color32::from_rgb(0xED, 0xED, 0xED),
+                    )
+                };
                 egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(0x1E, 0x1F, 0x24))
+                    .fill(stage_bg)
                     .stroke(egui::Stroke::new(1.0, border_subtle()))
                     .corner_radius(8.0)
                     .inner_margin(egui::Margin::symmetric(18, 14))
@@ -113,7 +128,7 @@ impl SettingsApp {
                                         egui::RichText::new("君の名は")
                                             .size(19.0)
                                             .strong()
-                                            .color(egui::Color32::from_rgb(0xED, 0xED, 0xED)),
+                                            .color(main_fg),
                                     );
                                     ui.add_space(rom.gap.max(0) as f32 * 0.5);
                                     let mut rt = egui::RichText::new("kimi no na wa")
@@ -131,7 +146,7 @@ impl SettingsApp {
                                         egui::RichText::new("사랑해요")
                                             .size(19.0)
                                             .strong()
-                                            .color(egui::Color32::from_rgb(0xED, 0xED, 0xED)),
+                                            .color(main_fg),
                                     );
                                     ui.add_space(rom.gap.max(0) as f32 * 0.5);
                                     let mut rt = egui::RichText::new("saranghaeyo")

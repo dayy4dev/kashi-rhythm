@@ -124,9 +124,11 @@ impl SettingsApp {
                     .show_ui(ui, |ui| {
                         if preset_names.is_empty() {
                             ui.label(
-                                egui::RichText::new("No saved presets")
-                                    .color(text_muted())
-                                    .italics(),
+                                egui::RichText::new(
+                                    "No saved presets yet. Click Save As... to create one.",
+                                )
+                                .color(text_muted())
+                                .italics(),
                             );
                         } else {
                             for name in &preset_names {

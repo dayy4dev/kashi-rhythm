@@ -25,7 +25,7 @@ impl SoftwareRenderer {
         playing: bool,
         beat_pulse: f32,
     ) -> LayerFrame {
-        let s = cfg.scale * self.scale_factor;
+        let s = cfg.card.scale * self.scale_factor;
         let frame = notch.frame;
         let ear_pad = frame.ear.ceil() as i32 + 4;
         let full_w = (self.screen_w as f32).min(350.0 * s).max(220.0 * s);

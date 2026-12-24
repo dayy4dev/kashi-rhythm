@@ -581,11 +581,12 @@ fn main() {
                 last_notch_draw_secs = now_secs;
                 last_notch_prog_sec = notch_prog_sec;
             }
+            let notch_scale = cfg.card.scale * cur_scale;
             let notch_in = notch_visible.then(|| {
                 let elapsed = (now_secs - card_since.unwrap_or(now_secs)) as f32;
                 let frame = compute_notch_frame(
                     cur_width as f32,
-                    eff_scale,
+                    notch_scale,
                     cfg.card.duration,
                     cfg.card.always_show,
                     elapsed,
@@ -598,9 +599,9 @@ fn main() {
                 }
             });
             let card_rect = notch_visible.then(|| {
-                let w = (350.0 * eff_scale)
-                    .min((cur_width as f32 - 40.0 * eff_scale).max(220.0 * eff_scale));
-                RectF::new((cur_width as f32 - w) * 0.5, 0.0, w, 108.0 * eff_scale)
+                let w = (350.0 * notch_scale)
+                    .min((cur_width as f32 - 40.0 * notch_scale).max(220.0 * notch_scale));
+                RectF::new((cur_width as f32 - w) * 0.5, 0.0, w, 108.0 * notch_scale)
             });
             #[cfg(feature = "software-render")]
             {

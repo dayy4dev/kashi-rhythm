@@ -1,8 +1,9 @@
 use kr_core::config::{Config, Position};
 
 use crate::theme::{
-    INNER_RADIUS, accent, accent_ink, border_hover, border_subtle, ghost_button_sm, stage_dark,
-    surface_elevated, surface_strong, text_muted, text_primary, text_secondary, warn,
+    INNER_RADIUS, PREVIEW_BOX_FILL, PREVIEW_GRID_LINE, PREVIEW_INK, accent, accent_ink,
+    border_focus, border_hover, border_subtle, ghost_button_sm, stage_dark, surface_elevated,
+    surface_strong, text_muted, text_secondary, warn,
 };
 
 const BAND_H_FRAC: f32 = 0.14;
@@ -12,9 +13,6 @@ const EDGE_MARGIN: f32 = 0.03;
 const SNAP_THRESHOLD: f32 = 0.022;
 const HANDLE_HIT_PX: f32 = 8.0;
 const GRID_STEP_PX: f32 = 12.0;
-
-const GRID_LINE: egui::Color32 = egui::Color32::from_rgba_premultiplied(18, 18, 18, 18);
-const BOX_FILL: egui::Color32 = egui::Color32::from_rgba_premultiplied(54, 54, 54, 96);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DragKind {
@@ -183,7 +181,7 @@ impl PositionEditorState {
             let painter = ui.painter_at(canvas_rect);
             painter.rect_filled(canvas_rect, 8.0, stage_dark());
 
-            let stroke_grid = egui::Stroke::new(0.8, GRID_LINE);
+            let stroke_grid = egui::Stroke::new(0.8, PREVIEW_GRID_LINE);
             let mut gx = canvas_rect.left() + GRID_STEP_PX;
             while gx < canvas_rect.right() {
                 painter.line_segment(
@@ -235,11 +233,11 @@ impl PositionEditorState {
                 ),
                 egui::vec2(bw * canvas_w, BAND_H_FRAC * canvas_h),
             );
-            painter.rect_filled(draw_box, 6.0, BOX_FILL);
+            painter.rect_filled(draw_box, 6.0, PREVIEW_BOX_FILL);
             painter.rect_stroke(
                 draw_box,
                 6.0,
-                egui::Stroke::new(1.5, text_primary()),
+                egui::Stroke::new(1.5, PREVIEW_INK),
                 egui::StrokeKind::Inside,
             );
 
@@ -248,20 +246,15 @@ impl PositionEditorState {
                     egui::pos2(hx, draw_box.center().y),
                     egui::vec2(4.0, (draw_box.height() * 0.45).max(8.0)),
                 );
-                painter.rect_filled(handle, 2.0, text_primary());
+                painter.rect_filled(handle, 2.0, PREVIEW_INK);
             }
 
-            let (tx, align) = match cfg.position {
-                Position::Left => (draw_box.left() + 8.0, egui::Align2::LEFT_CENTER),
-                Position::Center => (draw_box.center().x, egui::Align2::CENTER_CENTER),
-                Position::Right => (draw_box.right() - 8.0, egui::Align2::RIGHT_CENTER),
-            };
             painter.text(
-                egui::pos2(tx, draw_box.center().y),
-                align,
+                draw_box.center(),
+                egui::Align2::CENTER_CENTER,
                 "Sample lyric line",
                 egui::FontId::proportional(11.0),
-                text_primary(),
+                PREVIEW_INK,
             );
 
             painter.rect_stroke(
@@ -342,6 +335,13 @@ impl PositionEditorState {
                                 && (by - ay).abs() < 0.015;
                             let (rect, resp) = ui
                                 .allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let activated = resp.clicked()
+                                || (resp.has_focus()
+                                    && ui.input(|i| {
+                                        i.key_pressed(egui::Key::Enter)
+                                            || i.key_pressed(egui::Key::Space)
+                                    }));
                             let fill = if active {
                                 accent()
                             } else if resp.hovered() {
@@ -363,6 +363,14 @@ impl PositionEditorState {
                                 egui::Stroke::new(1.0, border),
                                 egui::StrokeKind::Inside,
                             );
+                            if resp.has_focus() {
+                                p.rect_stroke(
+                                    rect.expand(1.5),
+                                    INNER_RADIUS + 1.0,
+                                    egui::Stroke::new(1.5, border_focus()),
+                                    egui::StrokeKind::Outside,
+                                );
+                            }
                             let c = rect.center();
                             let dx = ix as f32 * 6.5;
                             let dy = iy as f32 * 5.5;
@@ -374,7 +382,7 @@ impl PositionEditorState {
                                 1.5,
                                 dot_col,
                             );
-                            if resp.clicked() {
+                            if activated {
                                 cfg.column_custom = true;
                                 cfg.column_x = ax.clamp(0.0, (1.0 - bw).max(0.0));
                                 cfg.column_y = ay.clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));

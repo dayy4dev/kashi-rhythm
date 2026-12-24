@@ -109,7 +109,12 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
             egui::StrokeKind::Inside,
         );
     }
-    let toggled_theme = theme_resp.clicked();
+    let key_activate = |ui: &egui::Ui, resp: &egui::Response| {
+        resp.clicked()
+            || (resp.has_focus()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)))
+    };
+    let toggled_theme = key_activate(ui, &theme_resp);
 
     // macOS traffic-light buttons: Minimize (yellow), Maximize/Restore (green), Close (red).
     let min_center = Pos2::new(lights_rect.min.x + DOT_D * 0.5, cy);
@@ -231,14 +236,14 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         p.circle_stroke(close_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
-    if min_resp.clicked() {
+    if key_activate(ui, &min_resp) {
         ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
     }
-    if max_resp.clicked() {
+    if key_activate(ui, &max_resp) {
         ui.ctx()
             .send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
     }
-    if close_resp.clicked() {
+    if key_activate(ui, &close_resp) {
         ui.ctx().send_viewport_cmd(ViewportCommand::Close);
     }
 

@@ -41,8 +41,8 @@ impl SettingsApp {
 
         preview_stage_frame(ui, 138.0, |ui| {
             ui.label(
-                egui::RichText::new("LIVE NOTCH PREVIEW")
-                    .size(10.5)
+                egui::RichText::new("Live notch preview")
+                    .size(11.0)
                     .color(egui::Color32::from_rgb(0xA8, 0xA8, 0xB0)),
             );
             ui.add_space(6.0);
@@ -75,6 +75,20 @@ impl SettingsApp {
 
                 divider(ui);
 
+                form_row(ui, "Notch scale", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width = 210.0;
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.cfg.card.scale, 0.6..=1.6)
+                                    .step_by(0.05)
+                                    .show_value(false),
+                            )
+                            .changed();
+                        slider_value_badge(ui, &format!("{:.2}x", self.cfg.card.scale));
+                    });
+                });
+                ui.add_space(8.0);
                 form_row(ui, "Blur radius", |ui| {
                     ui.add_enabled_ui(self.cfg.card.blur, |ui| {
                         ui.horizontal(|ui| {
