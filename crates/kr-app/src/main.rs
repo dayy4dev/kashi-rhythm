@@ -240,6 +240,7 @@ fn main() {
     let mut last_notch_prog_sec = -1i64;
     let mut last_ipc_poll_secs = -1.0_f64;
     let mut card_since: Option<f64> = preview_notch.then_some(0.0);
+    let mut last_notch_track_key: Option<String> = None;
     let mut preview_track_active = preview_notch;
     let profiles_path = dir.join("profiles.json");
     let mut profiles = ProfileStore::load_or_create(&profiles_path);
@@ -331,10 +332,15 @@ fn main() {
                 screensaver.stage.reset_track(word_lines);
                 local_rev = guard.track_revision;
                 last_active_idx = None;
-                if guard.track.is_some() {
-                    preview_track_active = false;
-                    card_since = Some(now_secs);
+                if let Some(ref tr) = guard.track {
+                    let next_key = tr.cache_key();
+                    if last_notch_track_key.as_deref() != Some(next_key.as_str()) {
+                        last_notch_track_key = Some(next_key);
+                        preview_track_active = false;
+                        card_since = Some(now_secs);
+                    }
                 } else if !preview_track_active {
+                    last_notch_track_key = None;
                     card_since = None;
                 }
                 needs_redraw = true;
