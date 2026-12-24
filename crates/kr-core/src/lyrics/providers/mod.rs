@@ -160,13 +160,14 @@ impl LyricsClient {
                     .abs();
                 da.total_cmp(&db)
             });
-            let best_diff = (synced[0]
+            let best_dur = synced[0]
                 .get("duration")
                 .and_then(Value::as_f64)
-                .unwrap_or(0.0)
-                - duration_secs)
-                .abs();
-            if best_diff > 15.0 {
+                .unwrap_or(0.0);
+            if best_dur <= 0.0 && duration_secs > 600.0 {
+                return None;
+            }
+            if best_dur > 0.0 && (best_dur - duration_secs).abs() > 15.0 {
                 return None;
             }
         }

@@ -230,12 +230,55 @@ fn liriqo_matches(data: &Value, title: &str, duration_secs: f64) -> bool {
         .and_then(Value::as_str)
         .unwrap_or("");
     let got = parsing::simplify(&parsing::clean_title(got_title));
-    if !want.is_empty() && !got.is_empty() && !(want.contains(&got) || got.contains(&want)) {
+    if want.is_empty() || got.is_empty() {
+        return false;
+    }
+    let exact = got == want;
+    let min_len = got.len().min(want.len()) as f64;
+    let max_len = got.len().max(want.len()) as f64;
+    let close = (want.contains(&got) || got.contains(&want)) && (min_len / max_len) >= 0.6;
+    if !(exact || close) {
         return false;
     }
     let found_dur = data
         .pointer("/metadata/duration")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
-    !(duration_secs > 0.0 && found_dur > 0.0 && (found_dur - duration_secs).abs() > 6.0)
+    if duration_secs > 0.0 && found_dur > 0.0 {
+        return (found_dur - duration_secs).abs() <= 6.0;
+    }
+    // Never accept an unverified duration against long videos/streams.
+    duration_secs <= 600.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn liriqo_rejects_short_substring_and_long_unverified_duration() {
+        let short_hit = json!({
+            "metadata": { "title": "Land", "duration": 0 }
+        });
+        assert!(!liriqo_matches(
+            &short_hit,
+            "Doug and Chat's mission to land on the moon",
+            4242.6
+        ));
+
+        let missing_dur = json!({
+            "metadata": { "title": "Doug and Chat's mission to land on the moon" }
+        });
+        assert!(!liriqo_matches(
+            &missing_dur,
+            "Doug and Chat's mission to land on the moon",
+            4242.6
+        ));
+
+        let valid = json!({
+            "metadata": { "title": "Blue Bird", "duration": 216.0 }
+        });
+        assert!(liriqo_matches(&valid, "Blue Bird", 215.0));
+    }
 }
