@@ -1,5 +1,5 @@
 #define AppName "Kashi Rhythm"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define AppPublisher "dayy4dev"
 #define AppURL "https://github.com/dayy4dev/kashi-rhythm"
 #define AppExeName "kashi-rhythm.exe"
