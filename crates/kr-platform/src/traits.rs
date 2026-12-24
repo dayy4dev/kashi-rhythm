@@ -71,15 +71,22 @@ pub fn default_hotkeys() -> Vec<HotkeyBinding> {
             id: "capture".to_owned(),
             shortcut: "Ctrl+Alt+E".to_owned(),
         },
+        HotkeyBinding {
+            id: "screensaver".to_owned(),
+            shortcut: "Ctrl+Alt+F".to_owned(),
+        },
     ]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
     ToggleOverlay,
+    ToggleSyncPause,
+    CopyLyricLine,
     ToggleScreensaver,
     ToggleAutoStart,
     OpenSettings,
+    OpenUpdate,
     PreviewNotch,
     Quit,
 }
@@ -157,16 +164,22 @@ pub trait OverlayWindow {
     fn attach_tray(&mut self, tooltip: &str) -> Result<(), String>;
     fn set_tray_visible_label(&mut self, overlay_visible: bool);
     fn set_tray_screensaver_open(&mut self, _open: bool) {}
+    fn set_tray_track(&mut self, _title: &str, _artist: &str) {}
+    fn set_tray_sync_paused(&mut self, _paused: bool) {}
+    fn set_tray_update(&mut self, _tag: Option<&str>) {}
+    fn copy_to_clipboard(&self, _text: &str) -> bool {
+        false
+    }
     fn request_quit(&mut self);
 }
 
-/// Normal, non-layered window for the Screen Saver / streamable Stage view
-/// (compatible with Discord Screen Share and OBS Window Capture).
+/// Normal, non-layered window for the Screen Saver stage view.
 pub trait ScreensaverWindow {
     fn set_visible(&mut self, visible: bool);
     fn is_visible(&self) -> bool;
     fn is_fullscreen(&self) -> bool;
     fn set_fullscreen(&mut self, fullscreen: bool);
+    fn set_bounds(&mut self, _rect: WindowRect) {}
     fn set_hide_cursor(&mut self, hide: bool);
     fn set_exit_on_input(&mut self, enabled: bool);
     fn set_clock_checked(&mut self, checked: bool);

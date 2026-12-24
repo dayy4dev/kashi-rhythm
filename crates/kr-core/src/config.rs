@@ -514,11 +514,14 @@ impl ScreensaverBgMode {
     }
 }
 
-/// Customizable Screen Saver / streamable Stage window settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Customizable Screen Saver stage window settings.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScreensaverSettings {
     pub bg_mode: ScreensaverBgMode,
     pub bg_color: RgbColor,
+    pub monitor: String,
+    pub font_scale: f32,
+    pub beat_pulse: bool,
     pub start_fullscreen: bool,
     pub hide_cursor: bool,
     pub oled_drift: bool,
@@ -537,6 +540,9 @@ impl Default for ScreensaverSettings {
                 g: 0x0A,
                 b: 0x0C,
             },
+            monitor: String::new(),
+            font_scale: 1.15,
+            beat_pulse: true,
             start_fullscreen: true,
             hide_cursor: true,
             oled_drift: false,
@@ -699,6 +705,9 @@ struct RawConfig {
     settings_dark: bool,
     screensaver_bg_mode: String,
     screensaver_bg_color: String,
+    screensaver_monitor: String,
+    screensaver_font_scale: f32,
+    screensaver_beat_pulse: bool,
     screensaver_start_fullscreen: bool,
     screensaver_hide_cursor: bool,
     screensaver_oled_drift: bool,
@@ -783,6 +792,9 @@ impl From<&Config> for RawConfig {
             settings_dark: c.settings_dark,
             screensaver_bg_mode: c.screensaver.bg_mode.as_str().to_owned(),
             screensaver_bg_color: c.screensaver.bg_color.to_hex(),
+            screensaver_monitor: c.screensaver.monitor.clone(),
+            screensaver_font_scale: c.screensaver.font_scale,
+            screensaver_beat_pulse: c.screensaver.beat_pulse,
             screensaver_start_fullscreen: c.screensaver.start_fullscreen,
             screensaver_hide_cursor: c.screensaver.hide_cursor,
             screensaver_oled_drift: c.screensaver.oled_drift,
@@ -888,6 +900,13 @@ impl From<RawConfig> for Config {
                     g: 0x0A,
                     b: 0x0C,
                 }),
+                monitor: r.screensaver_monitor,
+                font_scale: if r.screensaver_font_scale.is_finite() {
+                    r.screensaver_font_scale
+                } else {
+                    1.15
+                },
+                beat_pulse: r.screensaver_beat_pulse,
                 start_fullscreen: r.screensaver_start_fullscreen,
                 hide_cursor: r.screensaver_hide_cursor,
                 oled_drift: r.screensaver_oled_drift,
@@ -933,6 +952,7 @@ impl Config {
         self.translation.gap = self.translation.gap.clamp(-4, 24);
         self.translation.opacity = self.translation.opacity.clamp(0.2, 1.0);
         self.card.scale = self.card.scale.clamp(0.6, 1.6);
+        self.screensaver.font_scale = self.screensaver.font_scale.clamp(0.6, 2.2);
         self.card.blur_radius = self.card.blur_radius.clamp(0, 32);
         self.card.opacity = self.card.opacity.clamp(0.35, 1.0);
         self.card.frost = self.card.frost.clamp(0.0, 0.4);

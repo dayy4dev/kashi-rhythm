@@ -12,6 +12,7 @@ pub mod monitors;
 pub mod overlay;
 pub mod screensaver;
 pub mod smtc;
+pub mod tray_menu;
 pub mod volume;
 
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};

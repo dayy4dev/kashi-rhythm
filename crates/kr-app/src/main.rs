@@ -73,6 +73,22 @@ fn main() {
     let mut last_preview_sig = read_preview_signal(&dir);
     let mut last_reload_sig = read_reload_signal(&dir);
     let mut active_track_offset: f32 = 0.0;
+    let mut sync_paused = false;
+    let mut frozen_pos_secs: f64 = 0.0;
+    let update_tag_slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    if cfg.auto_update_check {
+        let slot = Arc::clone(&update_tag_slot);
+        let _ = thread::Builder::new()
+            .name("kr-tray-update".to_owned())
+            .spawn(move || {
+                if let kr_core::updater::UpdateStatus::Available(info) =
+                    kr_core::updater::check_latest_release()
+                    && let Ok(mut g) = slot.lock()
+                {
+                    *g = Some(info.tag);
+                }
+            });
+    }
     let _ = send_overlay_enabled(&dir, true);
     let mut last_overlay_ipc = Some(true);
     if demo_translation.is_some() {
@@ -433,6 +449,7 @@ fn main() {
                 } else {
                     get_track_offset(&dir, title, artist)
                 };
+                overlay.set_tray_track(title, artist);
                 stage.reset_track(word_lines.clone());
                 screensaver.stage.reset_track(word_lines);
                 local_rev = guard.track_revision;
@@ -471,7 +488,7 @@ fn main() {
             (0.0, false)
         };
 
-        let pos_secs = if track_opt.is_some() {
+        let raw_pos_secs = if track_opt.is_some() {
             (clock.position(now_secs) + cfg.offset as f64 + active_track_offset as f64).max(0.0)
         } else if demo_storage.is_some() {
             now_secs
@@ -481,6 +498,19 @@ fn main() {
         } else {
             0.0
         };
+        if !sync_paused {
+            frozen_pos_secs = raw_pos_secs;
+        }
+        let pos_secs = if sync_paused {
+            frozen_pos_secs
+        } else {
+            raw_pos_secs
+        };
+        if let Ok(mut guard) = update_tag_slot.lock()
+            && let Some(tag) = guard.take()
+        {
+            overlay.set_tray_update(Some(&tag));
+        }
         let notch_pos_secs = if preview_track_active && track_opt.is_none() {
             (PREVIEW_START_POS_SECS + card_since.map_or(0.0, |t0| now_secs - t0))
                 .min(PREVIEW_DURATION_SECS)
@@ -652,6 +682,7 @@ fn main() {
                         pos_secs,
                         ss_title,
                         ss_artist,
+                        beat_pulse,
                     );
                 } else {
                     renderer.render_stage(
@@ -803,7 +834,11 @@ fn main() {
                 PlatformEvent::HotkeyPressed(id) => {
                     let eff_s = cfg.scale * cur_scale;
                     let now_h = started.elapsed().as_secs_f64();
-                    if id == "capture" {
+                    if id == "screensaver" {
+                        screensaver.toggle(platform.as_ref(), overlay.as_mut(), &cfg);
+                        renderer.set_visible(overlay_visible && !screensaver.open);
+                        needs_redraw = true;
+                    } else if id == "capture" {
                         let fg_now = foreground.current();
                         let save_key = if !fg_now.exe_name.is_empty() && fg_now.fullscreen {
                             if !profiles.jeux.contains_key(&fg_now.exe_name) {
@@ -873,6 +908,39 @@ fn main() {
                         last_overlay_ipc = Some(overlay_visible);
                         needs_redraw = overlay_visible;
                     }
+                    TrayAction::ToggleSyncPause => {
+                        sync_paused = !sync_paused;
+                        overlay.set_tray_sync_paused(sync_paused);
+                        stage.toast(
+                            if sync_paused {
+                                "Lyric sync paused"
+                            } else {
+                                "Lyric sync resumed"
+                            },
+                            started.elapsed().as_secs_f64(),
+                        );
+                        needs_redraw = true;
+                    }
+                    TrayAction::CopyLyricLine => {
+                        if let Some(idx) = stage.line_to_show(&local_lines, pos_secs)
+                            && let Some(line) = local_lines.get(idx)
+                        {
+                            let ok = overlay.copy_to_clipboard(&line.text);
+                            stage.toast(
+                                if ok {
+                                    "Copied lyric line"
+                                } else {
+                                    "Clipboard unavailable"
+                                },
+                                started.elapsed().as_secs_f64(),
+                            );
+                            needs_redraw = true;
+                        } else {
+                            stage.toast("No active lyric line", started.elapsed().as_secs_f64());
+                            needs_redraw = true;
+                        }
+                    }
+                    TrayAction::OpenUpdate => spawn_settings_process(&mut settings_child),
                     TrayAction::ToggleScreensaver => {
                         screensaver.toggle(platform.as_ref(), overlay.as_mut(), &cfg);
                         renderer.set_visible(overlay_visible && !screensaver.open);

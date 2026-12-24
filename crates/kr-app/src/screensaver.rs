@@ -3,7 +3,7 @@ use std::path::Path;
 use kr_core::config::{Config, ScreensaverBgMode};
 use kr_core::lyrics::model::Line;
 use kr_core::stage::Stage;
-use kr_platform::{OverlayWindow, Platform, ScreensaverAction, ScreensaverWindow};
+use kr_platform::{OverlayWindow, Platform, ScreensaverAction, ScreensaverWindow, WindowRect};
 #[cfg(feature = "software-render")]
 use kr_render::SoftwareRenderer;
 
@@ -72,6 +72,23 @@ impl ScreensaverHost {
         win.set_exit_on_input(cfg.screensaver.exit_on_input);
         win.set_clock_checked(cfg.screensaver.show_clock);
         win.set_track_checked(cfg.screensaver.show_track);
+        if !cfg.screensaver.monitor.is_empty()
+            && let Some(mon) = platform
+                .monitors()
+                .into_iter()
+                .find(|m| m.key == cfg.screensaver.monitor)
+        {
+            let target_w = ((mon.rect.width as f32) * 0.72).round().max(640.0) as u32;
+            let target_h = ((mon.rect.height as f32) * 0.72).round().max(400.0) as u32;
+            let x = mon.rect.x + ((mon.rect.width.saturating_sub(target_w)) / 2) as i32;
+            let y = mon.rect.y + ((mon.rect.height.saturating_sub(target_h)) / 2) as i32;
+            win.set_bounds(WindowRect {
+                x,
+                y,
+                width: target_w,
+                height: target_h,
+            });
+        }
         win.set_visible(true);
         if cfg.screensaver.start_fullscreen {
             win.set_fullscreen(true);
@@ -199,6 +216,7 @@ impl ScreensaverHost {
         pos_secs: f64,
         track_title: &str,
         track_artist: &str,
+        beat_energy: f32,
     ) {
         if !self.open {
             return;
@@ -219,6 +237,7 @@ impl ScreensaverHost {
                 track_title,
                 track_artist,
                 clock.as_deref(),
+                beat_energy,
             );
             win.present_opaque_bgra(w, h, &bgra);
         }
@@ -232,6 +251,7 @@ impl ScreensaverHost {
                 pos_secs,
                 track_title,
                 track_artist,
+                beat_energy,
             );
         }
     }

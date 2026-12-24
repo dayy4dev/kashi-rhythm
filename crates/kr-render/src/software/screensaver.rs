@@ -18,15 +18,27 @@ impl SoftwareRenderer {
         track_title: &str,
         track_artist: &str,
         clock_text: Option<&str>,
+        beat_energy: f32,
     ) -> (u32, u32, Vec<u8>) {
         let w = self.screen_w.max(1);
         let h = self.screen_h.max(1);
         let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+        let pulse = if cfg.screensaver.beat_pulse {
+            beat_energy.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
 
         match cfg.screensaver.bg_mode {
             ScreensaverBgMode::Solid => {
                 let c = cfg.screensaver.bg_color;
-                let px = [c.b, c.g, c.r, 255u8];
+                let lift = (pulse * 12.0).round() as u8;
+                let px = [
+                    c.b.saturating_add(lift),
+                    c.g.saturating_add(lift),
+                    c.r.saturating_add(lift),
+                    255u8,
+                ];
                 for chunk in bgra.chunks_exact_mut(4) {
                     chunk.copy_from_slice(&px);
                 }
@@ -34,15 +46,16 @@ impl SoftwareRenderer {
             ScreensaverBgMode::Gradient => {
                 let p0 = self.palette[0];
                 let p1 = self.palette[1];
+                let gain = 1.0 + pulse * 0.22;
                 let c0 = [
-                    p0[0] as f32 * 0.30,
-                    p0[1] as f32 * 0.30,
-                    p0[2] as f32 * 0.30,
+                    p0[0] as f32 * 0.30 * gain,
+                    p0[1] as f32 * 0.30 * gain,
+                    p0[2] as f32 * 0.30 * gain,
                 ];
                 let c1 = [
-                    p1[0] as f32 * 0.22,
-                    p1[1] as f32 * 0.22,
-                    p1[2] as f32 * 0.22,
+                    p1[0] as f32 * 0.22 * gain,
+                    p1[1] as f32 * 0.22 * gain,
+                    p1[2] as f32 * 0.22 * gain,
                 ];
                 let wf = (w - 1).max(1) as f32;
                 let hf = (h - 1).max(1) as f32;
@@ -70,6 +83,7 @@ impl SoftwareRenderer {
                     let scale_x = fw as f32 / w as f32;
                     let scale_y = fh as f32 / h as f32;
                     // Cover-fit with dark scrim so lyrics keep crisp contrast.
+                    let cover_gain = 0.42 + pulse * 0.08;
                     for y in 0..h {
                         let sy = ((y as f32 * scale_y) as u32).min(fh.saturating_sub(1));
                         let srow = (sy as usize) * (fw as usize) * 4;
@@ -77,9 +91,9 @@ impl SoftwareRenderer {
                         for x in 0..w {
                             let sx = ((x as f32 * scale_x) as u32).min(fw.saturating_sub(1));
                             let si = srow + (sx as usize) * 4;
-                            let r = (src[si] as f32 * 0.42).round() as u8;
-                            let g = (src[si + 1] as f32 * 0.42).round() as u8;
-                            let b = (src[si + 2] as f32 * 0.42).round() as u8;
+                            let r = (src[si] as f32 * cover_gain).round().min(255.0) as u8;
+                            let g = (src[si + 1] as f32 * cover_gain).round().min(255.0) as u8;
+                            let b = (src[si + 2] as f32 * cover_gain).round().min(255.0) as u8;
                             let di = drow + (x as usize) * 4;
                             bgra[di] = b;
                             bgra[di + 1] = g;
@@ -106,10 +120,19 @@ impl SoftwareRenderer {
             (0, 0)
         };
 
+        let ss_cfg = if (cfg.screensaver.font_scale - cfg.scale).abs() > 0.001 {
+            let mut copy = cfg.clone();
+            copy.scale = cfg.screensaver.font_scale;
+            Some(copy)
+        } else {
+            None
+        };
+        let lyric_cfg = ss_cfg.as_ref().unwrap_or(cfg);
+
         let want_idx = stage.line_to_show(lines, pos_secs);
         let cur_idx = stage.cur.as_ref().map(|e| e.idx);
         if want_idx != cur_idx {
-            let eff_scale = cfg.scale * self.scale_factor;
+            let eff_scale = lyric_cfg.scale * self.scale_factor;
             let main_lh = (44.0 * eff_scale).max(20.0);
             stage.advance(
                 lines,
@@ -119,15 +142,15 @@ impl SoftwareRenderer {
                 h as f32,
                 eff_scale,
                 main_lh,
-                cfg,
+                lyric_cfg,
                 None,
                 false,
-                |line, maxw| self.measure_block(cfg, eff_scale, line, maxw),
+                |line, maxw| self.measure_block(lyric_cfg, eff_scale, line, maxw),
             );
         }
 
         if let Some(frame) =
-            self.render_stage_lyrics(cfg, lines, stage, now_secs, pos_secs, 1.0, None)
+            self.render_stage_lyrics(lyric_cfg, lines, stage, now_secs, pos_secs, 1.0, None)
         {
             blend_premul_bgra(
                 &mut bgra,

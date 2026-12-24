@@ -49,9 +49,61 @@ impl SettingsApp {
             ui,
             "Screen Saver",
             Some(
-                "Open from the system tray (Open Screen Saver). Displays lyrics in a dedicated window with no deadzones.",
+                "Open from the system tray or press Ctrl+Alt+F. Displays lyrics in a dedicated window with no deadzones.",
             ),
             |ui| {
+                if !self.monitors.is_empty() {
+                    form_row(ui, "Display monitor", |ui| {
+                        let current_label = if self.cfg.screensaver.monitor.is_empty() {
+                            "Primary / Default".to_owned()
+                        } else {
+                            self.monitors
+                                .iter()
+                                .find(|m| m.key == self.cfg.screensaver.monitor)
+                                .map(|m| m.label.clone())
+                                .unwrap_or_else(|| self.cfg.screensaver.monitor.clone())
+                        };
+                        egui::ComboBox::from_id_salt("kr_ss_monitor")
+                            .selected_text(current_label)
+                            .width(230.0)
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_label(
+                                        self.cfg.screensaver.monitor.is_empty(),
+                                        "Primary / Default",
+                                    )
+                                    .clicked()
+                                {
+                                    self.cfg.screensaver.monitor.clear();
+                                    changed = true;
+                                }
+                                for mon in &self.monitors {
+                                    let active = self.cfg.screensaver.monitor == mon.key;
+                                    if ui.selectable_label(active, &mon.label).clicked() {
+                                        self.cfg.screensaver.monitor = mon.key.clone();
+                                        changed = true;
+                                    }
+                                }
+                            });
+                    });
+                    ui.add_space(10.0);
+                }
+
+                form_row(ui, "Lyric font scale", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width = 210.0;
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.cfg.screensaver.font_scale, 0.6..=2.2)
+                                    .step_by(0.05)
+                                    .show_value(false),
+                            )
+                            .changed();
+                        slider_value_badge(ui, &format!("{:.2}x", self.cfg.screensaver.font_scale));
+                    });
+                });
+                ui.add_space(10.0);
+
                 form_row(ui, "Background mode", |ui| {
                     changed |= segmented_bar(
                         ui,
@@ -106,6 +158,13 @@ impl SettingsApp {
                 &mut self.cfg.screensaver.oled_drift,
                 "Subtle OLED pixel drift",
                 None,
+            );
+            ui.add_space(10.0);
+            changed |= toggle_row(
+                ui,
+                &mut self.cfg.screensaver.beat_pulse,
+                "Beat-reactive background pulse",
+                Some("Gently lifts background brightness on kick beats"),
             );
             ui.add_space(10.0);
             changed |= toggle_row(

@@ -8,9 +8,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
@@ -18,32 +19,25 @@ use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetCursorPos, GetSystemMetrics,
-    GetWindowLongPtrW, HTTRANSPARENT, HWND_TOPMOST, IDI_APPLICATION, LoadIconW, MF_STRING, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
-    PostQuitMessage, QS_ALLINPUT, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND,
+    GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HTTRANSPARENT, HWND_TOPMOST, IDI_APPLICATION,
+    LoadIconW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
+    PostMessageW, PostQuitMessage, QS_ALLINPUT, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_APP, WM_DESTROY,
-    WM_DPICHANGED, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY,
+    WM_DPICHANGED, WM_DRAWITEM, WM_MEASUREITEM, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_SIZE,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::traits::{OverlayWindow, PlatformEvent, TrayAction, WindowRect};
+use crate::traits::{OverlayWindow, PlatformEvent, WindowRect};
+use crate::windows::tray_menu;
 
 const WM_TRAY_ICON: u32 = WM_APP + 1;
 const WM_FOREGROUND_EVENT: u32 = WM_APP + 2;
 const WM_USER_QUIT: u32 = WM_APP + 3;
 
-const MENU_TOGGLE: usize = 1001;
-const MENU_SCREENSAVER: usize = 1006;
-const MENU_PREVIEW_NOTCH: usize = 1002;
-const MENU_AUTO_START: usize = 1003;
-const MENU_SETTINGS: usize = 1004;
-const MENU_QUIT: usize = 1005;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "KashiRhythm";
@@ -200,6 +194,24 @@ unsafe extern "system" fn wnd_proc(
             }
             LRESULT(0)
         }
+        WM_MEASUREITEM => {
+            if lparam.0 != 0 {
+                let mis = unsafe { &mut *(lparam.0 as *mut MEASUREITEMSTRUCT) };
+                if tray_menu::handle_measure_item(mis) {
+                    return LRESULT(1);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_DRAWITEM => {
+            if lparam.0 != 0 {
+                let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
+                if tray_menu::handle_draw_item(dis) {
+                    return LRESULT(1);
+                }
+            }
+            LRESULT(0)
+        }
         WM_USER_QUIT => {
             push_event(PlatformEvent::Quit);
             unsafe { PostQuitMessage(0) };
@@ -215,66 +227,10 @@ unsafe extern "system" fn wnd_proc(
 }
 
 fn show_tray_menu(hwnd: HWND) {
-    unsafe {
-        let Ok(menu) = CreatePopupMenu() else {
-            return;
-        };
-        let is_visible = TRAY_VISIBLE_LABEL.with(|c| *c.borrow());
-        let toggle_label = if is_visible {
-            HSTRING::from("Hide Lyrics")
-        } else {
-            HSTRING::from("Show Lyrics")
-        };
-        let ss_open = TRAY_SCREENSAVER_OPEN.with(|c| *c.borrow());
-        let ss_label = if ss_open {
-            HSTRING::from("Close Screen Saver")
-        } else {
-            HSTRING::from("Open Screen Saver")
-        };
-        let preview_label = HSTRING::from("Preview Notch");
-        let auto_start_on = is_auto_start_enabled();
-        let auto_start_label = HSTRING::from("Run on Startup");
-        let auto_start_flags = if auto_start_on {
-            MF_STRING | windows::Win32::UI::WindowsAndMessaging::MF_CHECKED
-        } else {
-            MF_STRING
-        };
-        let settings_label = HSTRING::from("Settings...");
-        let quit_label = HSTRING::from("Quit");
-
-        let _ = AppendMenuW(menu, MF_STRING, MENU_TOGGLE, &toggle_label);
-        let _ = AppendMenuW(menu, MF_STRING, MENU_SCREENSAVER, &ss_label);
-        let _ = AppendMenuW(menu, MF_STRING, MENU_PREVIEW_NOTCH, &preview_label);
-        let _ = AppendMenuW(menu, auto_start_flags, MENU_AUTO_START, &auto_start_label);
-        let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, &settings_label);
-        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, &quit_label);
-
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-        let _ = SetForegroundWindow(hwnd);
-        let selected = TrackPopupMenu(
-            menu,
-            TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD,
-            pt.x,
-            pt.y,
-            Some(0),
-            hwnd,
-            None,
-        );
-        let _ = DestroyMenu(menu);
-
-        let action = match selected.0 as usize {
-            MENU_TOGGLE => Some(TrayAction::ToggleOverlay),
-            MENU_SCREENSAVER => Some(TrayAction::ToggleScreensaver),
-            MENU_PREVIEW_NOTCH => Some(TrayAction::PreviewNotch),
-            MENU_AUTO_START => Some(TrayAction::ToggleAutoStart),
-            MENU_SETTINGS => Some(TrayAction::OpenSettings),
-            MENU_QUIT => Some(TrayAction::Quit),
-            _ => None,
-        };
-        if let Some(act) = action {
-            push_event(PlatformEvent::Tray(act));
-        }
+    let is_visible = TRAY_VISIBLE_LABEL.with(|c| *c.borrow());
+    let ss_open = TRAY_SCREENSAVER_OPEN.with(|c| *c.borrow());
+    if let Some(act) = tray_menu::show_styled_tray_menu(hwnd, is_visible, ss_open) {
+        push_event(PlatformEvent::Tray(act));
     }
 }
 
@@ -550,6 +506,22 @@ impl OverlayWindow for Win32OverlayWindow {
 
     fn set_tray_screensaver_open(&mut self, open: bool) {
         TRAY_SCREENSAVER_OPEN.with(|c| *c.borrow_mut() = open);
+    }
+
+    fn set_tray_track(&mut self, title: &str, artist: &str) {
+        tray_menu::set_tray_track(title, artist);
+    }
+
+    fn set_tray_sync_paused(&mut self, paused: bool) {
+        tray_menu::set_tray_sync_paused(paused);
+    }
+
+    fn set_tray_update(&mut self, tag: Option<&str>) {
+        tray_menu::set_tray_update(tag);
+    }
+
+    fn copy_to_clipboard(&self, text: &str) -> bool {
+        tray_menu::copy_text_to_clipboard(self.hwnd, text)
     }
 
     fn request_quit(&mut self) {

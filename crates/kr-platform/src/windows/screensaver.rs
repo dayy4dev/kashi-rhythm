@@ -325,6 +325,27 @@ impl ScreensaverWindow for Win32ScreensaverWindow {
         self.fullscreen
     }
 
+    fn set_bounds(&mut self, rect: crate::traits::WindowRect) {
+        if self.fullscreen {
+            return;
+        }
+        let w = rect.width.max(320) as i32;
+        let h = rect.height.max(200) as i32;
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                rect.x,
+                rect.y,
+                w,
+                h,
+                SWP_NOZORDER | SWP_NOOWNERZORDER,
+            );
+        }
+        self.width = w as u32;
+        self.height = h as u32;
+    }
+
     fn set_fullscreen(&mut self, fullscreen: bool) {
         if self.fullscreen == fullscreen {
             return;
