@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::config::{DEFAULT_DISCORD_SMALL_ICON_URL, DiscordSettings, KASHI_RHYTHM_REPO_URL};
+use crate::sites::{site_of_host, site_of_text};
 
 pub type ActivityValue = Value;
 
@@ -313,6 +314,36 @@ fn resolve_song_button(
     }
 }
 
+/// Returns `true` when the track originates from a site hidden in Discord settings.
+pub fn is_track_hidden(track: &PresenceTrack, hidden_sites: &[String]) -> bool {
+    if hidden_sites.is_empty() {
+        return false;
+    }
+    let matches_hidden = |sid: &str| {
+        hidden_sites
+            .iter()
+            .any(|hidden| hidden.eq_ignore_ascii_case(sid))
+    };
+    if !track.site.is_empty() && matches_hidden(&track.site) {
+        return true;
+    }
+    if let Some(sid) = site_of_host(&track.artist)
+        && matches_hidden(sid)
+    {
+        return true;
+    }
+    if let Some(sid) = site_of_text(&track.app_id)
+        && matches_hidden(sid)
+    {
+        return true;
+    }
+    let app_low = track.app_id.to_ascii_lowercase();
+    if (app_low.contains("ytm") || app_low.contains("music.youtube")) && matches_hidden("ytmusic") {
+        return true;
+    }
+    false
+}
+
 /// Builds a `SET_ACTIVITY` activity payload, or `None` when presence should be cleared.
 pub fn build_activity(
     track: Option<&PresenceTrack>,
@@ -323,12 +354,7 @@ pub fn build_activity(
     if !track.playing && cfg.clear_on_pause {
         return None;
     }
-    if !track.site.is_empty()
-        && cfg
-            .hidden_sites
-            .iter()
-            .any(|s| s.eq_ignore_ascii_case(&track.site))
-    {
+    if is_track_hidden(track, &cfg.hidden_sites) {
         return None;
     }
     let title = clip_text(&track.title)?;

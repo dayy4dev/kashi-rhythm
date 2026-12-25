@@ -131,9 +131,10 @@ impl LiveTextFxPreview {
             self.renderer.set_cover(cover_bytes, cfg.card.blur_radius);
         }
         let key = format!(
-            "{sample}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{sample}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             cfg.font,
             cfg.color.as_str(),
+            cfg.text_color.to_hex(),
             cfg.shadow.enabled,
             (cfg.shadow.opacity * 100.0).round() as i32,
             (cfg.shadow.blur * 100.0).round() as i32,
@@ -145,6 +146,11 @@ impl LiveTextFxPreview {
             cfg.outline.enabled,
             (cfg.outline.width * 100.0).round() as i32,
             cfg.outline.color.to_hex(),
+            cfg.depth.enabled,
+            cfg.depth.layers,
+            cfg.depth.offset_x,
+            cfg.depth.offset_y,
+            cfg.depth.color.to_hex(),
             cover_rev,
             (cfg.scale * 100.0).round() as i32,
         );

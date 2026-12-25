@@ -57,13 +57,16 @@ pub(crate) fn spawn_media_worker(
                 }
 
                 let raw_track = session.now_playing(&bg_cfg.sources_blocked);
-                let track = raw_track.filter(|np| {
+                let track = raw_track.and_then(|mut np| {
                     if !np.site.is_empty() {
-                        site_guard.enabled(&np.site)
+                        site_guard.enabled(&np.site).then_some(np)
                     } else {
-                        let (allowed, _sid) =
+                        let (allowed, sid) =
                             site_guard.allows(&np.app_id, &np.title, &np.artist, &[]);
-                        allowed
+                        if !sid.is_empty() {
+                            np.site = sid;
+                        }
+                        allowed.then_some(np)
                     }
                 });
                 if last_sources_poll.elapsed() >= Duration::from_secs(5) {

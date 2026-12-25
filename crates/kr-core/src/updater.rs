@@ -88,6 +88,44 @@ pub fn releases_page_url() -> String {
     format!("https://github.com/{GITHUB_REPO}/releases")
 }
 
+fn fallback_latest_release(agent: &ureq::Agent) -> Option<ReleaseInfo> {
+    let latest_url = format!("https://github.com/{GITHUB_REPO}/releases/latest");
+    let no_redirect: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let _ = agent;
+    let resp = no_redirect
+        .get(&latest_url)
+        .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+        .call()
+        .ok()?;
+    let loc = resp.headers().get("location")?.to_str().ok()?;
+    let tag = loc.rsplit("/tag/").next()?.trim().to_owned();
+    if tag.is_empty() || tag.contains('/') {
+        return None;
+    }
+    let version = tag.trim_start_matches(['v', 'V']).to_owned();
+    let base_dl = format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}");
+    let asset_name = if cfg!(windows) {
+        Some("kashi-rhythm.exe".to_owned())
+    } else {
+        None
+    };
+    let asset_url = asset_name.as_deref().map(|n| format!("{base_dl}/{n}"));
+    Some(ReleaseInfo {
+        html_url: format!("https://github.com/{GITHUB_REPO}/releases/tag/{tag}"),
+        checksum_url: Some(format!("{base_dl}/SHA256SUMS.txt")),
+        tag,
+        version,
+        asset_url,
+        asset_name,
+        notes: String::new(),
+    })
+}
+
 pub fn check_latest_release() -> UpdateStatus {
     let api_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -107,6 +145,19 @@ pub fn check_latest_release() -> UpdateStatus {
         },
         Err(ureq::Error::StatusCode(404)) => {
             return UpdateStatus::UpToDate(CURRENT_VERSION.to_owned());
+        }
+        Err(ureq::Error::StatusCode(403 | 429)) => {
+            if let Some(info) = fallback_latest_release(&agent) {
+                return if is_newer(&info.version, CURRENT_VERSION) {
+                    UpdateStatus::Available(info)
+                } else {
+                    UpdateStatus::UpToDate(CURRENT_VERSION.to_owned())
+                };
+            }
+            return UpdateStatus::Failed(
+                "GitHub rate limit reached (HTTP 403). Try again later or open Releases."
+                    .to_owned(),
+            );
         }
         Err(err) => return UpdateStatus::Failed(format!("Check failed: {err}")),
     };

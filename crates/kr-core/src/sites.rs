@@ -58,6 +58,7 @@ const BROWSERS: &[&str] = &[
     "yandex",
     "duckduckgo",
     "thorium",
+    "helium",
 ];
 
 fn is_hex16(s: &str) -> bool {

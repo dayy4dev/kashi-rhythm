@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use kr_core::config::DiscordSettings;
 use kr_core::discord::{
     CoverLookup, DRIFT_TOLERANCE_MS, MIN_UPDATE_GAP_SECS, PresenceTrack, RETRY_INTERVAL_SECS,
-    activity_frame, build_activity, decode_header, handshake_frame, next_nonce, now_unix_ms,
-    same_activity, validate_ready_frame, validate_reply_frame,
+    activity_frame, build_activity, decode_header, handshake_frame, is_track_hidden, next_nonce,
+    now_unix_ms, same_activity, validate_ready_frame, validate_reply_frame,
 };
 use kr_core::ipc::write_discord_state;
 use kr_core::logs::log_line;
@@ -198,12 +198,7 @@ fn lookup_meta(
     if !t.playing && cfg.clear_on_pause {
         return None;
     }
-    if !t.site.is_empty()
-        && cfg
-            .hidden_sites
-            .iter()
-            .any(|s| s.eq_ignore_ascii_case(&t.site))
-    {
+    if is_track_hidden(t, &cfg.hidden_sites) {
         return None;
     }
     let need_duration = t.duration_secs <= 0.0;
