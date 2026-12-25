@@ -10,6 +10,8 @@ repository.workspace = true
 default = []
 romaji-ipadic-mmap = ["dep:lindera"]
 romaji-ipadic = ["romaji-ipadic-mmap", "lindera/embed-ipadic"]
+ko-dic-mmap = ["dep:lindera"]
+ko-dic = ["ko-dic-mmap", "lindera/embed-ko-dic"]
 
 [dependencies]
 lindera = { workspace = true, optional = true }

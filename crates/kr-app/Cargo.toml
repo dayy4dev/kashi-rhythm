@@ -17,7 +17,7 @@ gpu-wgpu = ["kr-render/gpu-wgpu"]
 romaji-embed = ["kr-core/romaji-ipadic"]
 
 [dependencies]
-kr-core = { path = "../kr-core", features = ["romaji-ipadic-mmap"] }
+kr-core = { path = "../kr-core", features = ["romaji-ipadic-mmap", "ko-dic-mmap"] }
 kr-platform = { path = "../kr-platform" }
 kr-render = { path = "../kr-render" }
 kr-ui = { path = "../kr-ui" }

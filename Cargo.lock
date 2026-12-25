@@ -2154,6 +2154,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lindera-ko-dic"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88833260b41a1d3e5ea22568c14036160df33ccc89c326bd6b912b1e30fd863b"
+dependencies = [
+ "lindera-dictionary",
+]
+
+[[package]]
 name = "lindera-segmenter"
 version = "7.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2162,6 +2171,7 @@ dependencies = [
  "anyhow",
  "lindera-dictionary",
  "lindera-ipadic",
+ "lindera-ko-dic",
  "log",
  "percent-encoding",
  "serde",

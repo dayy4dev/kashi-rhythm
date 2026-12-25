@@ -233,9 +233,140 @@ fn romanize_word(word: &str) -> String {
     out
 }
 
-/// Converts a Hangul string (or mixed text) into Revised Romanization.
+#[cfg(feature = "ko-dic-mmap")]
+const MIN_SEGMENT_SYLLABLES: usize = 5;
+
+#[cfg(feature = "ko-dic-mmap")]
+mod kodic {
+    use std::borrow::Cow;
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    use lindera::dictionary::load_dictionary_with_options;
+    use lindera::mode::Mode;
+    use lindera::segmenter::Segmenter;
+
+    use crate::ipc::default_data_dir;
+
+    static SEGMENTER: OnceLock<Option<Segmenter>> = OnceLock::new();
+
+    pub(super) fn external_dict_candidates() -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if let Ok(custom) = std::env::var("KR_KO_DICT_DIR")
+            && !custom.is_empty()
+        {
+            out.push(PathBuf::from(custom));
+        }
+        out.push(default_data_dir().join("dict").join("ko-dic"));
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            out.push(dir.join("dict").join("ko-dic"));
+        }
+        out
+    }
+
+    fn get_segmenter() -> Option<&'static Segmenter> {
+        SEGMENTER
+            .get_or_init(|| {
+                for dir in external_dict_candidates() {
+                    if dir.join("metadata.json").is_file()
+                        && let Some(path_str) = dir.to_str()
+                        && let Ok(dict) = load_dictionary_with_options(path_str, true)
+                    {
+                        return Some(Segmenter::new(Mode::Normal, dict, None));
+                    }
+                }
+                #[cfg(feature = "ko-dic")]
+                if let Ok(dict) = load_dictionary_with_options("embedded://ko-dic", false) {
+                    return Some(Segmenter::new(Mode::Normal, dict, None));
+                }
+                None
+            })
+            .as_ref()
+    }
+
+    fn should_attach_to_prev(pos: &str) -> bool {
+        // Attach Korean particles (J*), verb/adj endings (E*), and suffixes (XS*).
+        pos.starts_with('J') || pos.starts_with('E') || pos.starts_with("XS")
+    }
+
+    pub(super) fn segment_ranges(chunk: &str) -> Option<Vec<(usize, usize)>> {
+        let seg = get_segmenter()?;
+        let mut tokens = seg.segment(Cow::Borrowed(chunk)).ok()?;
+        let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(tokens.len());
+        for tok in &mut tokens {
+            let start = tok.byte_start;
+            let end = tok.byte_end;
+            if start >= end {
+                continue;
+            }
+            let pos = tok.details().first().copied().unwrap_or_default();
+            if let Some(prev) = ranges.last_mut()
+                && should_attach_to_prev(pos)
+            {
+                prev.1 = end;
+            } else {
+                ranges.push((start, end));
+            }
+        }
+        if ranges.is_empty() {
+            None
+        } else {
+            Some(ranges)
+        }
+    }
+}
+
+fn push_romanized_chunk(out: &mut String, chunk: &str) {
+    #[cfg(feature = "ko-dic-mmap")]
+    if chunk.chars().count() >= MIN_SEGMENT_SYLLABLES
+        && let Some(ranges) = kodic::segment_ranges(chunk)
+    {
+        for (i, (s, e)) in ranges.into_iter().enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            out.push_str(&romanize_word(&chunk[s..e]));
+        }
+        return;
+    }
+    out.push_str(&romanize_word(chunk));
+}
+
+fn push_chunk_spans(spans: &mut Vec<RomajiSpan>, base_offset: usize, chunk: &str) {
+    #[cfg(feature = "ko-dic-mmap")]
+    if chunk.chars().count() >= MIN_SEGMENT_SYLLABLES
+        && let Some(ranges) = kodic::segment_ranges(chunk)
+    {
+        for (s, e) in ranges {
+            let reading = romanize_word(&chunk[s..e]);
+            if !reading.is_empty() {
+                spans.push(RomajiSpan {
+                    byte_start: base_offset + s,
+                    byte_end: base_offset + e,
+                    reading,
+                });
+            }
+        }
+        return;
+    }
+    let reading = romanize_word(chunk);
+    if !reading.is_empty() {
+        spans.push(RomajiSpan {
+            byte_start: base_offset,
+            byte_end: base_offset + chunk.len(),
+            reading,
+        });
+    }
+}
+
+/// Romanizes contiguous Hangul runs inside `text`, leaving non-Hangul intact.
 pub fn romanize_korean(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    if text.is_empty() || !has_hangul(text) {
+        return String::new();
+    }
+    let mut out = String::with_capacity(text.len() * 2);
     let mut word_start: Option<usize> = None;
     for (idx, ch) in text.char_indices() {
         if is_hangul_syllable(ch) {
@@ -244,13 +375,13 @@ pub fn romanize_korean(text: &str) -> String {
             }
         } else {
             if let Some(start) = word_start.take() {
-                out.push_str(&romanize_word(&text[start..idx]));
+                push_romanized_chunk(&mut out, &text[start..idx]);
             }
             out.push(ch);
         }
     }
     if let Some(start) = word_start {
-        out.push_str(&romanize_word(&text[start..]));
+        push_romanized_chunk(&mut out, &text[start..]);
     }
     out.trim().to_owned()
 }
@@ -268,25 +399,11 @@ pub fn korean_spans(text: &str) -> Vec<RomajiSpan> {
                 word_start = Some(idx);
             }
         } else if let Some(start) = word_start.take() {
-            let reading = romanize_word(&text[start..idx]);
-            if !reading.is_empty() {
-                spans.push(RomajiSpan {
-                    byte_start: start,
-                    byte_end: idx,
-                    reading,
-                });
-            }
+            push_chunk_spans(&mut spans, start, &text[start..idx]);
         }
     }
     if let Some(start) = word_start {
-        let reading = romanize_word(&text[start..]);
-        if !reading.is_empty() {
-            spans.push(RomajiSpan {
-                byte_start: start,
-                byte_end: text.len(),
-                reading,
-            });
-        }
+        push_chunk_spans(&mut spans, start, &text[start..]);
     }
     spans
 }
