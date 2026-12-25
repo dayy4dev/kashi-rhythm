@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnimationStyle, ColorMode, Config, CoverCardSettings, DepthSettings, DiscordSettings,
-    DisplayMode, GlowSettings, HeldStyle, LyricSource, OutlineSettings, Position, RgbColor,
-    RomajiSettings, ScreensaverBgMode, ScreensaverSettings, ShadowSettings, TitleDropMode,
-    TranslationSettings, TranslationTarget,
+    DisplayMode, GlowSettings, HeldStyle, InterludeStyle, LyricSource, OutlineSettings, Position,
+    RgbColor, RomajiSettings, ScreensaverBgMode, ScreensaverSettings, ShadowSettings,
+    TitleDropMode, TranslationSettings, TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -72,6 +72,7 @@ pub(super) struct RawConfig {
     beat_text: bool,
     particles: bool,
     held_style: String,
+    interlude_style: String,
     tilt: bool,
     stack: bool,
     title_drop: String,
@@ -175,6 +176,7 @@ impl From<&Config> for RawConfig {
             beat_text: c.beat_text,
             particles: c.particles,
             held_style: c.held_style.as_str().to_owned(),
+            interlude_style: c.interlude_style.as_str().to_owned(),
             tilt: c.tilt,
             stack: c.stack,
             title_drop: c.title_drop.as_str().to_owned(),
@@ -237,6 +239,7 @@ impl From<RawConfig> for Config {
             beat_text: r.beat_text,
             particles: r.particles,
             held_style: HeldStyle::from_code(&r.held_style),
+            interlude_style: InterludeStyle::from_code(&r.interlude_style),
             tilt: r.tilt,
             stack: r.stack,
             title_drop: TitleDropMode::from_code(&r.title_drop),

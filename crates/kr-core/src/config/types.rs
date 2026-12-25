@@ -239,6 +239,38 @@ impl HeldStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InterludeStyle {
+    #[default]
+    Dots,
+    CountdownRing,
+    Waveform,
+    Spectrum,
+    Spark,
+}
+
+impl InterludeStyle {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dots => "dots",
+            Self::CountdownRing => "ring",
+            Self::Waveform => "waveform",
+            Self::Spectrum => "spectrum",
+            Self::Spark => "spark",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "ring" | "countdown_ring" => Self::CountdownRing,
+            "waveform" => Self::Waveform,
+            "spectrum" => Self::Spectrum,
+            "spark" => Self::Spark,
+            _ => Self::Dots,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TitleDropMode {
     #[default]
     Always,

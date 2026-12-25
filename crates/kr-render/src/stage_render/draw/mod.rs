@@ -9,8 +9,9 @@ use kr_core::stage::{EntryTransform, Stage, StageEntry, typed_times, word_fill};
 use tiny_skia::{Pixmap, Point};
 
 use super::helpers::{
-    MAX_LYRIC_ROWS, draw_dots, place_ruby, row_has_romaji, wrap_translation, wrap_words_capped,
+    MAX_LYRIC_ROWS, place_ruby, row_has_romaji, wrap_translation, wrap_words_capped,
 };
+use super::interlude::draw_interlude;
 use super::sprite::{apply_horizontal_feather, blit_sprite, blit_sprite_shimmer, entry_matrix};
 use super::{CachedSprite, LayoutRow, SPRITE_CACHE_CAP, SpriteKey, StageRenderer};
 use crate::colors::{WHITE_PALETTE, glow_color, mix_rgb};
@@ -42,12 +43,17 @@ impl StageRenderer {
 
         if line.text.is_empty() {
             if is_current {
-                draw_dots(
+                draw_interlude(
                     pixmap,
                     base_transform,
+                    cfg.interlude_style,
                     pl.align,
+                    lines,
+                    entry.idx,
+                    line,
                     cols,
                     now_secs,
+                    pos_secs,
                     stage.beat_pulse(now_secs),
                     s,
                     eff_alpha,

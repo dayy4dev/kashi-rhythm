@@ -1,7 +1,7 @@
 use cosmic_text::{
     Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight,
 };
-use kr_core::config::{Config, Position, RgbColor};
+use kr_core::config::{Config, RgbColor};
 use kr_core::lyrics::model::Line;
 use kr_core::stage::RectF;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
@@ -229,42 +229,6 @@ pub(crate) fn place_ruby(
         }
     }
     placed
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_dots(
-    pixmap: &mut Pixmap,
-    transform: Transform,
-    align: Position,
-    cols: [[u8; 3]; 3],
-    now_secs: f64,
-    beat: f32,
-    s: f32,
-    alpha: f32,
-) {
-    let r = 6.0 * s;
-    let step = 22.0 * s;
-    let total = step * 2.0;
-    let x0 = match align {
-        Position::Left => r,
-        Position::Right => -total - r,
-        Position::Center => -total * 0.5,
-    };
-    for (k, col) in cols.iter().enumerate() {
-        let pulse = 0.5 + 0.5 * ((now_secs * 4.0 - k as f64 * 0.9).sin() as f32);
-        let a = ((0.35 + 0.65 * pulse) * alpha).clamp(0.0, 1.0);
-        let rr = r * (0.8 + 0.35 * pulse + 0.3 * beat);
-        let mut pb = PathBuilder::new();
-        pb.push_circle(x0 + k as f32 * step, -4.0 * s * pulse, rr);
-        if let Some(circle) = pb.finish() {
-            let mut paint = Paint {
-                anti_alias: true,
-                ..Default::default()
-            };
-            paint.set_color_rgba8(col[0], col[1], col[2], (a * 255.0).round() as u8);
-            pixmap.fill_path(&circle, &paint, FillRule::Winding, transform, None);
-        }
-    }
 }
 
 pub(crate) fn draw_particles(

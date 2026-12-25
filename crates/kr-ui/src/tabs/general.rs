@@ -1,5 +1,6 @@
 use kr_core::config::{
-    AnimationStyle, ColorMode, DisplayMode, HeldStyle, Position, RECOMMENDED_FONTS, TitleDropMode,
+    AnimationStyle, ColorMode, DisplayMode, HeldStyle, InterludeStyle, Position, RECOMMENDED_FONTS,
+    TitleDropMode,
 };
 
 use crate::SettingsApp;
@@ -271,6 +272,20 @@ impl SettingsApp {
                         (HeldStyle::Shimmer, "Shimmer"),
                         (HeldStyle::Wave, "Wave"),
                         (HeldStyle::Off, "Off"),
+                    ],
+                );
+            });
+            ui.add_space(8.0);
+            form_row(ui, "Interlude style", |ui| {
+                changed |= segmented_bar(
+                    ui,
+                    &mut self.cfg.interlude_style,
+                    &[
+                        (InterludeStyle::Dots, "Dots"),
+                        (InterludeStyle::CountdownRing, "Ring"),
+                        (InterludeStyle::Waveform, "Wave"),
+                        (InterludeStyle::Spectrum, "Spectrum"),
+                        (InterludeStyle::Spark, "Spark"),
                     ],
                 );
             });

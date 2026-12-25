@@ -1,0 +1,421 @@
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+use kr_core::config::{InterludeStyle, Position};
+use kr_core::lyrics::model::Line;
+use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+
+use crate::colors::mix_rgb;
+
+/// Returns `(progress, remaining_secs)` across the current instrumental gap.
+fn gap_progress(lines: &[Line], idx: usize, line: &Line, pos_secs: f64) -> (f32, Option<f64>) {
+    let start = line.time_secs;
+    let next_start = lines
+        .iter()
+        .skip(idx.saturating_add(1))
+        .find(|l| !l.text.trim().is_empty())
+        .map(|l| l.time_secs)
+        .or(line.end_secs);
+
+    let Some(end) = next_start.filter(|e| *e > start + 0.05) else {
+        // Fallback gentle loop when total gap duration is unknown.
+        let p = ((pos_secs - start).max(0.0) % 4.0) / 4.0;
+        return (p as f32, None);
+    };
+
+    let dur = end - start;
+    let p = ((pos_secs - start) / dur).clamp(0.0, 1.0) as f32;
+    (p, Some((end - pos_secs).max(0.0)))
+}
+
+/// Pre-lyric anticipation: subtly scale down and fade right before vocals enter.
+fn anticipation_factors(remaining: Option<f64>) -> (f32, f32) {
+    let Some(rem) = remaining else {
+        return (1.0, 1.0);
+    };
+    if rem >= 1.1 {
+        return (1.0, 1.0);
+    }
+    let scale = (0.78 + 0.22 * (rem / 1.1) as f32).clamp(0.78, 1.0);
+    let fade = if rem < 0.45 {
+        (rem / 0.45).clamp(0.0, 1.0) as f32
+    } else {
+        1.0
+    };
+    (scale, fade)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_interlude(
+    pixmap: &mut Pixmap,
+    transform: Transform,
+    style: InterludeStyle,
+    align: Position,
+    lines: &[Line],
+    idx: usize,
+    line: &Line,
+    cols: [[u8; 3]; 3],
+    now_secs: f64,
+    pos_secs: f64,
+    beat: f32,
+    s: f32,
+    alpha: f32,
+) {
+    let (progress, remaining) = gap_progress(lines, idx, line, pos_secs);
+    let (ant_scale, ant_fade) = anticipation_factors(remaining);
+    let eff_alpha = (alpha * ant_fade).clamp(0.0, 1.0);
+    if eff_alpha <= 0.01 {
+        return;
+    }
+    let s = s * ant_scale;
+
+    match style {
+        InterludeStyle::Dots => {
+            draw_dots(pixmap, transform, align, cols, now_secs, beat, s, eff_alpha)
+        }
+        InterludeStyle::CountdownRing => {
+            draw_countdown_ring(pixmap, transform, align, cols, progress, beat, s, eff_alpha);
+        }
+        InterludeStyle::Waveform => {
+            draw_waveform(pixmap, transform, align, cols, now_secs, beat, s, eff_alpha);
+        }
+        InterludeStyle::Spectrum => {
+            draw_spectrum(pixmap, transform, align, cols, now_secs, beat, s, eff_alpha);
+        }
+        InterludeStyle::Spark => {
+            draw_spark(pixmap, transform, align, cols, now_secs, beat, s, eff_alpha);
+        }
+    }
+}
+
+fn align_center_x(align: Position, half_width: f32) -> f32 {
+    match align {
+        Position::Left => half_width,
+        Position::Right => -half_width,
+        Position::Center => 0.0,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_dots(
+    pixmap: &mut Pixmap,
+    transform: Transform,
+    align: Position,
+    cols: [[u8; 3]; 3],
+    now_secs: f64,
+    beat: f32,
+    s: f32,
+    alpha: f32,
+) {
+    let r = 6.0 * s;
+    let step = 22.0 * s;
+    let total = step * 2.0;
+    let x0 = match align {
+        Position::Left => r,
+        Position::Right => -total - r,
+        Position::Center => -total * 0.5,
+    };
+    for (k, col) in cols.iter().enumerate() {
+        let pulse = 0.5 + 0.5 * ((now_secs * 4.0 - k as f64 * 0.9).sin() as f32);
+        let a = ((0.35 + 0.65 * pulse) * alpha).clamp(0.0, 1.0);
+        let rr = r * (0.8 + 0.35 * pulse + 0.3 * beat);
+        let mut pb = PathBuilder::new();
+        pb.push_circle(x0 + k as f32 * step, -4.0 * s * pulse, rr);
+        if let Some(circle) = pb.finish() {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            paint.set_color_rgba8(col[0], col[1], col[2], (a * 255.0).round() as u8);
+            pixmap.fill_path(&circle, &paint, FillRule::Winding, transform, None);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_countdown_ring(
+    pixmap: &mut Pixmap,
+    transform: Transform,
+    align: Position,
+    cols: [[u8; 3]; 3],
+    progress: f32,
+    beat: f32,
+    s: f32,
+    alpha: f32,
+) {
+    let radius = 15.0 * s;
+    let cx = align_center_x(align, radius + 4.0 * s);
+    let cy = -2.0 * s;
+    let stroke_w = (3.2 * s).max(1.5);
+
+    // Background track circle.
+    let mut track_pb = PathBuilder::new();
+    track_pb.push_circle(cx, cy, radius);
+    if let Some(track) = track_pb.finish() {
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        let c = cols[0];
+        paint.set_color_rgba8(c[0], c[1], c[2], (alpha * 0.24 * 255.0).round() as u8);
+        let stroke = Stroke {
+            width: stroke_w,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&track, &paint, &stroke, transform, None);
+    }
+
+    // Active progress arc sweeping clockwise from 12 o'clock.
+    let sweep = progress.clamp(0.02, 1.0) * TAU;
+    let segs = ((sweep / TAU) * 48.0).ceil().max(4.0) as usize;
+    let mut arc_pb = PathBuilder::new();
+    for i in 0..=segs {
+        let t = i as f32 / segs as f32;
+        let angle = -FRAC_PI_2 + sweep * t;
+        let x = cx + angle.cos() * radius;
+        let y = cy + angle.sin() * radius;
+        if i == 0 {
+            arc_pb.move_to(x, y);
+        } else {
+            arc_pb.line_to(x, y);
+        }
+    }
+    if let Some(arc) = arc_pb.finish() {
+        let col = mix_rgb(cols[0], cols[1], progress);
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(col[0], col[1], col[2], (alpha * 0.96 * 255.0).round() as u8);
+        let stroke = Stroke {
+            width: stroke_w,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&arc, &paint, &stroke, transform, None);
+    }
+
+    // Beat-reactive center pulse dot.
+    let dot_r = (3.4 + 2.2 * beat) * s;
+    let mut dot_pb = PathBuilder::new();
+    dot_pb.push_circle(cx, cy, dot_r);
+    if let Some(dot) = dot_pb.finish() {
+        let c = cols[2];
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(
+            c[0],
+            c[1],
+            c[2],
+            (alpha * (0.65 + 0.35 * beat) * 255.0).round() as u8,
+        );
+        pixmap.fill_path(&dot, &paint, FillRule::Winding, transform, None);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_waveform(
+    pixmap: &mut Pixmap,
+    transform: Transform,
+    align: Position,
+    cols: [[u8; 3]; 3],
+    now_secs: f64,
+    beat: f32,
+    s: f32,
+    alpha: f32,
+) {
+    let half_w = 42.0 * s;
+    let cx = align_center_x(align, half_w + 4.0 * s);
+    let cy = -2.0 * s;
+    let amp = (7.0 + 7.0 * beat) * s;
+    let steps = 40usize;
+    let phase = now_secs as f32 * 5.2;
+
+    let build_wave = |freq: f32, ph_off: f32, amp_mul: f32| -> Option<tiny_skia::Path> {
+        let mut pb = PathBuilder::new();
+        for i in 0..=steps {
+            let u = i as f32 / steps as f32;
+            let x = cx - half_w + u * (half_w * 2.0);
+            let env = (u * PI).sin().powf(1.25);
+            let y = cy + (u * TAU * freq - phase + ph_off).sin() * amp * amp_mul * env;
+            if i == 0 {
+                pb.move_to(x, y);
+            } else {
+                pb.line_to(x, y);
+            }
+        }
+        pb.finish()
+    };
+
+    if let Some(halo) = build_wave(1.6, 1.1, 0.72) {
+        let c = cols[1];
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(c[0], c[1], c[2], (alpha * 0.42 * 255.0).round() as u8);
+        let stroke = Stroke {
+            width: (5.2 * s).max(2.0),
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&halo, &paint, &stroke, transform, None);
+    }
+
+    if let Some(core) = build_wave(2.0, 0.0, 1.0) {
+        let c = cols[0];
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(c[0], c[1], c[2], (alpha * 0.95 * 255.0).round() as u8);
+        let stroke = Stroke {
+            width: (2.8 * s).max(1.4),
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&core, &paint, &stroke, transform, None);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_spectrum(
+    pixmap: &mut Pixmap,
+    transform: Transform,
+    align: Position,
+    cols: [[u8; 3]; 3],
+    now_secs: f64,
+    beat: f32,
+    s: f32,
+    alpha: f32,
+) {
+    let bars = 7usize;
+    let gap = 9.0 * s;
+    let width = (4.2 * s).max(2.0);
+    let total_w = gap * (bars - 1) as f32;
+    let cx = align_center_x(align, total_w * 0.5 + width);
+    let x0 = cx - total_w * 0.5;
+    let cy = -2.0 * s;
+
+    for i in 0..bars {
+        let u = i as f32 / (bars - 1) as f32;
+        let center_bias = 1.0 - (u * 2.0 - 1.0).abs() * 0.45;
+        let w1 = 0.5 + 0.5 * ((now_secs * 5.8 + i as f64 * 0.85).sin() as f32);
+        let w2 = 0.5 + 0.5 * ((now_secs * 3.1 - i as f64 * 1.4).cos() as f32);
+        let level = (0.25 + (0.45 * w1 + 0.30 * w2) * center_bias + 0.38 * beat * center_bias)
+            .clamp(0.18, 1.25);
+        let half_h = (11.5 * level) * s;
+        let x = x0 + i as f32 * gap;
+
+        let mut pb = PathBuilder::new();
+        pb.move_to(x, cy - half_h);
+        pb.line_to(x, cy + half_h);
+        if let Some(path) = pb.finish() {
+            let col = if u < 0.5 {
+                mix_rgb(cols[0], cols[1], u * 2.0)
+            } else {
+                mix_rgb(cols[1], cols[2], (u - 0.5) * 2.0)
+            };
+            let a = (alpha * (0.55 + 0.45 * level.min(1.0))).clamp(0.0, 1.0);
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            paint.set_color_rgba8(col[0], col[1], col[2], (a * 255.0).round() as u8);
+            let stroke = Stroke {
+                width,
+                line_cap: LineCap::Round,
+                ..Default::default()
+            };
+            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+        }
+    }
+}
+
+fn push_four_point_star(pb: &mut PathBuilder, cx: f32, cy: f32, outer: f32, inner: f32, rot: f32) {
+    for i in 0..8 {
+        let r = if i % 2 == 0 { outer } else { inner };
+        let angle = rot + i as f32 * (PI * 0.25);
+        let x = cx + angle.cos() * r;
+        let y = cy + angle.sin() * r;
+        if i == 0 {
+            pb.move_to(x, y);
+        } else {
+            pb.line_to(x, y);
+        }
+    }
+    pb.close();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_spark(
+    pixmap: &mut Pixmap,
+    transform: Transform,
+    align: Position,
+    cols: [[u8; 3]; 3],
+    now_secs: f64,
+    beat: f32,
+    s: f32,
+    alpha: f32,
+) {
+    let cx = align_center_x(align, 20.0 * s);
+    let cy = -2.0 * s;
+    let breath = 0.5 + 0.5 * ((now_secs * 2.8).sin() as f32);
+    let outer = (13.0 + 3.0 * breath + 5.0 * beat) * s;
+    let inner = outer * 0.34;
+    let rot = (now_secs * 0.65).sin() as f32 * 0.22;
+
+    // Soft outer halo star.
+    let mut halo_pb = PathBuilder::new();
+    push_four_point_star(&mut halo_pb, cx, cy, outer * 1.28, inner * 1.25, rot);
+    if let Some(halo) = halo_pb.finish() {
+        let c = cols[1];
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(
+            c[0],
+            c[1],
+            c[2],
+            (alpha * (0.22 + 0.18 * beat) * 255.0).round() as u8,
+        );
+        pixmap.fill_path(&halo, &paint, FillRule::Winding, transform, None);
+    }
+
+    // Core 4-point Kashi Rhythm spark.
+    let mut core_pb = PathBuilder::new();
+    push_four_point_star(&mut core_pb, cx, cy, outer, inner, rot);
+    if let Some(core) = core_pb.finish() {
+        let col = mix_rgb(cols[0], cols[2], breath);
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(col[0], col[1], col[2], (alpha * 0.96 * 255.0).round() as u8);
+        pixmap.fill_path(&core, &paint, FillRule::Winding, transform, None);
+    }
+
+    // Two subtle orbiting mini-sparks.
+    for k in 0..2 {
+        let angle = now_secs as f32 * 1.9 + k as f32 * PI;
+        let ox = cx + angle.cos() * (22.0 * s);
+        let oy = cy + angle.sin() * (8.5 * s);
+        let sr = (3.4 + 1.4 * beat) * s;
+        let mut mini_pb = PathBuilder::new();
+        push_four_point_star(&mut mini_pb, ox, oy, sr, sr * 0.36, -rot);
+        if let Some(mini) = mini_pb.finish() {
+            let c = cols[(k + 1) % cols.len()];
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            paint.set_color_rgba8(c[0], c[1], c[2], (alpha * 0.72 * 255.0).round() as u8);
+            pixmap.fill_path(&mini, &paint, FillRule::Winding, transform, None);
+        }
+    }
+}
