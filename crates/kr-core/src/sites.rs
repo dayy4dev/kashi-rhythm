@@ -231,6 +231,9 @@ impl SiteGuard {
                 return Some(sid.to_owned());
             }
         }
+        if host.is_none() && tab_titles.is_empty() {
+            return None;
+        }
         Some(OTHER.to_owned())
     }
 
