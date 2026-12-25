@@ -238,7 +238,7 @@ fn draw_waveform(
         for i in 0..=steps {
             let u = i as f32 / steps as f32;
             let x = cx - half_w + u * (half_w * 2.0);
-            let env = (u * PI).sin().powf(1.25);
+            let env = (u * PI).sin().max(0.0).powf(1.25);
             let y = cy + (u * TAU * freq - phase + ph_off).sin() * amp * amp_mul * env;
             if i == 0 {
                 pb.move_to(x, y);
@@ -336,12 +336,26 @@ fn draw_spectrum(
     }
 }
 
-fn push_four_point_star(pb: &mut PathBuilder, cx: f32, cy: f32, outer: f32, inner: f32, rot: f32) {
-    for i in 0..8 {
-        let r = if i % 2 == 0 { outer } else { inner };
-        let angle = rot + i as f32 * (PI * 0.25);
-        let x = cx + angle.cos() * r;
-        let y = cy + angle.sin() * r;
+/// Asymmetric elongated 4-point star matching the Kashi Rhythm emblem silhouette.
+fn push_kashi_star(pb: &mut PathBuilder, cx: f32, cy: f32, scale: f32, rot: f32) {
+    // Vertices in normalized emblem space: top, upper-right, right, lower-right,
+    // bottom (slightly longer), lower-left, left, upper-left.
+    const VERTS: [(f32, f32); 8] = [
+        (0.0, -1.00),
+        (0.26, -0.25),
+        (0.82, 0.0),
+        (0.26, 0.27),
+        (0.0, 1.18),
+        (-0.26, 0.27),
+        (-0.82, 0.0),
+        (-0.26, -0.25),
+    ];
+    let (sin_r, cos_r) = rot.sin_cos();
+    for (i, (vx, vy)) in VERTS.iter().enumerate() {
+        let rx = vx * cos_r - vy * sin_r;
+        let ry = vx * sin_r + vy * cos_r;
+        let x = cx + rx * scale;
+        let y = cy + ry * scale;
         if i == 0 {
             pb.move_to(x, y);
         } else {
@@ -362,16 +376,15 @@ fn draw_spark(
     s: f32,
     alpha: f32,
 ) {
-    let cx = align_center_x(align, 20.0 * s);
+    let cx = align_center_x(align, 22.0 * s);
     let cy = -2.0 * s;
     let breath = 0.5 + 0.5 * ((now_secs * 2.8).sin() as f32);
-    let outer = (13.0 + 3.0 * breath + 5.0 * beat) * s;
-    let inner = outer * 0.34;
-    let rot = (now_secs * 0.65).sin() as f32 * 0.22;
+    let scale = (14.5 + 2.5 * breath + 4.5 * beat) * s;
+    let rot = (now_secs * 0.65).sin() as f32 * 0.16;
 
-    // Soft outer halo star.
+    // Soft outer halo silhouette.
     let mut halo_pb = PathBuilder::new();
-    push_four_point_star(&mut halo_pb, cx, cy, outer * 1.28, inner * 1.25, rot);
+    push_kashi_star(&mut halo_pb, cx, cy, scale * 1.24, rot);
     if let Some(halo) = halo_pb.finish() {
         let c = cols[1];
         let mut paint = Paint {
@@ -382,14 +395,14 @@ fn draw_spark(
             c[0],
             c[1],
             c[2],
-            (alpha * (0.22 + 0.18 * beat) * 255.0).round() as u8,
+            (alpha * (0.24 + 0.18 * beat) * 255.0).round() as u8,
         );
         pixmap.fill_path(&halo, &paint, FillRule::Winding, transform, None);
     }
 
-    // Core 4-point Kashi Rhythm spark.
+    // Core Kashi Rhythm star emblem.
     let mut core_pb = PathBuilder::new();
-    push_four_point_star(&mut core_pb, cx, cy, outer, inner, rot);
+    push_kashi_star(&mut core_pb, cx, cy, scale, rot);
     if let Some(core) = core_pb.finish() {
         let col = mix_rgb(cols[0], cols[2], breath);
         let mut paint = Paint {
@@ -400,14 +413,32 @@ fn draw_spark(
         pixmap.fill_path(&core, &paint, FillRule::Winding, transform, None);
     }
 
-    // Two subtle orbiting mini-sparks.
+    // Crisp inner diamond highlight for a faceted crystal look.
+    let mut inner_pb = PathBuilder::new();
+    push_kashi_star(&mut inner_pb, cx, cy, scale * 0.66, rot);
+    if let Some(inner) = inner_pb.finish() {
+        let col = mix_rgb(cols[2], [255, 255, 255], 0.45);
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color_rgba8(col[0], col[1], col[2], (alpha * 0.45 * 255.0).round() as u8);
+        let stroke = Stroke {
+            width: (1.2 * s).max(0.8),
+            line_join: LineJoin::Miter,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&inner, &paint, &stroke, transform, None);
+    }
+
+    // Two subtle orbiting mini-stars.
     for k in 0..2 {
         let angle = now_secs as f32 * 1.9 + k as f32 * PI;
         let ox = cx + angle.cos() * (22.0 * s);
         let oy = cy + angle.sin() * (8.5 * s);
-        let sr = (3.4 + 1.4 * beat) * s;
+        let mini_scale = (3.8 + 1.3 * beat) * s;
         let mut mini_pb = PathBuilder::new();
-        push_four_point_star(&mut mini_pb, ox, oy, sr, sr * 0.36, -rot);
+        push_kashi_star(&mut mini_pb, ox, oy, mini_scale, -rot);
         if let Some(mini) = mini_pb.finish() {
             let c = cols[(k + 1) % cols.len()];
             let mut paint = Paint {
@@ -416,6 +447,48 @@ fn draw_spark(
             };
             paint.set_color_rgba8(c[0], c[1], c[2], (alpha * 0.72 * 255.0).round() as u8);
             pixmap.fill_path(&mini, &paint, FillRule::Winding, transform, None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_interlude_styles_render_visible_pixels() {
+        let cols = [[255, 180, 120], [120, 200, 255], [255, 255, 255]];
+        let line = Line::new(1.0, "");
+        let next = Line::new(10.0, "hello");
+        let lines = [line.clone(), next];
+        let styles = [
+            InterludeStyle::Dots,
+            InterludeStyle::CountdownRing,
+            InterludeStyle::Waveform,
+            InterludeStyle::Spectrum,
+            InterludeStyle::Spark,
+        ];
+
+        for style in styles {
+            let mut pm = Pixmap::new(160, 80).expect("pixmap");
+            let tr = Transform::from_translate(80.0, 40.0);
+            draw_interlude(
+                &mut pm,
+                tr,
+                style,
+                Position::Center,
+                &lines,
+                0,
+                &line,
+                cols,
+                2.0,
+                3.0,
+                0.5,
+                1.0,
+                1.0,
+            );
+            let drawn = pm.pixels().iter().any(|p| p.alpha() > 0);
+            assert!(drawn, "style {style:?} rendered no visible pixels");
         }
     }
 }
