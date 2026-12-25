@@ -1,96 +1,153 @@
-# Kashi Rhythm
+<p align="center">
+  <img src="assets/icon.png" alt="Kashi Rhythm logo" width="96" height="96" />
+</p>
 
-Desktop lyrics overlay written in Rust for Windows, with a modular `Platform` trait architecture prepared for a future Linux backend.
+<h1 align="center">Kashi Rhythm</h1>
 
-[![Release](https://img.shields.io/github/v/release/dayy4dev/kashi-rhythm)](https://github.com/dayy4dev/kashi-rhythm/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<h3 align="center">Pure Rust desktop lyrics. Right over your music and games.</h3>
+
+<p align="center">
+  <strong>Synced word-by-word lyrics, romaji, translation, Dynamic Island notch, and Discord Rich Presence.</strong>
+</p>
+
+<p align="center">
+  Built in pure Rust for Windows, working automatically with Spotify, YouTube Music, and other players.<br />
+  Tiny, quiet in the background, and stays out of your way until music plays.
+</p>
+
+<p align="center">
+  <a href="https://github.com/dayy4dev/kashi-rhythm/releases/latest"><img src="https://img.shields.io/github/v/release/dayy4dev/kashi-rhythm?label=release&style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/dayy4dev/kashi-rhythm/stargazers"><img src="https://img.shields.io/github/stars/dayy4dev/kashi-rhythm?style=flat-square" alt="Stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/Built%20with-Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Built with Rust" />
+</p>
+
+<p align="center">
+  Inspired by <a href="https://github.com/War3l/FollowTheLyrics"><strong>FollowTheLyrics</strong></a> by War3l.
+</p>
+
+<p align="center">
+  <img src="assets/settings-preview.png" alt="Kashi Rhythm Settings panel showing Text FX live preview" width="820" />
+</p>
 
 ## Download
 
-Grab the latest Windows x64 build from [GitHub Releases](https://github.com/dayy4dev/kashi-rhythm/releases/latest):
+Get the latest Windows x64 version from [GitHub Releases](https://github.com/dayy4dev/kashi-rhythm/releases/latest):
 
-- `KashiRhythm-Setup-vX.Y.Z.exe`: Windows installer (recommended, includes optional startup task and desktop shortcut).
-- `kashi-rhythm.exe`: Portable single-file executable.
+| File | Description |
+| :--- | :--- |
+| **`KashiRhythm-Setup-vX.Y.Z.exe`** | **Recommended.** Standard Windows installer with shortcuts and optional startup option. |
+| `kashi-rhythm.exe` | Portable single-file app (no installation needed). |
+| `SHA256SUMS.txt` | Checksums to verify your download has not been modified. |
 
-## Features
+## How to Use
 
-- **Real-time desktop lyrics** synced via Windows SMTC, supporting LRC, YRC (word-by-word karaoke), and TTML sources with local cache.
-- **Multiple lyric providers**: NetEase, LRCLIB, LiriQo, and local sidecar/embedded lyrics (`.lrc`, ID3v2 `USLT`/`TXXX`, FLAC Vorbis comments).
-- **Romanization & translation**: Contextual Japanese romaji (`lindera` IPADIC via `mmap` with `wana_kana` fallback), Korean Hangul romanization, and lyrics translation.
-- **Dynamic Island Notch**: Album-art accent extraction with OKLab 2-stop gradients, audio-reactive waveform, and an independent scale setting (`Notch` tab).
-- **Screen Saver stage window**: Standard window accessible from the system tray with right-click controls (`Fullscreen`/`F11`, `Solid`/`Gradient`/`Cover` backgrounds, OLED drift, clock, track info, and idle auto-open). The desktop overlay hides automatically while Screen Saver is open.
-- **Settings panel**: Neutral Studio Dark and Light themes (following the Windows OS theme preference by default), live previews for Text FX, Notch, and Romanization, preset dirty-state tracking with save/discard confirmations, confirmation modals for destructive actions, and 7 UI languages.
-- **Game Zones & hotkeys**: Deadzone positioning enforced in Edit mode only, automatic fullscreen/topmost handling for games, and global keyboard shortcuts.
-- **Built-in updater**: Checks GitHub Releases (`dayy4dev/kashi-rhythm`) and supports both portable self-replace and silent installer updates.
+1. **Launch Kashi Rhythm** using the installer shortcut or by opening `kashi-rhythm.exe`. It runs quietly in the background with no main window.
+2. **Play music** in Spotify, YouTube Music, Apple Music, or any supported media player/browser. Synced lyrics and the Dynamic Island notch appear automatically.
+3. **Open the System Tray icon**:
+   - Look at the **bottom-right corner of the Windows taskbar** (click the small **`^`** arrow if hidden icons are collapsed).
+   - **Left-click** the Kashi Rhythm icon to open **Settings**.
+   - **Right-click** the icon for quick controls: Show/Hide Overlay, Pause/Resume Lyric Sync, Copy Lyric Line, Screen Saver, Run on Startup, Preview Notch, Check Updates, or Quit.
+4. **Customize your look** in **Settings**:
+   - **General**: Presets, JSON backup Export/Import, display mode (`Classic` / `Edit` / `Typewriter`), font, timing offset (click the number to type manually; click **Reset** twice within 3 seconds), and custom hotkeys.
+   - **Text FX**: Live preview for Text Color (`Album colors` / `White` / `Custom`), Shadow, Glow, Outline, and **Text Depth (3D)**.
+   - **Language**: App UI language (7 languages), Japanese/Korean romanization, and lyrics translation.
+   - **Notch**: Dynamic Island card scale, blur, frost, opacity, and duration.
+   - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+F`) with right-click menu options and seamless title bar.
+   - **Sources**: Browser site filters, blocked apps, per-track timing offset, and manual lyrics search/paste.
+   - **Integrations**: Optional **Discord Rich Presence** with cover art, progress bar, buttons, custom small icon URL, and per-site hiding (e.g. hide YouTube Music).
+   - **Game Zones**: Define areas where Edit-mode lyrics should avoid covering your game HUD.
+   - **Updates & Logs**: Check for updates and view diagnostic logs.
 
-## Workspace
+## Highlights
 
-- `crates/kr-core`: pure Rust domain logic, `config.json` storage, LRC/YRC/TTML parsing, lyric cache, NetEase/LRCLIB/LiriQo providers, translation, Japanese romaji, Korean romanization, presets, profiles, animation curves, notch morph math, file IPC, and updater.
-- `crates/kr-platform`: OS abstraction traits, Win32/WinRT backend (`windows`: SMTC, `UpdateLayeredWindow` software layers, hidden event/tray host, Screen Saver host window, optional DX12 overlay, global hotkeys, OS theme detection, single-instance lock, Run on Startup), Linux stub (`linux`), and `noop` test backend.
-- `crates/kr-render`: default `software` renderer (`tiny-skia` + targeted `cosmic-text` fonts + 3-pass box blur on tight bounding boxes, with cached static notch backdrop) plus optional `gpu-wgpu` DX12 `DirectComposition` renderer with Dual Kawase WGSL blur/shadow/glow/outline and SDF Dynamic Island notch card.
-- `crates/kr-ui`: lazy-spawned `egui`/`eframe` settings panel (`--settings` child process; closing releases UI memory) with integrated borderless title bar, OS-synced light/dark modes, presets, live previews, and i18n.
-- `crates/kr-app`: single binary entrypoint (`kashi-rhythm`).
+- **Synced desktop lyrics** via Windows media controls with word-by-word karaoke timing when available.
+- **Multiple lyric sources**: NetEase, LRCLIB, LiriQo, and local `.lrc` / embedded lyric files.
+- **Romanization & translation** for Japanese, Korean, and multi-language lyric lines.
+- **Dynamic Island Notch** tinted from the active album cover with an audio-reactive waveform.
+- **Screen Saver (`Kashi Rhythm Stage`)** with Solid, Gradient, or blurred Cover backgrounds, seamless title bar, clock, track info, and OLED drift.
+- **Discord Rich Presence** *(optional, off by default)* with progress bar, cover art, song/repo buttons, and per-site hiding.
 
-## Usage
+## Lightweight by Design
+
+Kashi Rhythm is built natively in Rust with a small background footprint:
+
+- Uses a lightweight software renderer by default instead of keeping a heavy GPU/DirectX 12 shader compiler loaded in the background.
+- Stays asleep when no music is playing and wakes only when playback, animations, or hotkeys need it.
+- The Settings window runs as a separate process, so closing Settings immediately frees all UI memory.
+- Optional features like **Discord Rich Presence** spawn zero background threads when turned off.
+- The external Japanese dictionary loads via memory mapping only when needed, keeping the executable small.
+
+## Safety & Privacy
+
+- **Open source (MIT)**: Anyone can inspect the full source code and build it themselves.
+- **Verified downloads**: Every GitHub Release includes `SHA256SUMS.txt`, and the built-in updater checks the SHA-256 hash before applying updates.
+- **No accounts, no tracking**: Kashi Rhythm has no login, no ads, no analytics, and sends zero telemetry.
+- **Local settings**: All configuration, presets, caches, and logs stay inside `%APPDATA%\KashiRhythm` on your own computer.
+- **Network access only when needed**:
+  - Fetching lyrics from NetEase, LRCLIB, or LiriQo.
+  - Translating lyrics only if you turn on **Lyrics Translation**.
+  - Checking GitHub Releases for updates (can be turned off in **Updates & Logs**).
+  - Looking up album covers or sending status to Discord desktop only if you enable **Discord Rich Presence**.
+
+## Keyboard Shortcuts
+
+Every shortcut below can be customized or remapped in **Settings > General > Hotkeys** (with conflict detection and live reload).
+
+| Action | Default Shortcut |
+| :--- | :--- |
+| Toggle overlay on/off | `Ctrl+Alt+L` |
+| Cycle display mode (`Classic` / `Edit` / `Typewriter`) | `Ctrl+Alt+D` |
+| Cycle color mode (`Album` / `White` / `Custom`) | `Ctrl+Alt+T` |
+| Cycle animation style (`Kinetic` / `Karaoke` / `Simple`) | `Ctrl+Alt+S` |
+| Shift timing offset earlier | `Ctrl+Alt+Up` |
+| Shift timing offset later | `Ctrl+Alt+Down` |
+| Preview Game Zones | `Ctrl+Alt+Z` |
+| Capture HUD zone | `Ctrl+Alt+E` |
+| Toggle Screen Saver (`Kashi Rhythm Stage`) | `Ctrl+Alt+F` |
+| Re-fetch lyrics for current track | `Ctrl+Alt+R` |
+
+## Data Location
+
+Your settings and cache are stored in `%APPDATA%\KashiRhythm`:
+
+- `config.json`: app settings and hotkeys
+- `presets.json`: saved presets
+- `profiles.json`: Game Zones profiles
+- `track_offsets.json`: per-track timing offsets
+- `kashi-rhythm.log`: diagnostic log file
+- `cache/`: cached lyrics
+- `dict/`: optional external Japanese IPADIC dictionary
+
+<details>
+<summary><strong>For Developers (Build & Architecture)</strong></summary>
+
+### Workspace
+
+- `crates/kr-core`: pure Rust domain logic (config, LRC/YRC/TTML parsing, providers, romanization, Discord IPC framing, presets, profiles, backup, updater).
+- `crates/kr-platform`: OS abstraction traits with Windows backend (SMTC, `UpdateLayeredWindow`, tray host, Screen Saver window, hotkeys, Discord named pipe IPC) and Linux stub.
+- `crates/kr-render`: default software renderer (`tiny-skia` + `cosmic-text`) and optional `gpu-wgpu` DX12 backend.
+- `crates/kr-ui`: standalone `egui`/`eframe` settings panel (`--settings`).
+- `crates/kr-app`: `kashi-rhythm` binary entrypoint and event loop.
+
+### Run & Verify
 
 ```powershell
-# Run overlay daemon (reads %APPDATA%\KashiRhythm\config.json if present)
+# Run overlay daemon
 .\target\release\kashi-rhythm.exe
 
-# Open standalone settings panel (also accessible from tray -> Settings...)
+# Open standalone settings panel
 .\target\release\kashi-rhythm.exe --settings
 
-# Preview Dynamic Island notch and Japanese under-ruby + Indonesian translation
+# Preview notch and romaji/translation
 .\target\release\kashi-rhythm.exe --preview-notch --demo-line "早く君に伝えなきゃね" --demo-romaji --demo-translation "Aku harus segera memberitahumu"
-```
 
-### Default Hotkeys
+# Environment overrides
+# KR_DATA_DIR - custom data directory
+# KR_DICT_DIR - custom IPADIC dictionary directory
 
-| Action | Shortcut |
-| :--- | :--- |
-| Toggle overlay | `Ctrl+Alt+L` |
-| Cycle display mode (`Classic` / `Edit` / `Typewriter`) | `Ctrl+Alt+D` |
-| Toggle album / white color | `Ctrl+Alt+T` |
-| Cycle animation style (`Kinetic` / `Karaoke` / `Simple`) | `Ctrl+Alt+S` |
-| Timing offset `+0.2 s` / `-0.2 s` | `Ctrl+Alt+Up` / `Ctrl+Alt+Down` |
-
-### Data Location & Environment Variables
-
-User data is stored in `%APPDATA%\KashiRhythm` (`config.json`, `presets.json`, `profiles.json`, `kashi-rhythm.log`, `cache`, `dict`).
-
-- `KR_DATA_DIR`: override the data directory.
-- `KR_DICT_DIR`: override the IPADIC dictionary directory.
-
-### External IPADIC Dictionary & Feature Flags
-
-By default, `kashi-rhythm` loads Lindera's IPADIC dictionary via OS `mmap` instead of embedding ~45 MB inside the executable. It checks these locations in order and falls back to `wana_kana` for kana-only runs if none are present:
-
-1. `KR_DICT_DIR` environment variable
-2. `%APPDATA%\KashiRhythm\dict\ipadic`
-3. `<exe_dir>\dict\ipadic`
-
-Optional Cargo features on `kashi-rhythm`:
-
-- Default (`software-render`): `tiny-skia` + `cosmic-text` + Win32 `UpdateLayeredWindow` (`ULW_ALPHA`), zero DX12 driver DLLs in the daemon.
-- `--no-default-features --features gpu-wgpu`: optional `wgpu` DX12 `DirectComposition` + `glyphon` backend.
-- `--features romaji-embed`: embeds IPADIC directly inside the binary.
-
-## Measured Release Metrics (Windows, Intel UHD Graphics iGPU, 16 logical CPUs)
-
-Measured with `cargo build --release --bin kashi-rhythm` (`opt-level = "s"`, `lto = "fat"`, `strip = true`):
-
-| Metric | Before (DX12 + `embed-ipadic`) | After (`software-render` + `mmap`) |
-| :--- | :--- | :--- |
-| Release binary size | 57.53 MB | **12.55 MB** (-78.2%) |
-| Idle daemon | WS 200.89 MB / Priv 176.55 MB / CPU 1.17% (0.07% sys) | **WS 25.99 MB / Priv 5.21 MB / CPU 0.00% (0.00% sys)** |
-| Settled Japanese + romaji + translation | WS 203.19 MB / Priv 189.00 MB / CPU 0.39% (0.02% sys) | **WS 14.53 MB / Priv 3.24 MB / CPU 0.00% (0.00% sys)** |
-| Active notch + 5-bar waveform | WS 192.89 MB / Priv 187.07 MB / CPU 5.21% (0.33% sys) | **WS 15.27 MB / Priv 3.58 MB / CPU 3.51% (0.22% sys)** |
-| DX12 shader compiler DLLs (daemon) | `igc64.dll` + `igd12um64xel.dll` (~117 MB) | **0 loaded** (only `dxgi.dll`) |
-| Settings panel while open (`--settings`) | WS 255.86 MB / Priv 455.20 MB (0 MB closed) | WS 222.65 MB / Priv 430.89 MB (0 MB closed) |
-
-## Verification
-
-```powershell
+# Verification
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p kr-core --features romaji-ipadic-mmap --all-targets -- -D warnings
@@ -98,6 +155,8 @@ cargo clippy -p kashi-rhythm --no-default-features --features gpu-wgpu -- -D war
 cargo test --workspace
 cargo test -p kr-core --features romaji-ipadic-mmap
 ```
+
+</details>
 
 ## License
 
