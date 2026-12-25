@@ -542,9 +542,8 @@ pub const DEFAULT_DISCORD_APP_ID: &str = "1585628312523243614";
 /// Public repository URL linked from Discord Rich Presence.
 pub const KASHI_RHYTHM_REPO_URL: &str = "https://github.com/dayy4dev/kashi-rhythm";
 
-/// Default HTTPS URL used for the Discord Rich Presence small icon.
-pub const DEFAULT_DISCORD_SMALL_ICON_URL: &str =
-    "https://raw.githubusercontent.com/dayy4dev/kashi-rhythm/main/assets/icon_64.png";
+/// Default Discord Rich Presence asset key used for the small icon.
+pub const DEFAULT_DISCORD_SMALL_ICON_URL: &str = "kashi_rhythm";
 
 /// Native Discord Rich Presence integration settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
