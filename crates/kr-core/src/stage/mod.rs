@@ -135,15 +135,25 @@ impl Stage {
         let nxt = lines
             .get(idx + 1)
             .map_or(line.time_secs + 6.0, |l| l.time_secs);
-        nxt.min(line.time_secs + (line.text.chars().count() as f64 * 0.09).max(2.0))
+        // Line-synced LRC has no end timestamp, so treat the line as active until the next line
+        // (capped to avoid lingering through long unannotated instrumental breaks).
+        nxt.min(line.time_secs + 12.0)
     }
 
     pub fn done_fade(lines: &[Line], idx: usize, pos_secs: f64) -> f32 {
-        if lines.get(idx).is_none_or(|l| l.text.is_empty()) {
+        let Some(line) = lines.get(idx) else {
+            return 1.0;
+        };
+        if line.text.is_empty() {
             return 1.0;
         }
         let end = Self::sung_end(lines, idx);
-        clamp01((1.0 - (pos_secs - end - HIDE_AFTER_SECS) / 0.5) as f32)
+        let hide_after = if line.end_secs.is_some() {
+            HIDE_AFTER_SECS
+        } else {
+            0.0
+        };
+        clamp01((1.0 - (pos_secs - end - hide_after) / 0.5) as f32)
     }
 
     pub fn column_mode(cfg: &Config) -> bool {
@@ -183,6 +193,21 @@ mod tests {
         assert!(cur.place.rect.y >= 20.0);
         assert!(cur.place.rect.bottom() <= 540.0 + 1.0);
         assert_eq!(cur.place.enter, EnterKind::Pop);
+    }
+
+    #[test]
+    fn line_synced_lrc_stays_visible_through_long_held_lines() {
+        let lines = vec![
+            Line::new(34.41, "こらえきれず 悲しみがとまらない"),
+            Line::new(44.04, "I can't stop the loneliness"),
+        ];
+        // Still visible 8 seconds into a 9.6s line-synced LRC line.
+        assert_eq!(Stage::done_fade(&lines, 0, 42.5), 1.0);
+        // Word/end-timed lines keep using end_secs + HIDE_AFTER_SECS.
+        let mut timed = lines;
+        timed[0].end_secs = Some(37.0);
+        assert_eq!(Stage::done_fade(&timed, 0, 39.5), 1.0);
+        assert_eq!(Stage::done_fade(&timed, 0, 41.0), 0.0);
     }
 
     #[test]
