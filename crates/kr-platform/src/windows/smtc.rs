@@ -10,7 +10,12 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
 use windows::Storage::Streams::{Buffer, DataReader, InputStreamOptions};
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
+};
+use windows::core::BOOL;
 
 use crate::traits::MediaSession;
 
@@ -235,5 +240,36 @@ impl MediaSession for SmtcMediaSession {
             }
         }
         unique.into_iter().collect()
+    }
+
+    fn browser_titles(&mut self) -> Vec<String> {
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            unsafe {
+                if !IsWindowVisible(hwnd).as_bool() {
+                    return BOOL(1);
+                }
+                let len = GetWindowTextLengthW(hwnd);
+                if len <= 0 {
+                    return BOOL(1);
+                }
+                let mut buf = vec![0u16; len as usize + 1];
+                let copied = GetWindowTextW(hwnd, &mut buf);
+                if copied > 0 {
+                    let title = String::from_utf16_lossy(&buf[..copied as usize]);
+                    let trimmed = title.trim();
+                    if !trimmed.is_empty() {
+                        let out = &mut *(lparam.0 as *mut Vec<String>);
+                        out.push(trimmed.to_owned());
+                    }
+                }
+                BOOL(1)
+            }
+        }
+
+        let mut titles: Vec<String> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut titles as *mut _ as isize));
+        }
+        titles
     }
 }

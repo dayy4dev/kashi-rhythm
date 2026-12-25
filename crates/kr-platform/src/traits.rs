@@ -169,6 +169,9 @@ pub trait MediaSession: Send {
     fn now_playing(&mut self, blocked_sources: &[String]) -> Option<NowPlaying>;
     fn cover_bytes(&mut self, blocked_sources: &[String]) -> Option<Vec<u8>>;
     fn sources(&mut self) -> Vec<String>;
+    fn browser_titles(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 pub trait OverlayWindow {

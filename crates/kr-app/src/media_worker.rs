@@ -8,7 +8,7 @@ use kr_core::lyrics::model::Line;
 use kr_core::lyrics::providers::{LyricsClient, has_word_timings};
 use kr_core::lyrics::romaji::default_romaji_provider;
 use kr_core::playback::NowPlaying;
-use kr_core::sites::SiteGuard;
+use kr_core::sites::{SiteGuard, is_browser};
 use kr_platform::current_platform;
 
 use crate::media::{SharedMedia, fetch_track_lyrics, spawn_word_sync_upgrade};
@@ -61,8 +61,13 @@ pub(crate) fn spawn_media_worker(
                     if !np.site.is_empty() {
                         site_guard.enabled(&np.site).then_some(np)
                     } else {
+                        let tab_titles = if is_browser(&np.app_id) {
+                            session.browser_titles()
+                        } else {
+                            Vec::new()
+                        };
                         let (allowed, sid) =
-                            site_guard.allows(&np.app_id, &np.title, &np.artist, &[]);
+                            site_guard.allows(&np.app_id, &np.title, &np.artist, &tab_titles);
                         if !sid.is_empty() {
                             np.site = sid;
                         }
