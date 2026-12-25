@@ -338,10 +338,7 @@ pub fn is_track_hidden(track: &PresenceTrack, hidden_sites: &[String]) -> bool {
         return true;
     }
     let app_low = track.app_id.to_ascii_lowercase();
-    if (app_low.contains("ytm") || app_low.contains("music.youtube")) && matches_hidden("ytmusic") {
-        return true;
-    }
-    false
+    (app_low.contains("ytm") || app_low.contains("music.youtube")) && matches_hidden("ytmusic")
 }
 
 /// Builds a `SET_ACTIVITY` activity payload, or `None` when presence should be cleared.
