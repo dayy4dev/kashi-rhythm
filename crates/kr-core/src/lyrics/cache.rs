@@ -97,6 +97,7 @@ fn line_from_cached(x: CachedLine) -> Line {
     line.adlib = x.a;
     line.adlib_time_secs = x.at;
     line.translation = x.tr;
+    line.sanitize_tail();
     line
 }
 
@@ -142,7 +143,10 @@ pub fn cache_load(cache_dir: &Path, title: &str, artist: &str, duration_secs: f6
             }
         }
         Some(items) => CacheLookup::Hit {
-            lines: items.into_iter().map(line_from_cached).collect(),
+            lines: crate::lyrics::parsing::add_pauses(
+                items.into_iter().map(line_from_cached).collect(),
+                4.0,
+            ),
             is_final: entry.is_final,
             tr_lang: entry.tr_lang,
         },

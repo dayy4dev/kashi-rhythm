@@ -71,6 +71,47 @@ impl Line {
             .find(|(c, _)| *c == char_start)
             .map(|(_, m)| *m)
     }
+
+    // Clamp inflated trailing punctuation/char durations from upstream providers
+    // that stretch the last token across an instrumental break.
+    pub fn sanitize_tail(&mut self) {
+        let Some(chars) = self.chars.as_mut() else {
+            return;
+        };
+        if chars.is_empty() {
+            return;
+        }
+        let text_chars: Vec<char> = self.text.chars().collect();
+        if text_chars.len() != chars.len() {
+            return;
+        }
+        let mut last_idx = chars.len() - 1;
+        while last_idx > 0 {
+            let ct = chars[last_idx];
+            let ch = text_chars[last_idx];
+            let dur = ct.end - ct.start;
+            let is_punct_tail = !ch.is_alphanumeric() && dur > 1.5;
+            let is_absurd_tail = dur > 6.0;
+            if is_punct_tail {
+                let prev_end = chars[last_idx - 1].end;
+                chars[last_idx] = CharTiming {
+                    start: prev_end,
+                    end: prev_end,
+                };
+                last_idx -= 1;
+            } else if is_absurd_tail {
+                chars[last_idx].end = ct.start + 3.0;
+                break;
+            } else {
+                break;
+            }
+        }
+        if let (Some(new_end), Some(cur_end)) = (chars.last().map(|c| c.end), self.end_secs)
+            && new_end < cur_end
+        {
+            self.end_secs = Some(new_end);
+        }
+    }
 }
 
 /// Collapses runs of whitespace into single spaces.
@@ -137,5 +178,35 @@ mod tests {
         assert_eq!(chars.len(), line.text.chars().count());
         assert!((line.time_secs - 1.0).abs() < 0.001);
         assert!((line.end_secs.unwrap() - 2.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn sanitize_tail_clamps_stretched_punctuation() {
+        let mut line = Line::new(153.23, "cage?");
+        line.chars = Some(vec![
+            CharTiming {
+                start: 155.48,
+                end: 155.915,
+            },
+            CharTiming {
+                start: 155.915,
+                end: 156.35,
+            },
+            CharTiming {
+                start: 156.35,
+                end: 156.785,
+            },
+            CharTiming {
+                start: 156.785,
+                end: 157.22,
+            },
+            CharTiming {
+                start: 157.22,
+                end: 195.95,
+            },
+        ]);
+        line.end_secs = Some(195.95);
+        line.sanitize_tail();
+        assert!((line.end_secs.unwrap() - 157.22).abs() < 0.001);
     }
 }

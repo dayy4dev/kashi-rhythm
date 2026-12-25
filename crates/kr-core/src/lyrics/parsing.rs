@@ -139,15 +139,23 @@ pub fn parse_yrc(yrc: &str) -> Vec<Line> {
 pub fn add_pauses(lines: Vec<Line>, min_gap_secs: f64) -> Vec<Line> {
     let mut out = Vec::with_capacity(lines.len());
     for i in 0..lines.len() {
-        let cur = lines[i].clone();
+        let mut cur = lines[i].clone();
+        cur.sanitize_tail();
         let next = lines.get(i + 1);
         let pause_at = match (cur.end_secs, next) {
             (Some(end), Some(b))
-                if end > 0.0 && !cur.text.is_empty() && b.time_secs - end > min_gap_secs =>
+                if end > 0.0
+                    && !cur.text.is_empty()
+                    && !b.text.is_empty()
+                    && b.time_secs - end > min_gap_secs =>
             {
                 Some(end + 0.4)
             }
-            (None, Some(b)) if !cur.text.is_empty() && b.time_secs - cur.time_secs > 12.0 => {
+            (None, Some(b))
+                if !cur.text.is_empty()
+                    && !b.text.is_empty()
+                    && b.time_secs - cur.time_secs > 12.0 =>
+            {
                 let est = (cur.text.chars().count() as f64 * 0.08).clamp(3.5, 6.0);
                 let end = cur.time_secs + est;
                 if b.time_secs - end > min_gap_secs {
