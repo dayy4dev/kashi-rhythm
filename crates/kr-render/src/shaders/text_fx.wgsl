@@ -1,22 +1,19 @@
-// Composites crisp glyphon text with Dual Kawase shadow/glow halos and outline
-// onto a premultiplied-alpha transparent overlay surface (linear RGB uniforms).
-
 struct FxUniform {
     texel_size: vec2<f32>,
     shadow_offset_uv: vec2<f32>,
-    shadow_color: vec4<f32>,  // linear rgb + shadow_opacity (0 if disabled)
-    glow_color: vec4<f32>,    // linear rgb + glow_intensity (0 if disabled)
-    outline_color: vec4<f32>, // linear rgb + enabled (1.0 or 0.0)
+    shadow_color: vec4<f32>,
+    glow_color: vec4<f32>,
+    outline_color: vec4<f32>,
     outline_radius_px: f32,
-    shadow_sharp: f32,        // 1.0 when shadow blur <= 0.05, else 0.0
-    shadow_blur_norm: f32,    // 0.0 (tight) .. 1.0 (soft wide)
-    global_opacity: f32,      // fade multiplier for line transitions
+    shadow_sharp: f32,
+    shadow_blur_norm: f32,
+    global_opacity: f32,
 };
 
 @group(0) @binding(0) var mask_tex: texture_2d<f32>;
-@group(0) @binding(1) var tight_blur_tex: texture_2d<f32>; // R8Unorm half-res
-@group(0) @binding(2) var mid_blur_tex: texture_2d<f32>;   // R8Unorm quarter-res
-@group(0) @binding(3) var wide_blur_tex: texture_2d<f32>;  // R8Unorm upsampled half-res
+@group(0) @binding(1) var tight_blur_tex: texture_2d<f32>;
+@group(0) @binding(2) var mid_blur_tex: texture_2d<f32>;
+@group(0) @binding(3) var wide_blur_tex: texture_2d<f32>;
 @group(0) @binding(4) var lin_sampler: sampler;
 @group(0) @binding(5) var<uniform> fx: FxUniform;
 
@@ -39,7 +36,6 @@ fn over(dst: vec4<f32>, src_premul: vec4<f32>) -> vec4<f32> {
     return src_premul + dst * (1.0 - src_premul.a);
 }
 
-// Interleaved gradient noise to eliminate subtle 8-bit contour banding in soft glow.
 fn ign(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
@@ -49,7 +45,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var out = vec4<f32>(0.0);
     let dither = (ign(in.pos.xy) - 0.5) / 255.0;
 
-    // 1. Shadow (sharp mask sample or smooth Kawase pyramid blend).
     if fx.shadow_color.a > 0.005 {
         let s_uv = in.uv - fx.shadow_offset_uv;
         var s_a = 0.0;
@@ -68,7 +63,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         out = over(out, vec4<f32>(fx.shadow_color.rgb * a, a));
     }
 
-    // 2. Smooth dual-layer glow halo (tight mid halo + broad silky outer halo).
     if fx.glow_color.a > 0.005 {
         let g_tight = textureSample(mid_blur_tex, lin_sampler, in.uv).r;
         let g_wide = textureSample(wide_blur_tex, lin_sampler, in.uv).r;
@@ -79,7 +73,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         out = over(out, vec4<f32>(fx.glow_color.rgb * a, a));
     }
 
-    // 3. Smooth 8-direction outline ring around crisp text alpha.
     if fx.outline_color.a > 0.5 && fx.outline_radius_px > 0.1 {
         let r = fx.texel_size * fx.outline_radius_px;
         let d = r * 0.70710678;
@@ -96,7 +89,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         out = over(out, vec4<f32>(fx.outline_color.rgb * a, a));
     }
 
-    // 4. Crisp premultiplied text layer from glyphon.
     let fg = textureSample(mask_tex, lin_sampler, in.uv);
     out = over(out, fg);
     return out * clamp(fx.global_opacity, 0.0, 1.0);

@@ -6,7 +6,6 @@ use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke,
 
 use crate::colors::mix_rgb;
 
-/// Returns `(progress, remaining_secs)` across the current instrumental gap.
 fn gap_progress(lines: &[Line], idx: usize, line: &Line, pos_secs: f64) -> (f32, Option<f64>) {
     let start = line.time_secs;
     let next_start = lines
@@ -17,7 +16,6 @@ fn gap_progress(lines: &[Line], idx: usize, line: &Line, pos_secs: f64) -> (f32,
         .or(line.end_secs);
 
     let Some(end) = next_start.filter(|e| *e > start + 0.05) else {
-        // Fallback gentle loop when total gap duration is unknown.
         let p = ((pos_secs - start).max(0.0) % 4.0) / 4.0;
         return (p as f32, None);
     };
@@ -27,7 +25,6 @@ fn gap_progress(lines: &[Line], idx: usize, line: &Line, pos_secs: f64) -> (f32,
     (p, Some((end - pos_secs).max(0.0)))
 }
 
-/// Pre-lyric anticipation: subtly scale down and fade right before vocals enter.
 fn anticipation_factors(remaining: Option<f64>) -> (f32, f32) {
     let Some(rem) = remaining else {
         return (1.0, 1.0);
@@ -147,7 +144,6 @@ fn draw_countdown_ring(
     let cy = -2.0 * s;
     let stroke_w = (3.2 * s).max(1.5);
 
-    // Background track circle.
     let mut track_pb = PathBuilder::new();
     track_pb.push_circle(cx, cy, radius);
     if let Some(track) = track_pb.finish() {
@@ -164,7 +160,6 @@ fn draw_countdown_ring(
         pixmap.stroke_path(&track, &paint, &stroke, transform, None);
     }
 
-    // Active progress arc sweeping clockwise from 12 o'clock.
     let sweep = progress.clamp(0.02, 1.0) * TAU;
     let segs = ((sweep / TAU) * 48.0).ceil().max(4.0) as usize;
     let mut arc_pb = PathBuilder::new();
@@ -195,7 +190,6 @@ fn draw_countdown_ring(
         pixmap.stroke_path(&arc, &paint, &stroke, transform, None);
     }
 
-    // Beat-reactive center pulse dot.
     let dot_r = (3.4 + 2.2 * beat) * s;
     let mut dot_pb = PathBuilder::new();
     dot_pb.push_circle(cx, cy, dot_r);
@@ -336,10 +330,7 @@ fn draw_spectrum(
     }
 }
 
-/// Asymmetric elongated 4-point star matching the Kashi Rhythm emblem silhouette.
 fn push_kashi_star(pb: &mut PathBuilder, cx: f32, cy: f32, scale: f32, rot: f32) {
-    // Vertices in normalized emblem space: top, upper-right, right, lower-right,
-    // bottom (slightly longer), lower-left, left, upper-left.
     const VERTS: [(f32, f32); 8] = [
         (0.0, -1.00),
         (0.26, -0.25),
@@ -382,7 +373,6 @@ fn draw_spark(
     let scale = (14.5 + 2.5 * breath + 4.5 * beat) * s;
     let rot = (now_secs * 0.65).sin() as f32 * 0.16;
 
-    // Soft outer halo silhouette.
     let mut halo_pb = PathBuilder::new();
     push_kashi_star(&mut halo_pb, cx, cy, scale * 1.24, rot);
     if let Some(halo) = halo_pb.finish() {
@@ -400,7 +390,6 @@ fn draw_spark(
         pixmap.fill_path(&halo, &paint, FillRule::Winding, transform, None);
     }
 
-    // Core Kashi Rhythm star emblem.
     let mut core_pb = PathBuilder::new();
     push_kashi_star(&mut core_pb, cx, cy, scale, rot);
     if let Some(core) = core_pb.finish() {
@@ -413,7 +402,6 @@ fn draw_spark(
         pixmap.fill_path(&core, &paint, FillRule::Winding, transform, None);
     }
 
-    // Crisp inner diamond highlight for a faceted crystal look.
     let mut inner_pb = PathBuilder::new();
     push_kashi_star(&mut inner_pb, cx, cy, scale * 0.66, rot);
     if let Some(inner) = inner_pb.finish() {
@@ -431,7 +419,6 @@ fn draw_spark(
         pixmap.stroke_path(&inner, &paint, &stroke, transform, None);
     }
 
-    // Two subtle orbiting mini-stars.
     for k in 0..2 {
         let angle = now_secs as f32 * 1.9 + k as f32 * PI;
         let ox = cx + angle.cos() * (22.0 * s);

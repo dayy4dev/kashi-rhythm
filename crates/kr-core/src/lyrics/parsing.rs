@@ -147,6 +147,15 @@ pub fn add_pauses(lines: Vec<Line>, min_gap_secs: f64) -> Vec<Line> {
             {
                 Some(end + 0.4)
             }
+            (None, Some(b)) if !cur.text.is_empty() && b.time_secs - cur.time_secs > 12.0 => {
+                let est = (cur.text.chars().count() as f64 * 0.08).clamp(3.5, 6.0);
+                let end = cur.time_secs + est;
+                if b.time_secs - end > min_gap_secs {
+                    Some(end + 0.4)
+                } else {
+                    None
+                }
+            }
             _ => None,
         };
         out.push(cur);

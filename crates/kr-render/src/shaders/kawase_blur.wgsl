@@ -1,7 +1,3 @@
-// Dual Kawase pyramid blur shader (isotropic, alias-free for thin glyph strokes).
-// Downsample extracts alpha into R8Unorm on the first pass, then cascades down
-// and back up through smooth bilinear tent filters with zero plaid/grid artifacts.
-
 struct KawaseUniform {
     half_pixel: vec2<f32>,
     offset: f32,

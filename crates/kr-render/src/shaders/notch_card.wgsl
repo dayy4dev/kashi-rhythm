@@ -1,17 +1,14 @@
-// MacBook-style Dynamic Island notch cover card (pure SDF, single draw call).
-// All uniform fields are vec4<f32> for exact Rust <-> WGSL 16-byte alignment.
-
 struct NotchUniform {
-    screen_info: vec4<f32>,   // (screen_w, screen_h, 0, 0)
-    card_rect: vec4<f32>,     // (cur_x, 0, cur_w, cur_h)
-    target_rect: vec4<f32>,   // (target_x, 0, target_w, target_h)
-    params0: vec4<f32>,       // (radius, ear, opacity, content_opacity)
-    params1: vec4<f32>,       // (scale, blur_enabled, frost, has_cover)
-    params2: vec4<f32>,       // (progress_frac, playing, bar_left, bar_right)
-    params3: vec4<f32>,       // (bar_y, bar_h, pad_x, cov_size)
-    accent_color: vec4<f32>,  // (linear r, g, b, 1)
-    wave0: vec4<f32>,         // (h0, h1, h2, h3) normalized 0..1
-    wave1: vec4<f32>,         // (h4, 0, 0, 0)
+    screen_info: vec4<f32>,
+    card_rect: vec4<f32>,
+    target_rect: vec4<f32>,
+    params0: vec4<f32>,
+    params1: vec4<f32>,
+    params2: vec4<f32>,
+    params3: vec4<f32>,
+    accent_color: vec4<f32>,
+    wave0: vec4<f32>,
+    wave1: vec4<f32>,
 };
 
 @group(0) @binding(0) var cover_tex: texture_2d<f32>;
@@ -46,7 +43,6 @@ fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
-// Signed distance for a top-attached MacBook notch with concave top-left/right ears.
 fn sd_notch(px: vec2<f32>, cx: f32, hw: f32, h: f32, r: f32, ear: f32) -> f32 {
     let ax = abs(px.x - cx);
     let y = px.y;
@@ -81,7 +77,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let cx = cur_x + cur_w * 0.5;
     let hw = cur_w * 0.5;
 
-    // Early reject outside the notch bounding region (plus 3 px AA margin).
     if px.x < cur_x - ear - 3.0 || px.x > cur_x + cur_w + ear + 3.0 || px.y > cur_h + 3.0 {
         discard;
     }
@@ -92,11 +87,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    // 1. Notch backdrop (solid black or frosted glass tinted by album cover).
     var bg_rgb = vec3<f32>(0.0);
     var bg_a = card_opacity;
     if blur_on {
-        bg_rgb = vec3<f32>(0.003, 0.003, 0.0045); // ~#0A0A0E in linear
+        bg_rgb = vec3<f32>(0.003, 0.003, 0.0045);
         if has_cover {
             let side = max(cur_w + 28.0 * s, cur_h + 12.0 * s);
             let f_uv = (px - vec2<f32>(cx, cur_h * 0.5)) / side + vec2<f32>(0.5);
@@ -121,7 +115,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     var col = vec4<f32>(bg_rgb * bg_a, bg_a);
 
-    // 2. Card interior elements (scaled around target center while morphing).
     if content_alpha > 0.01 {
         let t_left = u.target_rect.x;
         let t_w = u.target_rect.z;
@@ -137,11 +130,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let cov_center = cov_pos + cov_half;
         let cov_rad = 11.0 * s;
 
-        // Soft drop shadow behind album art sleeve.
         let d_sh1 = sd_round_box(lp - (cov_center + vec2<f32>(0.0, 2.4 * s)), cov_half + vec2<f32>(2.0 * s), cov_rad + 1.6 * s);
         col = over_straight(col, vec3<f32>(0.0), (1.0 - smoothstep(-1.0, 3.5 * s, d_sh1)) * 0.24 * content_alpha);
 
-        // Cover artwork or minimal vinyl fallback sleeve.
         let d_cov = sd_round_box(lp - cov_center, cov_half, cov_rad);
         let cov_mask = smoothstep(0.75, -0.75, d_cov);
         if cov_mask > 0.001 {
@@ -164,12 +155,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             }
             col = over_straight(col, art_rgb, cov_mask * content_alpha);
 
-            // Inner hairline specular rim on artwork.
             let cov_border = (1.0 - smoothstep(0.0, max(0.9, 1.0 * s), abs(d_cov + 0.5))) * cov_mask;
             col = over_straight(col, vec3<f32>(1.0), cov_border * 0.15 * content_alpha);
         }
 
-        // 5-bar mini waveform on the right of the cover row.
         let bar_w = max(2.0, 2.6 * s);
         let gap = 3.2 * s;
         let total_wave_w = 5.0 * bar_w + 4.0 * gap;
@@ -185,7 +174,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             col = over_straight(col, vec3<f32>(1.0), bm * wave_alpha);
         }
 
-        // Progress bar track + fill.
         let frac = clamp(u.params2.x, 0.0, 1.0);
         let bar_left = u.params2.z;
         let bar_right = u.params2.w;
@@ -206,7 +194,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
     }
 
-    // 3. Hairline specular border along the outer notch silhouette (skipping top edge y = 0).
     if blur_on && px.y > 0.8 {
         let rim = smoothstep(max(1.0, 1.1 * s), 0.0, abs(d_notch + 0.5));
         col = over_straight(col, vec3<f32>(1.0), rim * 0.14);

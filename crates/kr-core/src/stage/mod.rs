@@ -135,9 +135,12 @@ impl Stage {
         let nxt = lines
             .get(idx + 1)
             .map_or(line.time_secs + 6.0, |l| l.time_secs);
-        // Line-synced LRC has no end timestamp, so treat the line as active until the next line
-        // (capped to avoid lingering through long unannotated instrumental breaks).
-        nxt.min(line.time_secs + 12.0)
+        if nxt - line.time_secs > 12.0 {
+            let est = (line.text.chars().count() as f64 * 0.08).clamp(3.5, 6.0);
+            line.time_secs + est
+        } else {
+            nxt
+        }
     }
 
     pub fn done_fade(lines: &[Line], idx: usize, pos_secs: f64) -> f32 {
@@ -201,13 +204,18 @@ mod tests {
             Line::new(34.41, "こらえきれず 悲しみがとまらない"),
             Line::new(44.04, "I can't stop the loneliness"),
         ];
-        // Still visible 8 seconds into a 9.6s line-synced LRC line.
         assert_eq!(Stage::done_fade(&lines, 0, 42.5), 1.0);
-        // Word/end-timed lines keep using end_secs + HIDE_AFTER_SECS.
         let mut timed = lines;
         timed[0].end_secs = Some(37.0);
         assert_eq!(Stage::done_fade(&timed, 0, 39.5), 1.0);
         assert_eq!(Stage::done_fade(&timed, 0, 41.0), 0.0);
+
+        let instrumental = vec![
+            Line::new(180.0, "For a lead role in a cage?"),
+            Line::new(240.0, "Next verse"),
+        ];
+        assert_eq!(Stage::done_fade(&instrumental, 0, 181.5), 1.0);
+        assert_eq!(Stage::done_fade(&instrumental, 0, 186.0), 0.0);
     }
 
     #[test]
