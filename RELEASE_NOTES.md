@@ -2,16 +2,18 @@
 
 | File | Description |
 | :--- | :--- |
-| **`KashiRhythm-Setup-v0.4.1.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
+| **`KashiRhythm-Setup-v0.4.2.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
 | `kashi-rhythm.exe` | Portable standalone executable (no installer required). |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloaded files. |
 
-## What's New in v0.4.1
+## What's New in v0.4.2
 
 ### Fixes
-- **Updater HTTP 403/429 fallback**: Automatically falls back to the public `releases/latest` redirect when `api.github.com` hits unauthenticated rate limits, and shows a clearer error message if both fail.
-- **Live Text Color & Text Depth (3D) preview**: Added `text_color` and all `depth` settings to the live preview cache key so changes appear immediately without tweaking another slider.
-- **Browser site detection & Discord RPC hiding**: Enumerates visible Windows window titles via `EnumWindows` for browser media sessions (including Helium) so both **Browser Site Filters** and **Hide Presence on Sites** accurately detect YouTube Music, YouTube, SoundCloud, and other sites.
-- **Browser playback safety**: Avoids classifying unknown browser sessions as `other` when no host domain or window title is available, preventing false blocking of YouTube Music tracks.
+- **Keep line-synced LRC lyrics visible longer**: Fixed an issue where held or CJK lyric lines (such as *I CAN'T STOP THE LONELINESS*) faded out several seconds early. Line-synced LRC lines without end timestamps now stay visible until the next line begins (capped at 12s for long unannotated instrumental breaks). Word-synced lines keep using their exact end timestamp plus `HIDE_AFTER_SECS`.
+- **Windows icon rebuild reliability**: Added `cargo:rerun-if-changed` for `assets/icon.ico` in `kr-app/build.rs` so executable icon resources always update when the icon changes.
 
-**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.4.0...v0.4.1
+### Assets & Docs
+- **New application icon**: Updated `icon.png`, `icon_64.png`, and multi-size `icon.ico` with the new Kashi Rhythm logo.
+- **Redesigned README**: Added a user-friendly centered hero, `FollowTheLyrics` credit, Settings screenshot, **How to Use** guide (including system tray controls), **Lightweight by Design**, **Safety & Privacy**, and the full customizable hotkeys table.
+
+**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.4.1...v0.4.2
