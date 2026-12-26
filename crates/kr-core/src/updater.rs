@@ -188,14 +188,7 @@ pub fn check_latest_release() -> UpdateStatus {
         .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
         .map(|a| a.browser_download_url.clone());
 
-    let notes = release
-        .body
-        .lines()
-        .take(6)
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim()
-        .to_owned();
+    let notes = release.body.trim().to_owned();
 
     UpdateStatus::Available(ReleaseInfo {
         tag: release.tag_name,

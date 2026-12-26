@@ -312,24 +312,33 @@ fn render_changelog_modal(ui: &mut egui::Ui, tag: &str, notes: &str, open: &mut 
                 .inner_margin(egui::Margin::symmetric(22, 18))
                 .show(ui, |ui| {
                     ui.set_width(modal_w);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(format!("Changelog ({tag})"))
-                                .size(15.0)
-                                .strong()
-                                .color(crate::theme::text_primary()),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ghost_button_sm(ui, "Close").clicked() {
-                                *open = false;
-                            }
-                        });
-                    });
+                    ui.set_max_width(modal_w);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(modal_w, 26.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label(
+                                egui::RichText::new(format!("Changelog ({tag})"))
+                                    .size(15.0)
+                                    .strong()
+                                    .color(crate::theme::text_primary()),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ghost_button_sm(ui, "Close").clicked() {
+                                        *open = false;
+                                    }
+                                },
+                            );
+                        },
+                    );
                     ui.add_space(10.0);
                     egui::ScrollArea::vertical()
                         .max_height(max_body_h)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
+                            ui.set_max_width(modal_w - 8.0);
                             render_markdown_notes(ui, notes);
                         });
                 });
@@ -420,6 +429,7 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
             if !table_rows.is_empty() {
                 egui::Grid::new(ui.scope_id().with(("cl_tbl", i)))
                     .num_columns(table_rows[0].len())
+                    .max_col_width((ui.available_width() * 0.65).max(160.0))
                     .spacing([14.0, 6.0])
                     .striped(true)
                     .show(ui, |ui| {
@@ -430,7 +440,7 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
                                 } else {
                                     inline_markdown_job(cell, 12.0, body_color, false)
                                 };
-                                ui.label(job);
+                                ui.add(egui::Label::new(job).wrap());
                             }
                             ui.end_row();
                         }
