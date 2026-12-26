@@ -233,8 +233,11 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
 pub fn open_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         Command::new("cmd")
             .args(["/C", "start", "", url])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
         Ok(())
@@ -364,8 +367,11 @@ where
                 tmp_path.display().to_string().replace('\'', "''"),
                 current_exe.display().to_string().replace('\'', "''"),
             );
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             Command::new("powershell")
                 .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+                .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map_err(|e| format!("Failed to start updater: {e}"))?;
         }
