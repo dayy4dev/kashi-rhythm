@@ -256,12 +256,24 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
+
 pub fn download_and_install(release: &ReleaseInfo) -> Result<PathBuf, String> {
+    download_and_install_with_progress(release, |_, _| {})
+}
+
+pub fn download_and_install_with_progress<F>(
+    release: &ReleaseInfo,
+    mut on_progress: F,
+) -> Result<PathBuf, String>
+where
+    F: FnMut(u64, Option<u64>),
+{
     let Some(url) = release.asset_url.as_deref() else {
         return Err("No downloadable binary found for this release.".to_owned());
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
+        .timeout_global(Some(Duration::from_secs(180)))
         .build()
         .into();
     let mut resp = agent
@@ -270,10 +282,45 @@ pub fn download_and_install(release: &ReleaseInfo) -> Result<PathBuf, String> {
         .call()
         .map_err(|e| format!("Download failed: {e}"))?;
 
-    let bytes = resp
-        .body_mut()
-        .read_to_vec()
-        .map_err(|e| format!("Download read failed: {e}"))?;
+    let total_bytes = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&n| n > 0);
+    if let Some(total) = total_bytes
+        && total > MAX_DOWNLOAD_BYTES
+    {
+        return Err("Downloaded file exceeds size limit.".to_owned());
+    }
+
+    let mut bytes = total_bytes
+        .and_then(|n| usize::try_from(n.min(MAX_DOWNLOAD_BYTES)).ok())
+        .map_or_else(Vec::new, Vec::with_capacity);
+    let mut reader = resp.body_mut().as_reader();
+    let mut buf = [0u8; 64 * 1024];
+    let mut downloaded = 0u64;
+    let mut last_report = 0u64;
+    on_progress(0, total_bytes);
+    loop {
+        let n = std::io::Read::read(&mut reader, &mut buf)
+            .map_err(|e| format!("Download read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        downloaded = downloaded.saturating_add(n as u64);
+        if downloaded > MAX_DOWNLOAD_BYTES {
+            return Err("Downloaded file exceeds size limit.".to_owned());
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if downloaded.saturating_sub(last_report) >= 128 * 1024
+            || total_bytes.is_some_and(|t| downloaded >= t)
+        {
+            last_report = downloaded;
+            on_progress(downloaded, total_bytes);
+        }
+    }
+    on_progress(downloaded, total_bytes);
     if bytes.is_empty() {
         return Err("Downloaded file was empty.".to_owned());
     }

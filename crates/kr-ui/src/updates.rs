@@ -2,17 +2,23 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use kr_core::updater::{
-    CURRENT_VERSION, ReleaseInfo, UpdateStatus, check_latest_release, download_and_install,
-    open_url, releases_page_url,
+    CURRENT_VERSION, ReleaseInfo, UpdateStatus, check_latest_release,
+    download_and_install_with_progress, open_url, releases_page_url,
 };
 
 use crate::theme::{accent_button_sm, danger_text, ghost_button_sm, text_muted, toggle_row};
 
+enum InstallEvent {
+    Progress { downloaded: u64, total: Option<u64> },
+    Done(Result<(), String>),
+}
+
 pub struct UpdatesState {
     rx: Option<Receiver<UpdateStatus>>,
-    install_rx: Option<Receiver<Result<(), String>>>,
+    install_rx: Option<Receiver<InstallEvent>>,
     checking: bool,
     installing: bool,
+    install_progress: Option<(u64, Option<u64>)>,
     auto_started: bool,
     available: Option<ReleaseInfo>,
     status_text: String,
@@ -27,6 +33,7 @@ impl Default for UpdatesState {
             install_rx: None,
             checking: false,
             installing: false,
+            install_progress: None,
             auto_started: false,
             available: None,
             status_text: format!("Current version: v{CURRENT_VERSION}"),
@@ -85,21 +92,33 @@ impl UpdatesState {
                 }
             }
         }
-        if let Some(rx) = &self.install_rx
-            && let Ok(res) = rx.try_recv()
-        {
-            self.install_rx = None;
-            self.installing = false;
-            match res {
-                Ok(()) => {
-                    self.status_text = "Update downloaded. Restarting...".to_owned();
-                    self.status_error = false;
-                    msg = Some(("Update downloaded. Restarting...".to_owned(), false));
-                }
-                Err(err) => {
-                    self.status_text = err.clone();
-                    self.status_error = true;
-                    msg = Some((err, true));
+        if let Some(rx) = &self.install_rx {
+            while let Ok(ev) = rx.try_recv() {
+                match ev {
+                    InstallEvent::Progress { downloaded, total } => {
+                        self.install_progress = Some((downloaded, total));
+                        let tag = self.available.as_ref().map_or("", |r| r.tag.as_str());
+                        self.status_text = format_download_status(tag, downloaded, total);
+                        self.status_error = false;
+                    }
+                    InstallEvent::Done(res) => {
+                        self.install_rx = None;
+                        self.installing = false;
+                        self.install_progress = None;
+                        match res {
+                            Ok(()) => {
+                                self.status_text = "Update downloaded. Restarting...".to_owned();
+                                self.status_error = false;
+                                msg = Some(("Update downloaded. Restarting...".to_owned(), false));
+                            }
+                            Err(err) => {
+                                self.status_text = err.clone();
+                                self.status_error = true;
+                                msg = Some((err, true));
+                            }
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -133,6 +152,29 @@ impl UpdatesState {
             );
         }
 
+        if self.installing
+            && let Some((downloaded, total)) = self.install_progress
+        {
+            ui.add_space(6.0);
+            if let Some(t) = total.filter(|&n| n > 0) {
+                let frac = (downloaded as f32 / t as f32).clamp(0.0, 1.0);
+                let pct = (frac * 100.0).round() as u32;
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_height(10.0)
+                        .text(format!("{pct}%")),
+                );
+            } else {
+                let mb = downloaded as f64 / (1024.0 * 1024.0);
+                ui.add(
+                    egui::ProgressBar::new(0.0)
+                        .animate(true)
+                        .desired_height(10.0)
+                        .text(format!("{mb:.1} MB")),
+                );
+            }
+        }
+
         if let Some(info) = &self.available {
             ui.add_space(10.0);
             let info_clone = info.clone();
@@ -158,13 +200,22 @@ impl UpdatesState {
                     let (tx, rx) = mpsc::channel();
                     self.install_rx = Some(rx);
                     self.installing = true;
-                    self.status_text = format!("Downloading {}...", info_clone.tag);
+                    self.install_progress = Some((0, None));
+                    self.status_text = format!("Downloading {}... 0%", info_clone.tag);
                     self.status_error = false;
                     let _ = thread::Builder::new()
                         .name("kr-update-install".to_owned())
                         .spawn(move || {
-                            let res = download_and_install(&info_clone).map(|_| ());
-                            let _ = tx.send(res);
+                            let tx_prog = tx.clone();
+                            let res = download_and_install_with_progress(
+                                &info_clone,
+                                |downloaded, total| {
+                                    let _ =
+                                        tx_prog.send(InstallEvent::Progress { downloaded, total });
+                                },
+                            )
+                            .map(|_| ());
+                            let _ = tx.send(InstallEvent::Done(res));
                         });
                 }
                 if has_notes && ghost_button_sm(ui, "View Changelog").clicked() {
@@ -210,6 +261,19 @@ impl UpdatesState {
         }
 
         (cfg_changed, feedback)
+    }
+}
+
+fn format_download_status(tag: &str, downloaded: u64, total: Option<u64>) -> String {
+    let dl_mb = downloaded as f64 / (1024.0 * 1024.0);
+    if let Some(t) = total.filter(|&n| n > 0) {
+        let pct = ((downloaded as f64 / t as f64) * 100.0)
+            .clamp(0.0, 100.0)
+            .round() as u32;
+        let tot_mb = t as f64 / (1024.0 * 1024.0);
+        format!("Downloading {tag}... {pct}% ({dl_mb:.1} / {tot_mb:.1} MB)")
+    } else {
+        format!("Downloading {tag}... {dl_mb:.1} MB")
     }
 }
 
