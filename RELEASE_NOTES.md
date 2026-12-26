@@ -2,15 +2,15 @@
 
 | File | Description |
 | :--- | :--- |
-| **`KashiRhythm-Setup-v0.6.2.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
+| **`KashiRhythm-Setup-v0.6.3.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
 | `kashi-rhythm.exe` | Portable standalone executable (no installer required). |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloaded files. |
 
-## What's New in v0.6.2
+## What's New in v0.6.3
 
 ### Fixes
-- **No console flash on Update & Restart / Open URL**: Added `CREATE_NO_WINDOW` (`0x0800_0000`) when launching the Windows updater PowerShell script and browser URL commands so no terminal window briefly pops up.
-- **Full release notes in Changelog modal**: Removed the 6-line truncation when fetching GitHub release notes so the entire changelog displays inside the modal.
-- **Changelog modal close button alignment**: Locked modal header width and wrapped Markdown table cells so the **`Close`** button stays flush in the top-right corner.
+- **Consistent 2-column Settings alignment**: Fixed `form_row` label column width across all Settings tabs so controls (segmented bars, dropdowns, sliders, and color swatches) align cleanly regardless of label length.
+- **Forbidden HUD Zones toolbar layout**: Separated the profile selector and action buttons (`Capture Screen`, `Reload Profiles`, `+ Add Zone`, `Save Zones`) into two clean rows with consistent spacing.
+- **Fullscreen Screen Saver z-order**: Promoted **Kashi Rhythm Stage** to `HWND_TOPMOST` with `SetForegroundWindow` when entering fullscreen (and restored `HWND_NOTOPMOST` on exit) so auto-idle opens cleanly in front of the Settings window and taskbar.
 
-**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.6.1...v0.6.2
+**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.6.2...v0.6.3
