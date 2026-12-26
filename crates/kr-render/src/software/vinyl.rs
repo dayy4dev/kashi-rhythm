@@ -15,6 +15,7 @@ use crate::stage_render::interlude::draw_interlude;
 const TARGET_SPIN_RAD_PER_SEC: f32 = 0.85;
 const INERTIA_RATE: f32 = 2.4;
 const SCROLL_RATE: f32 = 8.5;
+const LINE_CACHE_CAP: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct LineCacheKey {
@@ -26,7 +27,7 @@ struct LineCacheKey {
 }
 
 struct CachedVinylLine {
-    rgba: Vec<u8>,
+    alpha: Vec<u8>,
     w: usize,
     h: usize,
     main_h: f32,
@@ -216,78 +217,161 @@ impl VinylCache {
             return;
         };
         let scroll = self.scroll_idx.unwrap_or(cur as f32);
+        let scroll_shift = (cur as f32 - scroll) * 68.0 * scale.max(0.8);
         let col_x = (frame_w as f32 * 0.515).round() as i32 + drift_x;
         let max_w = (frame_w as f32 * 0.37).max(240.0);
         let max_w_u32 = max_w.ceil() as u32;
-        let center_y = frame_h as f32 * 0.50 + drift_y as f32;
+        let center_y = frame_h as f32 * 0.50 + drift_y as f32 + scroll_shift;
         let s = (scale * cfg.screensaver.font_scale).clamp(0.65, 2.2);
-        let row_step = 74.0 * s;
+        let gap_active = 30.0 * s;
+        let gap_normal = 22.0 * s;
 
-        if self.line_cache.len() > 64 {
-            self.line_cache.clear();
+        if self.line_cache.len() > LINE_CACHE_CAP {
+            self.line_cache.retain(|k, _| k.idx.abs_diff(cur) <= 5);
         }
 
-        for rel in -4isize..=4 {
-            let Some(idx) = cur.checked_add_signed(rel) else {
-                continue;
+        // First ensure active slot key/height is known so neighbors stack with real clearance.
+        let active_half_h: f32;
+        let mut sub_h = 0.0_f32;
+        let cur_line = &lines[cur];
+        let sub_text = if cfg.romaji.enabled && !cur_line.romaji.trim().is_empty() {
+            Some((&cur_line.romaji, [215, 220, 232], 0.76_f32))
+        } else if cfg.translation.enabled && !cur_line.translation.trim().is_empty() {
+            Some((&cur_line.translation, [210, 214, 224], 0.68_f32))
+        } else {
+            None
+        };
+        if sub_text.is_some() && !cur_line.text.trim().is_empty() {
+            sub_h = 24.0 * s;
+        }
+
+        if cur_line.text.trim().is_empty() {
+            let iw = (140.0 * s).ceil() as u32;
+            let ih = (64.0 * s).ceil() as u32;
+            active_half_h = ih as f32 * 0.5;
+            if let Some(mut ipm) = Pixmap::new(iw, ih) {
+                draw_interlude(
+                    &mut ipm,
+                    Transform::from_translate(8.0 * s, ih as f32 * 0.5),
+                    cfg.interlude_style,
+                    Position::Left,
+                    lines,
+                    cur,
+                    cur_line,
+                    palette,
+                    now_secs,
+                    pos_secs,
+                    beat_pulse,
+                    s * 1.15,
+                    0.95,
+                );
+                composite_rgba_bgra(
+                    bgra,
+                    frame_w,
+                    frame_h,
+                    ipm.data(),
+                    iw as usize,
+                    ih as usize,
+                    col_x,
+                    (center_y - active_half_h).round() as i32,
+                    1.0,
+                );
+            }
+        } else {
+            let px = 38.0 * s;
+            let key = LineCacheKey {
+                idx: cur,
+                text: cur_line.text.clone(),
+                px_x10: (px * 10.0).round() as u32,
+                max_w: max_w_u32,
+                blur_r: 0,
+            };
+            let cached = self.line_cache.entry(key.clone()).or_insert_with(|| {
+                rasterize_vinyl_line(
+                    font_system,
+                    swash_cache,
+                    &cur_line.text,
+                    px.max(13.0),
+                    Weight::BOLD,
+                    max_w,
+                    0,
+                )
+            });
+            active_half_h = cached.main_h * 0.5;
+            let y0 = (center_y - active_half_h).round() as i32;
+            let progress = line_wipe_progress(lines, cur, cur_line, pos_secs);
+
+            composite_mask_bgra(
+                bgra,
+                frame_w,
+                frame_h,
+                &cached.alpha,
+                cached.w,
+                cached.h,
+                col_x,
+                y0,
+                [255, 255, 255],
+                0.42,
+            );
+
+            self.wipe_scratch.resize(cached.alpha.len(), 0);
+            self.wipe_scratch.copy_from_slice(&cached.alpha);
+            let feather = (px * 0.9).max(16.0);
+            apply_multiline_wipe_mask(
+                &mut self.wipe_scratch,
+                cached.w,
+                cached.h,
+                &cached.rows,
+                cached.total_w * progress,
+                feather,
+            );
+            composite_mask_bgra(
+                bgra,
+                frame_w,
+                frame_h,
+                &self.wipe_scratch,
+                cached.w,
+                cached.h,
+                col_x,
+                y0,
+                [255, 255, 255],
+                1.0,
+            );
+
+            if let Some((txt, rgb, op)) = sub_text {
+                draw_sub_line(
+                    font_system,
+                    swash_cache,
+                    bgra,
+                    frame_w,
+                    frame_h,
+                    txt,
+                    (17.0 * s).max(11.0),
+                    max_w,
+                    col_x,
+                    y0 + cached.main_h.round() as i32 + (3.0 * s).round() as i32,
+                    rgb,
+                    op,
+                );
+            }
+        }
+        // Stack lines above active line upward using real measured heights.
+        let mut top_edge = center_y - active_half_h - gap_active;
+        for step in 1usize..=3 {
+            let Some(idx) = cur.checked_sub(step) else {
+                break;
             };
             let Some(line) = lines.get(idx) else {
                 continue;
             };
-            let delta = idx as f32 - scroll;
-            let abs_d = delta.abs();
-            if abs_d > 3.6 {
-                continue;
-            }
-            let dy = delta * row_step;
-
             if line.text.trim().is_empty() {
-                if rel == 0 {
-                    let iw = (140.0 * s).ceil() as u32;
-                    let ih = (64.0 * s).ceil() as u32;
-                    if let Some(mut ipm) = Pixmap::new(iw, ih) {
-                        draw_interlude(
-                            &mut ipm,
-                            Transform::from_translate(8.0 * s, ih as f32 * 0.5),
-                            cfg.interlude_style,
-                            Position::Left,
-                            lines,
-                            idx,
-                            line,
-                            palette,
-                            now_secs,
-                            pos_secs,
-                            beat_pulse,
-                            s * 1.15,
-                            (1.0 - abs_d * 0.8).clamp(0.0, 0.95),
-                        );
-                        composite_rgba_bgra(
-                            bgra,
-                            frame_w,
-                            frame_h,
-                            ipm.data(),
-                            iw as usize,
-                            ih as usize,
-                            col_x,
-                            (center_y + dy - ih as f32 * 0.5).round() as i32,
-                            1.0,
-                        );
-                    }
-                }
                 continue;
             }
-
-            let is_active = rel == 0;
-            let (px, weight, alpha, blur_r) = if is_active {
-                (38.0 * s, Weight::BOLD, 1.0_f32, 0u32)
-            } else if abs_d < 1.5 {
-                (27.0 * s, Weight::MEDIUM, 0.48_f32, 1u32)
-            } else if abs_d < 2.5 {
-                (24.0 * s, Weight::MEDIUM, 0.30_f32, 2u32)
-            } else {
-                (21.0 * s, Weight::NORMAL, 0.17_f32, 2u32)
+            let (px, weight, alpha, blur_r) = match step {
+                1 => (27.0 * s, Weight::MEDIUM, 0.48_f32, 1u32),
+                2 => (24.0 * s, Weight::MEDIUM, 0.30_f32, 2u32),
+                _ => (21.0 * s, Weight::NORMAL, 0.17_f32, 2u32),
             };
-
             let key = LineCacheKey {
                 idx,
                 text: line.text.clone(),
@@ -306,84 +390,69 @@ impl VinylCache {
                     blur_r,
                 )
             });
+            let y0 = (top_edge - cached.main_h).round() as i32;
+            composite_mask_bgra(
+                bgra,
+                frame_w,
+                frame_h,
+                &cached.alpha,
+                cached.w,
+                cached.h,
+                col_x,
+                y0,
+                [238, 240, 246],
+                alpha,
+            );
+            top_edge -= cached.main_h + gap_normal;
+        }
 
-            let y0 = (center_y + dy - cached.main_h * 0.5).round() as i32;
-            if is_active {
-                let progress = line_wipe_progress(lines, idx, line, pos_secs);
-                let fade = (1.0 - abs_d * 0.35).clamp(0.45, 1.0);
-
-                composite_rgba_bgra(
-                    bgra,
-                    frame_w,
-                    frame_h,
-                    &cached.rgba,
-                    cached.w,
-                    cached.h,
-                    col_x,
-                    y0,
-                    0.42 * fade,
-                );
-
-                self.wipe_scratch.resize(cached.rgba.len(), 0);
-                self.wipe_scratch.copy_from_slice(&cached.rgba);
-                let feather = (px * 0.9).max(16.0);
-                apply_multiline_wipe(
-                    &mut self.wipe_scratch,
-                    cached.w,
-                    cached.h,
-                    &cached.rows,
-                    cached.total_w * progress,
-                    feather,
-                );
-                composite_rgba_bgra(
-                    bgra,
-                    frame_w,
-                    frame_h,
-                    &self.wipe_scratch,
-                    cached.w,
-                    cached.h,
-                    col_x,
-                    y0,
-                    fade,
-                );
-
-                let sub_text = if cfg.romaji.enabled && !line.romaji.trim().is_empty() {
-                    Some((&line.romaji, [215, 220, 232], 0.76_f32))
-                } else if cfg.translation.enabled && !line.translation.trim().is_empty() {
-                    Some((&line.translation, [210, 214, 224], 0.68_f32))
-                } else {
-                    None
-                };
-                if let Some((txt, rgb, op)) = sub_text {
-                    draw_sub_line(
-                        font_system,
-                        swash_cache,
-                        bgra,
-                        frame_w,
-                        frame_h,
-                        txt,
-                        (17.0 * s).max(11.0),
-                        max_w,
-                        col_x,
-                        y0 + cached.main_h.round() as i32 + (2.0 * s).round() as i32,
-                        rgb,
-                        op * fade,
-                    );
-                }
-            } else {
-                let edge_fade = (1.0 - (abs_d - 2.2).max(0.0) * 0.65).clamp(0.0, 1.0);
-                composite_rgba_bgra(
-                    bgra,
-                    frame_w,
-                    frame_h,
-                    &cached.rgba,
-                    cached.w,
-                    cached.h,
-                    col_x,
-                    y0,
-                    alpha * edge_fade,
-                );
+        // Stack lines below active line downward using real measured heights.
+        let mut bottom_edge = center_y + active_half_h + sub_h + gap_active;
+        for step in 1usize..=3 {
+            let idx = cur + step;
+            let Some(line) = lines.get(idx) else {
+                break;
+            };
+            if line.text.trim().is_empty() {
+                continue;
             }
+            let (px, weight, alpha, blur_r) = match step {
+                1 => (27.0 * s, Weight::MEDIUM, 0.48_f32, 1u32),
+                2 => (24.0 * s, Weight::MEDIUM, 0.30_f32, 2u32),
+                _ => (21.0 * s, Weight::NORMAL, 0.17_f32, 2u32),
+            };
+            let key = LineCacheKey {
+                idx,
+                text: line.text.clone(),
+                px_x10: (px * 10.0).round() as u32,
+                max_w: max_w_u32,
+                blur_r,
+            };
+            let cached = self.line_cache.entry(key).or_insert_with(|| {
+                rasterize_vinyl_line(
+                    font_system,
+                    swash_cache,
+                    &line.text,
+                    px.max(13.0),
+                    weight,
+                    max_w,
+                    blur_r,
+                )
+            });
+            let y0 = bottom_edge.round() as i32;
+            composite_mask_bgra(
+                bgra,
+                frame_w,
+                frame_h,
+                &cached.alpha,
+                cached.w,
+                cached.h,
+                col_x,
+                y0,
+                [238, 240, 246],
+                alpha,
+            );
+            bottom_edge += cached.main_h + gap_normal;
         }
     }
 }
@@ -425,7 +494,8 @@ fn rasterize_vinyl_line(
     let pad = (blur_r * 2) as usize;
     let row_w = max_w.ceil() as usize + pad * 2;
     let row_h = (main_h + px * 0.6).ceil() as usize + pad * 2;
-    let mut rgba = vec![0u8; row_w * row_h * 4];
+    let mut alpha = vec![0u8; row_w * row_h];
+    let mut rgba_tmp = vec![0u8; row_w * row_h * 4];
     stamp_buffer(
         font_system,
         swash_cache,
@@ -436,18 +506,18 @@ fn rasterize_vinyl_line(
         row_h,
         [255, 255, 255],
         1.0,
-        None,
-        &mut rgba,
+        Some(&mut alpha),
+        &mut rgba_tmp,
     );
     if blur_r > 0 {
-        box_blur_rgba_alpha(&mut rgba, row_w, row_h, blur_r as usize);
+        box_blur_alpha(&mut alpha, row_w, row_h, blur_r as usize);
     }
     let shifted_rows = rows
         .into_iter()
         .map(|(y0, y1, w)| ((y0 + pad).min(row_h), (y1 + pad).min(row_h), w))
         .collect();
     CachedVinylLine {
-        rgba,
+        alpha,
         w: row_w,
         h: row_h,
         main_h,
@@ -456,15 +526,11 @@ fn rasterize_vinyl_line(
     }
 }
 
-fn box_blur_rgba_alpha(rgba: &mut [u8], w: usize, h: usize, r: usize) {
+fn box_blur_alpha(alpha: &mut [u8], w: usize, h: usize, r: usize) {
     if r == 0 || w == 0 || h == 0 {
         return;
     }
     let mut tmp = vec![0u8; w * h];
-    let mut a = vec![0u8; w * h];
-    for i in 0..w * h {
-        a[i] = rgba[i * 4 + 3];
-    }
     let win = (r * 2 + 1) as u32;
     for y in 0..h {
         let row = y * w;
@@ -473,7 +539,7 @@ fn box_blur_rgba_alpha(rgba: &mut [u8], w: usize, h: usize, r: usize) {
             let x0 = x.saturating_sub(r);
             let x1 = (x + r).min(w - 1);
             for xx in x0..=x1 {
-                sum += a[row + xx] as u32;
+                sum += alpha[row + xx] as u32;
             }
             tmp[row + x] = (sum / win) as u8;
         }
@@ -487,18 +553,13 @@ fn box_blur_rgba_alpha(rgba: &mut [u8], w: usize, h: usize, r: usize) {
             for yy in y0..=y1 {
                 sum += tmp[yy * w + x] as u32;
             }
-            let out_a = (sum / win) as u8;
-            let i = (row + x) * 4;
-            rgba[i] = out_a;
-            rgba[i + 1] = out_a;
-            rgba[i + 2] = out_a;
-            rgba[i + 3] = out_a;
+            alpha[row + x] = (sum / win) as u8;
         }
     }
 }
 
-fn apply_multiline_wipe(
-    rgba: &mut [u8],
+fn apply_multiline_wipe_mask(
+    alpha: &mut [u8],
     w: usize,
     h: usize,
     rows: &[(usize, usize, f32)],
@@ -523,8 +584,8 @@ fn apply_multiline_wipe(
         }
         if cur_dist <= row_start - half {
             for y in start_y..end_y {
-                let row = y * w * 4;
-                rgba[row..row + w * 4].fill(0);
+                let row = y * w;
+                alpha[row..row + w].fill(0);
             }
             continue;
         }
@@ -532,7 +593,7 @@ fn apply_multiline_wipe(
         let left = local_cut - half;
         let right = local_cut + half;
         for y in start_y..end_y {
-            let row = y * w * 4;
+            let row = y * w;
             for x in 0..w {
                 let xf = x as f32;
                 let k = if xf <= left {
@@ -545,23 +606,17 @@ fn apply_multiline_wipe(
                 if k >= 0.999 {
                     continue;
                 }
-                let i = row + x * 4;
-                if k <= 0.001 {
-                    rgba[i] = 0;
-                    rgba[i + 1] = 0;
-                    rgba[i + 2] = 0;
-                    rgba[i + 3] = 0;
+                let i = row + x;
+                alpha[i] = if k <= 0.001 {
+                    0
                 } else {
-                    rgba[i] = (rgba[i] as f32 * k).round() as u8;
-                    rgba[i + 1] = (rgba[i + 1] as f32 * k).round() as u8;
-                    rgba[i + 2] = (rgba[i + 2] as f32 * k).round() as u8;
-                    rgba[i + 3] = (rgba[i + 3] as f32 * k).round() as u8;
-                }
+                    (alpha[i] as f32 * k).round() as u8
+                };
             }
         }
     }
     if last_y < h && cur_dist < acc + half {
-        rgba[last_y * w * 4..h * w * 4].fill(0);
+        alpha[last_y * w..h * w].fill(0);
     }
 }
 
@@ -875,6 +930,57 @@ fn draw_sub_line(
         &mut rgba,
     );
     composite_rgba_bgra(bgra, frame_w, frame_h, &rgba, rw, rh, x, y, 1.0);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn composite_mask_bgra(
+    bgra: &mut [u8],
+    frame_w: u32,
+    frame_h: u32,
+    mask: &[u8],
+    mw: usize,
+    mh: usize,
+    x0: i32,
+    y0: i32,
+    rgb: [u8; 3],
+    opacity: f32,
+) {
+    let fw = frame_w as usize;
+    let fh = frame_h as usize;
+    let op = (opacity.clamp(0.0, 1.0) * 256.0).round() as u32;
+    if op == 0 {
+        return;
+    }
+    for sy in 0..mh {
+        let dy = y0 + sy as i32;
+        if dy < 0 || dy >= fh as i32 {
+            continue;
+        }
+        let drow = dy as usize * fw;
+        let srow = sy * mw;
+        for sx in 0..mw {
+            let dx = x0 + sx as i32;
+            if dx < 0 || dx >= fw as i32 {
+                continue;
+            }
+            let raw_a = mask[srow + sx] as u32;
+            if raw_a == 0 {
+                continue;
+            }
+            let a = (raw_a * op) >> 8;
+            if a == 0 {
+                continue;
+            }
+            let di = (drow + dx as usize) * 4;
+            let inv = 255 - a;
+            bgra[di] = ((rgb[2] as u32 * a + bgra[di] as u32 * inv + 127) / 255).min(255) as u8;
+            bgra[di + 1] =
+                ((rgb[1] as u32 * a + bgra[di + 1] as u32 * inv + 127) / 255).min(255) as u8;
+            bgra[di + 2] =
+                ((rgb[0] as u32 * a + bgra[di + 2] as u32 * inv + 127) / 255).min(255) as u8;
+            bgra[di + 3] = 255;
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

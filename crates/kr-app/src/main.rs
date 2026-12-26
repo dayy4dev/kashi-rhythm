@@ -686,7 +686,7 @@ fn main() {
             && cfg.screensaver.bg_mode == kr_core::config::ScreensaverBgMode::Vinyl
             && playing;
         let wait_ms = if vinyl_active {
-            Some(8)
+            Some(22)
         } else if stage_animating || alpha_fading {
             Some(16)
         } else if notch_morphing {
