@@ -150,11 +150,12 @@ impl ZoneEditorState {
             .map(|(_, l)| l.clone())
             .unwrap_or_else(|| self.selected_key.clone());
 
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             ui.label("Profile:");
             egui::ComboBox::from_id_salt("zone_profile_select")
                 .selected_text(current_label)
-                .width(240.0)
+                .width(260.0)
                 .show_ui(ui, |ui| {
                     for (key, label) in &keys {
                         if ui
@@ -166,6 +167,10 @@ impl ZoneEditorState {
                         }
                     }
                 });
+        });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
 
             if ghost_button_sm(ui, "Capture Screen").clicked() {
                 let platform = kr_platform::current_platform();

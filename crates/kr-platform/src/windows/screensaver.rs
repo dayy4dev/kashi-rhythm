@@ -20,13 +20,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     GWL_STYLE, GetClientRect, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, HWND_TOP, IDC_ARROW, IDC_HAND, IsZoomed, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
-    MF_STRING, NCCALCSIZE_PARAMS, RegisterClassW, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-    SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED,
-    SWP_NOOWNERZORDER, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WM_CLOSE,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCMOUSEMOVE,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsZoomed, LoadCursorW,
+    MF_CHECKED, MF_SEPARATOR, MF_STRING, NCCALCSIZE_PARAMS, RegisterClassW, SM_CXPADDEDBORDER,
+    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_TOPALIGN, TrackPopupMenu, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_NCMOUSEMOVE, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 const WM_MOUSELEAVE_MSG: u32 = 0x02A3;
 use windows::core::{HSTRING, PCWSTR};
@@ -590,13 +591,14 @@ impl ScreensaverWindow for Win32ScreensaverWindow {
                     let h = (r.bottom - r.top).max(1);
                     let _ = SetWindowPos(
                         self.hwnd,
-                        Some(HWND_TOP),
+                        Some(HWND_TOPMOST),
                         r.left,
                         r.top,
                         w,
                         h,
-                        SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                        SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
                     );
+                    let _ = SetForegroundWindow(self.hwnd);
                     self.width = w as u32;
                     self.height = h as u32;
                 }
@@ -607,12 +609,12 @@ impl ScreensaverWindow for Win32ScreensaverWindow {
                 let h = (r.bottom - r.top).max(200);
                 let _ = SetWindowPos(
                     self.hwnd,
-                    None,
+                    Some(HWND_NOTOPMOST),
                     r.left,
                     r.top,
                     w,
                     h,
-                    SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
                 );
                 let mut cr = RECT::default();
                 let _ = GetClientRect(self.hwnd, &mut cr);
