@@ -6,7 +6,9 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::software::SoftwareRenderer;
 use crate::software::raster::stamp_buffer;
-use crate::software::vinyl::{VinylCache, blit_vinyl_to_bgra};
+use crate::software::vinyl::{
+    VinylCache, apply_vinyl_vignette, blit_vinyl_to_bgra, render_vinyl_lyrics,
+};
 
 const TITLE_BAR_H: f32 = 38.0;
 const DOT_D: f32 = 12.0;
@@ -95,6 +97,9 @@ impl SoftwareRenderer {
                 self.palette,
                 self.frosted_pixmap.as_ref(),
             );
+            if cfg.screensaver.bg_mode == ScreensaverBgMode::Vinyl {
+                apply_vinyl_vignette(&mut self.ss_cache.bg_base, w, h);
+            }
             self.ss_cache.bg_key = Some(bg_key);
         }
 
@@ -180,11 +185,11 @@ impl SoftwareRenderer {
         }
 
         let is_vinyl = cfg.screensaver.bg_mode == ScreensaverBgMode::Vinyl;
-        let vinyl_shift_x = if is_vinyl {
+        if is_vinyl {
             self.ss_cache.vinyl.tick(now_secs, pos_secs);
-            let disc_d = ((h as f32 * 0.62).min(w as f32 * 0.36)).round().max(120.0) as u32;
-            let cx = w as f32 * 0.27 + drift_x as f32 * 0.4;
-            let cy = h as f32 * 0.52 + drift_y as f32 * 0.4;
+            let disc_d = ((h as f32 * 0.66).min(w as f32 * 0.37)).round().max(140.0) as u32;
+            let cx = w as f32 * 0.26 + drift_x as f32 * 0.4;
+            let cy = h as f32 * 0.50 + drift_y as f32 * 0.4;
             let angle = self.ss_cache.vinyl.angle_deg();
             if let Some(disc) = self.ss_cache.vinyl.ensure_disc(
                 disc_d,
@@ -194,12 +199,23 @@ impl SoftwareRenderer {
             ) {
                 blit_vinyl_to_bgra(&mut bgra, w, h, disc, cx, cy, angle, pulse);
             }
-            (w as f32 * 0.18).round() as i32
-        } else {
-            0
-        };
-
-        if let Some(frame) =
+            let scale = self.scale_factor.max(1.0);
+            render_vinyl_lyrics(
+                &mut self.font_system,
+                &mut self.swash_cache,
+                &mut bgra,
+                w,
+                h,
+                cfg,
+                lines,
+                want_idx,
+                scale,
+                drift_x,
+                drift_y,
+                self.palette[0],
+                pulse,
+            );
+        } else if let Some(frame) =
             self.render_stage_lyrics(lyric_cfg, lines, stage, now_secs, pos_secs, 1.0, None)
         {
             blend_premul_bgra(
@@ -209,7 +225,7 @@ impl SoftwareRenderer {
                 &frame.bgra_premul,
                 frame.width,
                 frame.height,
-                frame.x + drift_x + vinyl_shift_x,
+                frame.x + drift_x,
                 frame.y + drift_y,
                 frame.global_alpha,
             );
