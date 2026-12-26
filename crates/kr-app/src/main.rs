@@ -513,9 +513,11 @@ fn main() {
         } else {
             stage.is_animating(&local_lines, now_secs, pos_secs, &cfg)
                 || (screensaver.open
-                    && screensaver
+                    && (screensaver
                         .stage
-                        .is_animating(&local_lines, now_secs, pos_secs, &cfg))
+                        .is_animating(&local_lines, now_secs, pos_secs, &cfg)
+                        || (cfg.screensaver.bg_mode == kr_core::config::ScreensaverBgMode::Vinyl
+                            && playing)))
         };
         let notch_state_changed = notch_visible != prev_notch_visible;
         prev_notch_visible = notch_visible;

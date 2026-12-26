@@ -544,6 +544,7 @@ pub enum ScreensaverBgMode {
     Solid,
     Gradient,
     Cover,
+    Vinyl,
 }
 
 impl ScreensaverBgMode {
@@ -552,6 +553,7 @@ impl ScreensaverBgMode {
             Self::Solid => "solid",
             Self::Gradient => "gradient",
             Self::Cover => "cover",
+            Self::Vinyl => "vinyl",
         }
     }
 
@@ -559,6 +561,7 @@ impl ScreensaverBgMode {
         match s {
             "gradient" => Self::Gradient,
             "cover" => Self::Cover,
+            "vinyl" => Self::Vinyl,
             _ => Self::Solid,
         }
     }

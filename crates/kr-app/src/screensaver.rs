@@ -170,7 +170,8 @@ impl ScreensaverHost {
                 cfg.screensaver.bg_mode = match cfg.screensaver.bg_mode {
                     ScreensaverBgMode::Solid => ScreensaverBgMode::Gradient,
                     ScreensaverBgMode::Gradient => ScreensaverBgMode::Cover,
-                    ScreensaverBgMode::Cover => ScreensaverBgMode::Solid,
+                    ScreensaverBgMode::Cover => ScreensaverBgMode::Vinyl,
+                    ScreensaverBgMode::Vinyl => ScreensaverBgMode::Solid,
                 };
                 let _ = cfg.save_atomic(cfg_path);
                 return true;

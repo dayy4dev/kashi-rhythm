@@ -6,6 +6,7 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::software::SoftwareRenderer;
 use crate::software::raster::stamp_buffer;
+use crate::software::vinyl::{VinylCache, blit_vinyl_to_bgra};
 
 const TITLE_BAR_H: f32 = 38.0;
 const DOT_D: f32 = 12.0;
@@ -44,6 +45,7 @@ pub(super) struct ScreensaverCache {
     title_key: Option<TitleBarCacheKey>,
     title_text_img: Option<(i32, i32, u32, u32, Vec<u8>)>,
     lights_img: Option<(u32, u32, Vec<u8>)>,
+    vinyl: VinylCache,
 }
 
 impl SoftwareRenderer {
@@ -126,7 +128,7 @@ impl SoftwareRenderer {
                         }
                     }
                 }
-                ScreensaverBgMode::Cover => {
+                ScreensaverBgMode::Cover | ScreensaverBgMode::Vinyl => {
                     let gain = (256.0 * (1.0 + pulse * 0.19)).round() as u32;
                     if gain > 256 {
                         for chunk in bgra.chunks_exact_mut(4) {
@@ -177,6 +179,26 @@ impl SoftwareRenderer {
             );
         }
 
+        let is_vinyl = cfg.screensaver.bg_mode == ScreensaverBgMode::Vinyl;
+        let vinyl_shift_x = if is_vinyl {
+            self.ss_cache.vinyl.tick(now_secs, pos_secs);
+            let disc_d = ((h as f32 * 0.62).min(w as f32 * 0.36)).round().max(120.0) as u32;
+            let cx = w as f32 * 0.27 + drift_x as f32 * 0.4;
+            let cy = h as f32 * 0.52 + drift_y as f32 * 0.4;
+            let angle = self.ss_cache.vinyl.angle_deg();
+            if let Some(disc) = self.ss_cache.vinyl.ensure_disc(
+                disc_d,
+                self.cover_rev,
+                self.palette[0],
+                self.cover_pixmap.as_ref(),
+            ) {
+                blit_vinyl_to_bgra(&mut bgra, w, h, disc, cx, cy, angle, pulse);
+            }
+            (w as f32 * 0.18).round() as i32
+        } else {
+            0
+        };
+
         if let Some(frame) =
             self.render_stage_lyrics(lyric_cfg, lines, stage, now_secs, pos_secs, 1.0, None)
         {
@@ -187,7 +209,7 @@ impl SoftwareRenderer {
                 &frame.bgra_premul,
                 frame.width,
                 frame.height,
-                frame.x + drift_x,
+                frame.x + drift_x + vinyl_shift_x,
                 frame.y + drift_y,
                 frame.global_alpha,
             );
@@ -400,7 +422,7 @@ fn build_bg_base(
                 }
             }
         }
-        ScreensaverBgMode::Cover => {
+        ScreensaverBgMode::Cover | ScreensaverBgMode::Vinyl => {
             if let Some(frost) = frosted {
                 let fw = frost.width() as usize;
                 let fh = frost.height() as usize;

@@ -2,6 +2,7 @@ mod lyrics;
 mod notch;
 mod raster;
 mod screensaver;
+mod vinyl;
 
 use cosmic_text::{Buffer, FontSystem, SwashCache};
 use kr_core::config::{Config, RgbColor};

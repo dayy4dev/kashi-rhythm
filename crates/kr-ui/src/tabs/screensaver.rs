@@ -112,6 +112,7 @@ impl SettingsApp {
                             (ScreensaverBgMode::Solid, "Solid color"),
                             (ScreensaverBgMode::Gradient, "Album gradient"),
                             (ScreensaverBgMode::Cover, "Blurred cover"),
+                            (ScreensaverBgMode::Vinyl, "Vinyl"),
                         ],
                     );
                 });
