@@ -17,6 +17,7 @@ pub struct UpdatesState {
     available: Option<ReleaseInfo>,
     status_text: String,
     status_error: bool,
+    show_changelog: bool,
 }
 
 impl Default for UpdatesState {
@@ -30,6 +31,7 @@ impl Default for UpdatesState {
             available: None,
             status_text: format!("Current version: v{CURRENT_VERSION}"),
             status_error: false,
+            show_changelog: false,
         }
     }
 }
@@ -132,17 +134,10 @@ impl UpdatesState {
         }
 
         if let Some(info) = &self.available {
-            if !info.notes.is_empty() {
-                ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new(&info.notes)
-                        .color(text_muted())
-                        .size(12.0),
-                );
-            }
             ui.add_space(10.0);
             let info_clone = info.clone();
             let html_url = info_clone.html_url.clone();
+            let has_notes = !info_clone.notes.trim().is_empty();
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if info_clone.asset_url.is_some()
@@ -172,12 +167,20 @@ impl UpdatesState {
                             let _ = tx.send(res);
                         });
                 }
+                if has_notes && ghost_button_sm(ui, "View Changelog").clicked() {
+                    self.show_changelog = true;
+                }
                 if ghost_button_sm(ui, "Open Release Page").clicked()
                     && let Err(err) = open_url(&html_url)
                 {
                     feedback = Some((err, true));
                 }
             });
+            if self.show_changelog && has_notes {
+                let mut open = self.show_changelog;
+                render_changelog_modal(ui, &info.tag, &info.notes, &mut open);
+                self.show_changelog = open;
+            }
         } else {
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
@@ -208,4 +211,262 @@ impl UpdatesState {
 
         (cfg_changed, feedback)
     }
+}
+
+fn render_changelog_modal(ui: &mut egui::Ui, tag: &str, notes: &str, open: &mut bool) {
+    let screen = ui.ctx().content_rect();
+    egui::Area::new(egui::Id::unique("kr_changelog_backdrop"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ui.ctx(), |ui| {
+            let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+            ui.painter().rect_filled(
+                rect,
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 125),
+            );
+            if resp.clicked() {
+                *open = false;
+            }
+        });
+
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        *open = false;
+    }
+
+    let modal_w = (screen.width() - 64.0).clamp(360.0, 560.0);
+    let max_body_h = (screen.height() - 180.0).clamp(180.0, 420.0);
+
+    egui::Area::new(egui::Id::unique("kr_changelog_dialog"))
+        .order(egui::Order::Tooltip)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(crate::theme::surface_card())
+                .stroke(egui::Stroke::new(1.0, crate::theme::border_hover()))
+                .corner_radius(12.0)
+                .inner_margin(egui::Margin::symmetric(22, 18))
+                .show(ui, |ui| {
+                    ui.set_width(modal_w);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Changelog ({tag})"))
+                                .size(15.0)
+                                .strong()
+                                .color(crate::theme::text_primary()),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ghost_button_sm(ui, "Close").clicked() {
+                                *open = false;
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(max_body_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            render_markdown_notes(ui, notes);
+                        });
+                });
+        });
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.contains('|') {
+        return false;
+    }
+    trimmed
+        .chars()
+        .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+fn split_table_cells(line: &str) -> Vec<&str> {
+    let trimmed = line.trim().trim_matches('|');
+    trimmed.split('|').map(str::trim).collect()
+}
+
+fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
+    let lines: Vec<&str> = notes.lines().collect();
+    let mut i = 0usize;
+    let body_color = crate::theme::text_secondary();
+    let head_color = crate::theme::text_primary();
+    let muted = text_muted();
+
+    while i < lines.len() {
+        let raw = lines[i];
+        let trimmed = raw.trim();
+
+        if trimmed.is_empty() {
+            ui.add_space(6.0);
+            i += 1;
+            continue;
+        }
+
+        if let Some(rest) = trimmed.strip_prefix("### ") {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(strip_inline_md(rest))
+                    .size(13.0)
+                    .strong()
+                    .color(head_color),
+            );
+            ui.add_space(2.0);
+            i += 1;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("## ") {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(strip_inline_md(rest))
+                    .size(14.5)
+                    .strong()
+                    .color(head_color),
+            );
+            ui.add_space(4.0);
+            i += 1;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("# ") {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(strip_inline_md(rest))
+                    .size(15.5)
+                    .strong()
+                    .color(head_color),
+            );
+            ui.add_space(4.0);
+            i += 1;
+            continue;
+        }
+
+        if trimmed.starts_with('|') && trimmed.ends_with('|') {
+            let mut table_rows: Vec<Vec<&str>> = Vec::new();
+            while i < lines.len() {
+                let t = lines[i].trim();
+                if !(t.starts_with('|') && t.ends_with('|')) {
+                    break;
+                }
+                if !is_table_separator(t) {
+                    table_rows.push(split_table_cells(t));
+                }
+                i += 1;
+            }
+            if !table_rows.is_empty() {
+                egui::Grid::new(ui.scope_id().with(("cl_tbl", i)))
+                    .num_columns(table_rows[0].len())
+                    .spacing([14.0, 6.0])
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for (r_idx, row) in table_rows.iter().enumerate() {
+                            for cell in row {
+                                let job = if r_idx == 0 {
+                                    inline_markdown_job(cell, 12.0, head_color, true)
+                                } else {
+                                    inline_markdown_job(cell, 12.0, body_color, false)
+                                };
+                                ui.label(job);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(6.0);
+            }
+            continue;
+        }
+
+        if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            ui.horizontal_top(|ui| {
+                ui.add_space(4.0);
+                let (dot_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(8.0, 16.0), egui::Sense::hover());
+                ui.painter().circle_filled(
+                    egui::pos2(dot_rect.center().x, dot_rect.min.y + 8.5),
+                    2.2,
+                    muted,
+                );
+                let job = inline_markdown_job(rest, 12.5, body_color, false);
+                ui.add(egui::Label::new(job).wrap());
+            });
+            ui.add_space(2.0);
+            i += 1;
+            continue;
+        }
+
+        let job = inline_markdown_job(trimmed, 12.5, body_color, false);
+        ui.add(egui::Label::new(job).wrap());
+        ui.add_space(2.0);
+        i += 1;
+    }
+}
+
+fn strip_inline_md(s: &str) -> String {
+    s.replace("**", "").replace('`', "")
+}
+
+fn inline_markdown_job(
+    text: &str,
+    size: f32,
+    base_color: egui::Color32,
+    force_bold: bool,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let head_color = crate::theme::text_primary();
+    let code_bg = crate::theme::surface_elevated();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0usize;
+    let mut bold = force_bold;
+    let mut code = false;
+    let mut buf = String::new();
+
+    let flush = |job: &mut egui::text::LayoutJob, buf: &mut String, bold: bool, code: bool| {
+        if buf.is_empty() {
+            return;
+        }
+        let fmt = if code {
+            egui::TextFormat {
+                font_id: egui::FontId::monospace((size - 0.5).max(10.0)),
+                color: head_color,
+                background: code_bg,
+                ..Default::default()
+            }
+        } else if bold {
+            egui::TextFormat {
+                font_id: egui::FontId::proportional(size),
+                color: head_color,
+                ..Default::default()
+            }
+        } else {
+            egui::TextFormat {
+                font_id: egui::FontId::proportional(size),
+                color: base_color,
+                ..Default::default()
+            }
+        };
+        job.append(buf, 0.0, fmt);
+        buf.clear();
+    };
+
+    while i < chars.len() {
+        if chars[i] == '*' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            flush(&mut job, &mut buf, bold, code);
+            bold = !bold;
+            i += 2;
+            continue;
+        }
+        if chars[i] == '`' {
+            flush(&mut job, &mut buf, bold, code);
+            code = !code;
+            i += 1;
+            continue;
+        }
+        buf.push(chars[i]);
+        i += 1;
+    }
+    flush(&mut job, &mut buf, bold, code);
+    job
 }
