@@ -1,7 +1,7 @@
 use std::f32::consts::TAU;
 
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap};
-use kr_core::config::Config;
+use kr_core::config::{Config, Position};
 use kr_core::lyrics::model::Line;
 use tiny_skia::{
     FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode, Stroke,
@@ -9,6 +9,7 @@ use tiny_skia::{
 };
 
 use crate::software::raster::stamp_buffer;
+use crate::stage_render::interlude::draw_interlude;
 
 const TARGET_SPIN_RAD_PER_SEC: f32 = 0.85;
 const INERTIA_RATE: f32 = 2.4;
@@ -17,6 +18,10 @@ const INERTIA_RATE: f32 = 2.4;
 pub(super) struct VinylCache {
     disc_key: Option<(u32, u64, [u8; 3])>,
     disc_pixmap: Option<Pixmap>,
+    overlay_key: Option<u32>,
+    shadow_pixmap: Option<Pixmap>,
+    sheen_pixmap: Option<Pixmap>,
+    work_pixmap: Option<Pixmap>,
     angle_rad: f32,
     velocity: f32,
     last_now: Option<f64>,
@@ -48,25 +53,160 @@ impl VinylCache {
         self.angle_rad = (self.angle_rad + self.velocity * dt) % TAU;
     }
 
-    pub(super) fn ensure_disc(
+    pub(super) fn angle_deg(&self) -> f32 {
+        self.angle_rad.to_degrees()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw(
         &mut self,
+        bgra: &mut [u8],
+        frame_w: u32,
+        frame_h: u32,
         diameter: u32,
         cover_rev: u64,
         accent: [u8; 3],
         cover: Option<&Pixmap>,
-    ) -> Option<&Pixmap> {
+        cx: f32,
+        cy: f32,
+        beat_pulse: f32,
+    ) {
         let d = diameter.max(64);
-        let key = (d, cover_rev, accent);
-        if self.disc_key != Some(key) || self.disc_pixmap.is_none() {
+        let disc_key = (d, cover_rev, accent);
+        if self.disc_key != Some(disc_key) || self.disc_pixmap.is_none() {
             self.disc_pixmap = build_vinyl_disc(d, accent, cover);
-            self.disc_key = Some(key);
+            self.disc_key = Some(disc_key);
         }
-        self.disc_pixmap.as_ref()
-    }
+        let pad = (d as f32 * 0.10).ceil() as u32;
+        let box_sz = d.saturating_add(pad * 2).max(1);
+        if self.overlay_key != Some(box_sz)
+            || self.shadow_pixmap.is_none()
+            || self.sheen_pixmap.is_none()
+            || self.work_pixmap.is_none()
+        {
+            self.shadow_pixmap = build_shadow_pixmap(box_sz, d as f32);
+            self.sheen_pixmap = build_sheen_pixmap(box_sz, d as f32);
+            self.work_pixmap = Pixmap::new(box_sz, box_sz);
+            self.overlay_key = Some(box_sz);
+        }
 
-    pub(super) fn angle_deg(&self) -> f32 {
-        self.angle_rad.to_degrees()
+        let angle_deg = self.angle_deg();
+        let (Some(disc), Some(shadow), Some(sheen), Some(work)) = (
+            self.disc_pixmap.as_ref(),
+            self.shadow_pixmap.as_ref(),
+            self.sheen_pixmap.as_ref(),
+            self.work_pixmap.as_mut(),
+        ) else {
+            return;
+        };
+
+        let half = d as f32 * 0.5;
+        let bc = box_sz as f32 * 0.5;
+        let scale = 1.0 + 0.018 * beat_pulse.clamp(0.0, 1.0);
+
+        work.fill(tiny_skia::Color::TRANSPARENT);
+
+        let identity_paint = PixmapPaint {
+            opacity: 1.0,
+            quality: FilterQuality::Nearest,
+            ..Default::default()
+        };
+        work.draw_pixmap(
+            0,
+            0,
+            shadow.as_ref(),
+            &identity_paint,
+            Transform::identity(),
+            None,
+        );
+
+        let tr = Transform::from_translate(-half, -half)
+            .post_scale(scale, scale)
+            .post_rotate(angle_deg)
+            .post_translate(bc, bc);
+        let disc_paint = PixmapPaint {
+            opacity: 1.0,
+            quality: FilterQuality::Bilinear,
+            ..Default::default()
+        };
+        work.draw_pixmap(0, 0, disc.as_ref(), &disc_paint, tr, None);
+        work.draw_pixmap(
+            0,
+            0,
+            sheen.as_ref(),
+            &identity_paint,
+            Transform::identity(),
+            None,
+        );
+
+        composite_rgba_bgra(
+            bgra,
+            frame_w,
+            frame_h,
+            work.data(),
+            box_sz as usize,
+            box_sz as usize,
+            (cx - bc).round() as i32,
+            (cy - bc).round() as i32,
+        );
     }
+}
+
+fn build_shadow_pixmap(box_sz: u32, disc_sz: f32) -> Option<Pixmap> {
+    let mut pm = Pixmap::new(box_sz, box_sz)?;
+    let bc = box_sz as f32 * 0.5;
+    let half = disc_sz * 0.5;
+    for (expand, alpha) in [(1.06, 28u8), (1.03, 42u8), (1.0, 62u8)] {
+        let mut pb = PathBuilder::new();
+        pb.push_circle(bc, bc + disc_sz * 0.022, half * expand);
+        if let Some(sh) = pb.finish() {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            paint.set_color_rgba8(0, 0, 0, alpha);
+            pm.fill_path(&sh, &paint, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    Some(pm)
+}
+
+fn build_sheen_pixmap(box_sz: u32, disc_sz: f32) -> Option<Pixmap> {
+    let mut pm = Pixmap::new(box_sz, box_sz)?;
+    let bw = box_sz as usize;
+    let bc = box_sz as f32 * 0.5;
+    let half = disc_sz * 0.5;
+    let outer_r = half * 0.965;
+    let inner_r = half * 0.41;
+    let data = pm.data_mut();
+    for y in 0..bw {
+        let dy = y as f32 - bc;
+        for x in 0..bw {
+            let dx = x as f32 - bc;
+            let r = (dx * dx + dy * dy).sqrt();
+            if r < inner_r || r > outer_r {
+                continue;
+            }
+            let ang = dy.atan2(dx);
+            let lobe = (2.0 * (ang + 0.72)).cos().max(0.0).powf(5.0);
+            if lobe <= 0.01 {
+                continue;
+            }
+            let edge_fade = ((r - inner_r) / (outer_r * 0.08))
+                .min((outer_r - r) / (outer_r * 0.08))
+                .clamp(0.0, 1.0);
+            let a = (lobe * edge_fade * 0.14 * 255.0).round().clamp(0.0, 255.0) as u8;
+            if a == 0 {
+                continue;
+            }
+            let i = (y * bw + x) * 4;
+            data[i] = a;
+            data[i + 1] = a;
+            data[i + 2] = a;
+            data[i + 3] = a;
+        }
+    }
+    Some(pm)
 }
 
 fn build_vinyl_disc(diameter: u32, accent: [u8; 3], cover: Option<&Pixmap>) -> Option<Pixmap> {
@@ -229,128 +369,6 @@ fn build_vinyl_disc(diameter: u32, accent: [u8; 3], cover: Option<&Pixmap>) -> O
     Some(pm)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn blit_vinyl_to_bgra(
-    bgra: &mut [u8],
-    frame_w: u32,
-    frame_h: u32,
-    disc: &Pixmap,
-    cx: f32,
-    cy: f32,
-    angle_deg: f32,
-    beat_pulse: f32,
-) {
-    let disc_sz = disc.width() as f32;
-    let half = disc_sz * 0.5;
-    let scale = 1.0 + 0.018 * beat_pulse.clamp(0.0, 1.0);
-    let pad = (disc_sz * 0.10).ceil() as u32;
-    let box_sz = (disc_sz as u32).saturating_add(pad * 2).max(1);
-    let Some(mut tmp) = Pixmap::new(box_sz, box_sz) else {
-        return;
-    };
-    let bc = box_sz as f32 * 0.5;
-
-    // Soft concentric drop shadow beneath the record.
-    for (expand, alpha) in [(1.06, 28u8), (1.03, 42u8), (1.0, 62u8)] {
-        let mut sh_pb = PathBuilder::new();
-        sh_pb.push_circle(bc, bc + disc_sz * 0.022, half * expand);
-        if let Some(sh) = sh_pb.finish() {
-            let mut paint = Paint {
-                anti_alias: true,
-                ..Default::default()
-            };
-            paint.set_color_rgba8(0, 0, 0, alpha);
-            tmp.fill_path(&sh, &paint, FillRule::Winding, Transform::identity(), None);
-        }
-    }
-
-    let tr = Transform::from_translate(-half, -half)
-        .post_scale(scale, scale)
-        .post_rotate(angle_deg)
-        .post_translate(bc, bc);
-    let paint = PixmapPaint {
-        opacity: 1.0,
-        quality: FilterQuality::Bilinear,
-        ..Default::default()
-    };
-    tmp.draw_pixmap(0, 0, disc.as_ref(), &paint, tr, None);
-
-    // Smooth angular specular sheen across the grooves (stays stationary while disc spins).
-    let bw = box_sz as usize;
-    let outer_r = half * scale * 0.965;
-    let inner_r = half * scale * 0.41;
-    let data = tmp.data_mut();
-    for y in 0..bw {
-        let dy = y as f32 - bc;
-        for x in 0..bw {
-            let dx = x as f32 - bc;
-            let r = (dx * dx + dy * dy).sqrt();
-            if r < inner_r || r > outer_r {
-                continue;
-            }
-            let ang = dy.atan2(dx);
-            // Two soft opposite diagonal reflection lobes (typical vinyl room sheen).
-            let lobe = (2.0 * (ang + 0.72)).cos().max(0.0).powf(5.0);
-            if lobe <= 0.01 {
-                continue;
-            }
-            let edge_fade = ((r - inner_r) / (outer_r * 0.08))
-                .min((outer_r - r) / (outer_r * 0.08))
-                .clamp(0.0, 1.0);
-            let boost = lobe * edge_fade * 0.14;
-            let i = (y * bw + x) * 4;
-            let a = data[i + 3] as f32;
-            if a < 1.0 {
-                continue;
-            }
-            data[i] = (data[i] as f32 + (255.0 - data[i] as f32) * boost)
-                .round()
-                .min(255.0) as u8;
-            data[i + 1] = (data[i + 1] as f32 + (255.0 - data[i + 1] as f32) * boost)
-                .round()
-                .min(255.0) as u8;
-            data[i + 2] = (data[i + 2] as f32 + (255.0 - data[i + 2] as f32) * boost)
-                .round()
-                .min(255.0) as u8;
-        }
-    }
-
-    let dst_x0 = (cx - bc).round() as i32;
-    let dst_y0 = (cy - bc).round() as i32;
-    let src = tmp.data();
-    let fw = frame_w as usize;
-    let fh = frame_h as usize;
-    for sy in 0..bw {
-        let dy = dst_y0 + sy as i32;
-        if dy < 0 || dy >= fh as i32 {
-            continue;
-        }
-        let row_dst = dy as usize * fw;
-        let row_src = sy * bw;
-        for sx in 0..bw {
-            let dx = dst_x0 + sx as i32;
-            if dx < 0 || dx >= fw as i32 {
-                continue;
-            }
-            let si = (row_src + sx) * 4;
-            let sa = src[si + 3] as u32;
-            if sa == 0 {
-                continue;
-            }
-            let di = (row_dst + dx as usize) * 4;
-            let inv = 255 - sa;
-            let r = src[si] as u32;
-            let g = src[si + 1] as u32;
-            let b = src[si + 2] as u32;
-            bgra[di] = (b + ((bgra[di] as u32 * inv + 127) / 255)).min(255) as u8;
-            bgra[di + 1] = (g + ((bgra[di + 1] as u32 * inv + 127) / 255)).min(255) as u8;
-            bgra[di + 2] = (r + ((bgra[di + 2] as u32 * inv + 127) / 255)).min(255) as u8;
-            bgra[di + 3] = 255;
-        }
-    }
-}
-
-/// Applies a soft dark vignette over the blurred cover so Vinyl Mode stays moody and legible.
 pub(super) fn apply_vinyl_vignette(bgra: &mut [u8], w: u32, h: u32) {
     let wf = w.max(1) as f32;
     let hf = h.max(1) as f32;
@@ -369,7 +387,38 @@ pub(super) fn apply_vinyl_vignette(bgra: &mut [u8], w: u32, h: u32) {
     }
 }
 
-/// Renders Vinyl Mode's own clean, un-tilted right-side lyric column independent of overlay settings.
+fn line_wipe_progress(lines: &[Line], idx: usize, line: &Line, pos_secs: f64) -> f32 {
+    if let Some(chars) = line.chars.as_ref()
+        && !chars.is_empty()
+    {
+        let total = chars.len() as f32;
+        if pos_secs <= chars[0].start {
+            return 0.0;
+        }
+        if let Some(last) = chars.last()
+            && pos_secs >= last.end
+        {
+            return 1.0;
+        }
+        for (i, ct) in chars.iter().enumerate() {
+            if pos_secs < ct.end {
+                let dur = (ct.end - ct.start).max(0.001);
+                let frac = ((pos_secs - ct.start) / dur).clamp(0.0, 1.0) as f32;
+                return ((i as f32 + frac) / total).clamp(0.0, 1.0);
+            }
+        }
+        return 1.0;
+    }
+
+    let start = line.time_secs;
+    let end = line
+        .end_secs
+        .or_else(|| lines.get(idx + 1).map(|l| l.time_secs))
+        .unwrap_or(start + 5.0)
+        .max(start + 0.5);
+    ((pos_secs - start) / (end - start)).clamp(0.0, 1.0) as f32
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_vinyl_lyrics(
     font_system: &mut FontSystem,
@@ -383,7 +432,9 @@ pub(super) fn render_vinyl_lyrics(
     scale: f32,
     drift_x: i32,
     drift_y: i32,
-    accent: [u8; 3],
+    palette: [[u8; 3]; 3],
+    now_secs: f64,
+    pos_secs: f64,
     beat_pulse: f32,
 ) {
     let Some(cur) = active_idx.filter(|i| *i < lines.len()) else {
@@ -394,57 +445,65 @@ pub(super) fn render_vinyl_lyrics(
     let center_y = frame_h as f32 * 0.50 + drift_y as f32;
     let s = (scale * cfg.screensaver.font_scale).clamp(0.65, 2.2);
 
-    let offsets: [(isize, f32, f32, [u8; 3], Weight, f32); 5] = [
-        (
-            -2,
-            -162.0 * s,
-            21.0 * s,
-            [220, 224, 232],
-            Weight::NORMAL,
-            0.22,
-        ),
-        (
-            -1,
-            -92.0 * s,
-            26.0 * s,
-            [235, 238, 244],
-            Weight::MEDIUM,
-            0.44,
-        ),
-        (0, 0.0, 44.0 * s, [255, 255, 255], Weight::BOLD, 1.0),
-        (1, 98.0 * s, 26.0 * s, [235, 238, 244], Weight::MEDIUM, 0.42),
-        (
-            2,
-            168.0 * s,
-            21.0 * s,
-            [220, 224, 232],
-            Weight::NORMAL,
-            0.20,
-        ),
+    let offsets: [(isize, f32, f32, Weight, f32); 7] = [
+        (-3, -206.0 * s, 21.0 * s, Weight::NORMAL, 0.16),
+        (-2, -142.0 * s, 24.0 * s, Weight::MEDIUM, 0.28),
+        (-1, -76.0 * s, 28.0 * s, Weight::MEDIUM, 0.46),
+        (0, 0.0, 38.0 * s, Weight::BOLD, 1.0),
+        (1, 78.0 * s, 28.0 * s, Weight::MEDIUM, 0.46),
+        (2, 144.0 * s, 24.0 * s, Weight::MEDIUM, 0.28),
+        (3, 208.0 * s, 21.0 * s, Weight::NORMAL, 0.16),
     ];
 
-    for (rel, dy, px_size, base_col, weight, alpha) in offsets {
+    for (rel, dy, px_size, weight, alpha) in offsets {
         let Some(idx) = cur.checked_add_signed(rel) else {
             continue;
         };
         let Some(line) = lines.get(idx) else {
             continue;
         };
+        let is_active = rel == 0;
+
         if line.text.trim().is_empty() {
+            if is_active {
+                let iw = (140.0 * s).ceil() as u32;
+                let ih = (64.0 * s).ceil() as u32;
+                if let Some(mut ipm) = Pixmap::new(iw, ih) {
+                    draw_interlude(
+                        &mut ipm,
+                        Transform::from_translate(8.0 * s, ih as f32 * 0.5),
+                        cfg.interlude_style,
+                        Position::Left,
+                        lines,
+                        idx,
+                        line,
+                        palette,
+                        now_secs,
+                        pos_secs,
+                        beat_pulse,
+                        s * 1.15,
+                        0.95,
+                    );
+                    composite_rgba_bgra(
+                        bgra,
+                        frame_w,
+                        frame_h,
+                        ipm.data(),
+                        iw as usize,
+                        ih as usize,
+                        col_x,
+                        (center_y - ih as f32 * 0.5).round() as i32,
+                    );
+                }
+            }
             continue;
         }
-        let is_active = rel == 0;
+
         let px = px_size.max(13.0);
         let lh = px * 1.24;
-        let draw_px = if is_active {
-            px * (1.0 + 0.015 * beat_pulse.clamp(0.0, 1.0))
-        } else {
-            px
-        };
-
-        let mut buf = Buffer::new(font_system, Metrics::new(draw_px, lh));
+        let mut buf = Buffer::new(font_system, Metrics::new(px, lh));
         buf.set_wrap(Wrap::WordOrGlyph);
-        buf.set_size(Some(max_w), Some(lh * 2.4));
+        buf.set_size(Some(max_w), Some(lh * 2.2));
         buf.set_text(
             &line.text,
             &Attrs::new().family(Family::SansSerif).weight(weight),
@@ -456,11 +515,21 @@ pub(super) fn render_vinyl_lyrics(
         let lines_used = buf.layout_runs().count().max(1) as f32;
         let main_h = lines_used * lh;
         let row_w = max_w.ceil() as usize;
-        let row_h = (main_h + draw_px * 0.6).ceil() as usize;
+        let row_h = (main_h + px * 0.5).ceil() as usize;
         let y0 = (center_y + dy - main_h * 0.5).round() as i32;
 
         if is_active {
-            let mut sh_rgba = vec![0u8; row_w * row_h * 4];
+            // Measure actual ink width for smooth Apple-Music-style reading highlight sweep.
+            let text_w = buf
+                .layout_runs()
+                .map(|r| r.line_w)
+                .fold(0.0_f32, f32::max)
+                .max(1.0);
+            let progress = line_wipe_progress(lines, idx, line, pos_secs);
+            let cut_x = text_w * progress;
+            let feather = (px * 0.9).max(16.0);
+
+            let mut base_rgba = vec![0u8; row_w * row_h * 4];
             stamp_buffer(
                 font_system,
                 swash_cache,
@@ -469,115 +538,156 @@ pub(super) fn render_vinyl_lyrics(
                 0,
                 row_w,
                 row_h,
-                [accent[0] / 3, accent[1] / 3, accent[2] / 3],
-                0.48,
+                [255, 255, 255],
+                0.42,
                 None,
-                &mut sh_rgba,
+                &mut base_rgba,
             );
-            composite_rgba_bgra(
-                bgra,
-                frame_w,
-                frame_h,
-                &sh_rgba,
+            composite_rgba_bgra(bgra, frame_w, frame_h, &base_rgba, row_w, row_h, col_x, y0);
+
+            let mut lit_rgba = vec![0u8; row_w * row_h * 4];
+            stamp_buffer(
+                font_system,
+                swash_cache,
+                &buf,
+                0,
+                0,
                 row_w,
                 row_h,
-                col_x + 2,
-                y0 + 3,
+                [255, 255, 255],
+                1.0,
+                None,
+                &mut lit_rgba,
             );
+            apply_wipe_alpha(&mut lit_rgba, row_w, row_h, cut_x, feather);
+            composite_rgba_bgra(bgra, frame_w, frame_h, &lit_rgba, row_w, row_h, col_x, y0);
+
+            if cfg.romaji.enabled && !line.romaji.trim().is_empty() {
+                draw_sub_line(
+                    font_system,
+                    swash_cache,
+                    bgra,
+                    frame_w,
+                    frame_h,
+                    &line.romaji,
+                    (17.0 * s).max(11.0),
+                    max_w,
+                    col_x,
+                    y0 + main_h.round() as i32 + (2.0 * s).round() as i32,
+                    [215, 220, 232],
+                    0.76,
+                );
+            } else if cfg.translation.enabled && !line.translation.trim().is_empty() {
+                draw_sub_line(
+                    font_system,
+                    swash_cache,
+                    bgra,
+                    frame_w,
+                    frame_h,
+                    &line.translation,
+                    (17.0 * s).max(11.0),
+                    max_w,
+                    col_x,
+                    y0 + main_h.round() as i32 + (2.0 * s).round() as i32,
+                    [210, 214, 224],
+                    0.68,
+                );
+            }
+        } else {
+            let mut rgba = vec![0u8; row_w * row_h * 4];
+            stamp_buffer(
+                font_system,
+                swash_cache,
+                &buf,
+                0,
+                0,
+                row_w,
+                row_h,
+                [238, 240, 246],
+                alpha,
+                None,
+                &mut rgba,
+            );
+            composite_rgba_bgra(bgra, frame_w, frame_h, &rgba, row_w, row_h, col_x, y0);
         }
+    }
+}
 
-        let mut rgba = vec![0u8; row_w * row_h * 4];
-        stamp_buffer(
-            font_system,
-            swash_cache,
-            &buf,
-            0,
-            0,
-            row_w,
-            row_h,
-            base_col,
-            alpha,
-            None,
-            &mut rgba,
-        );
-        composite_rgba_bgra(bgra, frame_w, frame_h, &rgba, row_w, row_h, col_x, y0);
+#[allow(clippy::too_many_arguments)]
+fn draw_sub_line(
+    font_system: &mut FontSystem,
+    swash_cache: &mut SwashCache,
+    bgra: &mut [u8],
+    frame_w: u32,
+    frame_h: u32,
+    text: &str,
+    px: f32,
+    max_w: f32,
+    x: i32,
+    y: i32,
+    rgb: [u8; 3],
+    opacity: f32,
+) {
+    let lh = px * 1.25;
+    let mut buf = Buffer::new(font_system, Metrics::new(px, lh));
+    buf.set_wrap(Wrap::WordOrGlyph);
+    buf.set_size(Some(max_w), Some(lh * 1.5));
+    buf.set_text(
+        text,
+        &Attrs::new().family(Family::SansSerif),
+        Shaping::Advanced,
+        None,
+    );
+    buf.shape_until_scroll(font_system, false);
+    let rw = max_w.ceil() as usize;
+    let rh = (lh * 1.5).ceil() as usize;
+    let mut rgba = vec![0u8; rw * rh * 4];
+    stamp_buffer(
+        font_system,
+        swash_cache,
+        &buf,
+        0,
+        0,
+        rw,
+        rh,
+        rgb,
+        opacity,
+        None,
+        &mut rgba,
+    );
+    composite_rgba_bgra(bgra, frame_w, frame_h, &rgba, rw, rh, x, y);
+}
 
-        if is_active && cfg.romaji.enabled && !line.romaji.trim().is_empty() {
-            let rpx = (18.0 * s).max(11.0);
-            let rlh = rpx * 1.25;
-            let mut rbuf = Buffer::new(font_system, Metrics::new(rpx, rlh));
-            rbuf.set_wrap(Wrap::WordOrGlyph);
-            rbuf.set_size(Some(max_w), Some(rlh * 1.5));
-            rbuf.set_text(
-                &line.romaji,
-                &Attrs::new().family(Family::SansSerif),
-                Shaping::Advanced,
-                None,
-            );
-            rbuf.shape_until_scroll(font_system, false);
-            let rh = (rlh * 1.5).ceil() as usize;
-            let mut rrgba = vec![0u8; row_w * rh * 4];
-            stamp_buffer(
-                font_system,
-                swash_cache,
-                &rbuf,
-                0,
-                0,
-                row_w,
-                rh,
-                [215, 220, 232],
-                0.78,
-                None,
-                &mut rrgba,
-            );
-            composite_rgba_bgra(
-                bgra,
-                frame_w,
-                frame_h,
-                &rrgba,
-                row_w,
-                rh,
-                col_x,
-                y0 + main_h.round() as i32 + (4.0 * s).round() as i32,
-            );
-        } else if is_active && cfg.translation.enabled && !line.translation.trim().is_empty() {
-            let tpx = (18.0 * s).max(11.0);
-            let tlh = tpx * 1.25;
-            let mut tbuf = Buffer::new(font_system, Metrics::new(tpx, tlh));
-            tbuf.set_wrap(Wrap::WordOrGlyph);
-            tbuf.set_size(Some(max_w), Some(tlh * 1.6));
-            tbuf.set_text(
-                &line.translation,
-                &Attrs::new().family(Family::SansSerif),
-                Shaping::Advanced,
-                None,
-            );
-            tbuf.shape_until_scroll(font_system, false);
-            let th = (tlh * 1.6).ceil() as usize;
-            let mut trgba = vec![0u8; row_w * th * 4];
-            stamp_buffer(
-                font_system,
-                swash_cache,
-                &tbuf,
-                0,
-                0,
-                row_w,
-                th,
-                [210, 214, 224],
-                0.70,
-                None,
-                &mut trgba,
-            );
-            composite_rgba_bgra(
-                bgra,
-                frame_w,
-                frame_h,
-                &trgba,
-                row_w,
-                th,
-                col_x,
-                y0 + main_h.round() as i32 + (4.0 * s).round() as i32,
-            );
+fn apply_wipe_alpha(rgba: &mut [u8], w: usize, h: usize, cut_x: f32, feather: f32) {
+    let half = feather * 0.5;
+    let left = cut_x - half;
+    let inv_f = 1.0 / feather.max(1.0);
+    for y in 0..h {
+        let row = y * w * 4;
+        for x in 0..w {
+            let xf = x as f32;
+            let k = if xf <= left {
+                1.0
+            } else if xf >= cut_x + half {
+                0.0
+            } else {
+                1.0 - (xf - left) * inv_f
+            };
+            if k >= 0.999 {
+                continue;
+            }
+            let i = row + x * 4;
+            if k <= 0.001 {
+                rgba[i] = 0;
+                rgba[i + 1] = 0;
+                rgba[i + 2] = 0;
+                rgba[i + 3] = 0;
+            } else {
+                rgba[i] = (rgba[i] as f32 * k).round() as u8;
+                rgba[i + 1] = (rgba[i + 1] as f32 * k).round() as u8;
+                rgba[i + 2] = (rgba[i + 2] as f32 * k).round() as u8;
+                rgba[i + 3] = (rgba[i + 3] as f32 * k).round() as u8;
+            }
         }
     }
 }

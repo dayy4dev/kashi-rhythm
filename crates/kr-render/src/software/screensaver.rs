@@ -6,9 +6,7 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::software::SoftwareRenderer;
 use crate::software::raster::stamp_buffer;
-use crate::software::vinyl::{
-    VinylCache, apply_vinyl_vignette, blit_vinyl_to_bgra, render_vinyl_lyrics,
-};
+use crate::software::vinyl::{VinylCache, apply_vinyl_vignette, render_vinyl_lyrics};
 
 const TITLE_BAR_H: f32 = 38.0;
 const DOT_D: f32 = 12.0;
@@ -190,15 +188,18 @@ impl SoftwareRenderer {
             let disc_d = ((h as f32 * 0.66).min(w as f32 * 0.37)).round().max(140.0) as u32;
             let cx = w as f32 * 0.26 + drift_x as f32 * 0.4;
             let cy = h as f32 * 0.50 + drift_y as f32 * 0.4;
-            let angle = self.ss_cache.vinyl.angle_deg();
-            if let Some(disc) = self.ss_cache.vinyl.ensure_disc(
+            self.ss_cache.vinyl.draw(
+                &mut bgra,
+                w,
+                h,
                 disc_d,
                 self.cover_rev,
                 self.palette[0],
                 self.cover_pixmap.as_ref(),
-            ) {
-                blit_vinyl_to_bgra(&mut bgra, w, h, disc, cx, cy, angle, pulse);
-            }
+                cx,
+                cy,
+                pulse,
+            );
             let scale = self.scale_factor.max(1.0);
             render_vinyl_lyrics(
                 &mut self.font_system,
@@ -212,7 +213,9 @@ impl SoftwareRenderer {
                 scale,
                 drift_x,
                 drift_y,
-                self.palette[0],
+                self.palette,
+                now_secs,
+                pos_secs,
                 pulse,
             );
         } else if let Some(frame) =
