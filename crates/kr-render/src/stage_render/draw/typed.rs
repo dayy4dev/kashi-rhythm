@@ -38,7 +38,14 @@ impl StageRenderer {
         pos_secs: f64,
     ) -> (f32, f32) {
         let times = typed_times(lines, idx);
-        let glow = base_glow + if pl.chorus { 0.25 } else { 0.0 };
+        let glow = base_glow
+            + if line.title_drop {
+                0.38
+            } else if pl.chorus || line.chorus {
+                0.30
+            } else {
+                0.0
+            };
         let mut cursor: Option<(f32, f32)> = None;
         let mut last_end = (0.0_f32, 0.0_f32);
         let mut row_top = 0.0_f32;

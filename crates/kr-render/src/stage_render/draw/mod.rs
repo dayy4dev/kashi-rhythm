@@ -43,6 +43,12 @@ impl StageRenderer {
 
         if line.text.is_empty() {
             if is_current {
+                let interlude_cols =
+                    if cfg.color == ColorMode::White || cfg.color == ColorMode::Custom {
+                        cols
+                    } else {
+                        flow_palette(album_palette, false, true)
+                    };
                 draw_interlude(
                     pixmap,
                     base_transform,
@@ -51,7 +57,7 @@ impl StageRenderer {
                     lines,
                     entry.idx,
                     line,
-                    cols,
+                    interlude_cols,
                     now_secs,
                     pos_secs,
                     stage.beat_pulse(now_secs),
@@ -141,13 +147,33 @@ impl StageRenderer {
 
         let white_mode = cfg.color == ColorMode::White;
         let custom_mode = cfg.color == ColorMode::Custom;
+        let is_chorus = pl.chorus || line.chorus;
+        let is_drop = line.title_drop;
+        let effective_palette = if white_mode || custom_mode {
+            album_palette
+        } else {
+            flow_palette(album_palette, is_chorus || is_drop, false)
+        };
         let custom_rgb = [cfg.text_color.r, cfg.text_color.g, cfg.text_color.b];
         let gc = if custom_mode {
             custom_rgb
+        } else if is_chorus || is_drop {
+            glow_color(
+                mix_rgb(effective_palette[0], effective_palette[1], 0.35),
+                white_mode,
+            )
         } else {
-            glow_color(album_palette[0], white_mode)
+            glow_color(effective_palette[0], white_mode)
         };
-        let base_glow = if white_mode || custom_mode { 0.85 } else { 1.0 };
+        let base_glow = if white_mode || custom_mode {
+            0.85
+        } else if is_drop {
+            1.28
+        } else if is_chorus {
+            1.14
+        } else {
+            1.0
+        };
         self.raster_scale = tr.mul.clamp(0.75, 3.0);
 
         if !line.singer.is_empty() {
@@ -233,7 +259,7 @@ impl StageRenderer {
                 let row_t = content_t.pre_translate(0.0, row_top).pre_scale(rs, rs);
                 let plain = stack && r != hero_row;
                 let grad = (!plain && !white_mode && !custom_mode).then_some((
-                    album_palette,
+                    effective_palette,
                     x0,
                     row.row_w.max(1.0),
                 ));
@@ -283,8 +309,14 @@ impl StageRenderer {
                     } else {
                         Default::default()
                     };
-                    let mut glow =
-                        base_glow * (1.0 + 1.4 * hfx.glow_k) + if pl.chorus { 0.25 } else { 0.0 };
+                    let mut glow = base_glow * (1.0 + 1.4 * hfx.glow_k)
+                        + if is_drop {
+                            0.38
+                        } else if is_chorus {
+                            0.30
+                        } else {
+                            0.0
+                        };
                     if plain {
                         glow *= 0.4;
                     } else if stack {
@@ -331,7 +363,7 @@ impl StageRenderer {
                     } else if white_mode {
                         WHITE_PALETTE[0]
                     } else {
-                        album_palette[0]
+                        effective_palette[0]
                     };
                     let word_grad = grad.map(|(pal, gx0, gw)| (pal, gx0 - wx, gw));
 
@@ -741,5 +773,39 @@ impl StageRenderer {
                 );
             }
         }
+    }
+}
+
+fn flow_palette(base: [[u8; 3]; 3], is_chorus: bool, is_interlude: bool) -> [[u8; 3]; 3] {
+    if is_interlude {
+        [
+            mix_rgb(base[1], base[2], 0.45),
+            mix_rgb(base[2], base[0], 0.35),
+            mix_rgb(base[0], base[1], 0.30),
+        ]
+    } else if is_chorus {
+        [
+            mix_rgb(base[0], base[1], 0.38),
+            mix_rgb(base[1], base[2], 0.42),
+            mix_rgb(base[2], base[0], 0.28),
+        ]
+    } else {
+        base
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flow_palette_distinguishes_verse_chorus_and_interlude() {
+        let base = [[220, 80, 90], [60, 180, 240], [250, 220, 120]];
+        assert_eq!(flow_palette(base, false, false), base);
+        let chorus = flow_palette(base, true, false);
+        let interlude = flow_palette(base, false, true);
+        assert_ne!(chorus, base);
+        assert_ne!(interlude, base);
+        assert_ne!(chorus, interlude);
     }
 }
