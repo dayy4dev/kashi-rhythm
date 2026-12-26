@@ -842,7 +842,7 @@ fn main() {
             );
         }
 
-        let poll_ipc = last_ipc_poll_secs < 0.0 || now_secs - last_ipc_poll_secs >= 0.25;
+        let poll_ipc = last_ipc_poll_secs < 0.0 || now_secs - last_ipc_poll_secs >= 0.5;
         if poll_ipc {
             last_ipc_poll_secs = now_secs;
             poll_config_and_ipc(

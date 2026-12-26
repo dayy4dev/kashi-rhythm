@@ -502,14 +502,14 @@ impl StageRenderer {
                                             (fill_x - wx) * lit_sp.raster_scale + lit_sp.pad;
                                         let feather =
                                             (main_px * lit_sp.raster_scale * 0.25).max(4.0);
-                                        let mut masked = lit_sp.pixmap.clone();
+                                        let mut masked = (*lit_sp.pixmap).clone();
                                         apply_horizontal_feather(
                                             &mut masked,
                                             local_cut - feather * 0.3,
                                             local_cut + feather * 0.7,
                                         );
                                         let tmp = CachedSprite {
-                                            pixmap: masked,
+                                            pixmap: std::sync::Arc::new(masked),
                                             ..lit_sp
                                         };
                                         blit_sprite(

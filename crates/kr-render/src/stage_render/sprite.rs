@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use cosmic_text::{
     Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, Weight,
 };
@@ -39,7 +41,7 @@ pub(crate) fn blit_sprite(
     pixmap.draw_pixmap(
         0,
         0,
-        sprite.pixmap.as_ref(),
+        (*sprite.pixmap).as_ref(),
         &paint,
         transform
             .pre_scale(sprite.inv_scale, sprite.inv_scale)
@@ -59,7 +61,7 @@ pub(crate) fn blit_sprite_shimmer(
     if op <= 0.004 || !(0.0..=1.0).contains(&shimmer) {
         return;
     }
-    let mut tmp = sprite.pixmap.clone();
+    let mut tmp = (*sprite.pixmap).clone();
     let w = tmp.width() as usize;
     let h = tmp.height() as usize;
     let center = sprite.pad + sprite.text_w * sprite.raster_scale * (shimmer * 1.4 - 0.2);
@@ -334,7 +336,7 @@ pub(crate) fn build_sprite(
 
     let inv_scale = 1.0 / rs;
     CachedSprite {
-        pixmap,
+        pixmap: Arc::new(pixmap),
         pad,
         ascent,
         text_w: text_w * inv_scale,

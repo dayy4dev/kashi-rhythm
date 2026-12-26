@@ -8,6 +8,7 @@ use kr_core::config::{ColorMode, Config, Position};
 use kr_core::lyrics::model::Line;
 use kr_core::stage::{EntryTransform, RectF, Stage, StageEntry};
 use std::collections::HashMap;
+use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 use crate::LayerFrame;
@@ -57,7 +58,7 @@ struct SpriteKey {
 
 #[derive(Clone)]
 struct CachedSprite {
-    pixmap: Pixmap,
+    pixmap: Arc<Pixmap>,
     pad: f32,
     ascent: f32,
     text_w: f32,
