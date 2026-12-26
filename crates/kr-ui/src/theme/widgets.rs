@@ -292,15 +292,20 @@ pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Optio
 
 pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
-        let label_w = 176.0_f32.min((ui.available_width() * 0.34).max(110.0));
+        let label_w = 160.0_f32.min((ui.available_width() * 0.32).max(120.0));
         ui.allocate_ui_with_layout(
             Vec2::new(label_w, 28.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.label(
-                    egui::RichText::new(label)
-                        .size(12.5)
-                        .color(text_secondary()),
+                ui.set_min_width(label_w);
+                ui.set_max_width(label_w);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(label)
+                            .size(12.5)
+                            .color(text_secondary()),
+                    )
+                    .wrap(),
                 );
             },
         );
