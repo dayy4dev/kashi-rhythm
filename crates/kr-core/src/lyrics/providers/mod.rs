@@ -17,7 +17,7 @@ pub const NETEASE_API: &str = "https://music.163.com/api";
 pub const LIRIQO_API: &str = "https://api.liriqo-alfarrizi.my.id/v1/lyrics";
 pub const TRANSLATE_API: &str = "https://translate.googleapis.com/translate_a/single";
 
-const USER_AGENT: &str = "KashiRhythm/0.6.0 (https://github.com/dayy4dev/kashi-rhythm)";
+const USER_AGENT: &str = "KashiRhythm/0.6.1 (https://github.com/dayy4dev/kashi-rhythm)";
 const NETEASE_UA: &str = "Mozilla/5.0";
 const LIRIQO_RESYNC: usize = 12;
 
