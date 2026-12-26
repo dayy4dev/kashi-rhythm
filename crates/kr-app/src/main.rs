@@ -682,7 +682,12 @@ fn main() {
         }
 
         // Animate stage transitions at ~60 FPS; pace steady notch waveform at ~20 FPS.
-        let wait_ms = if stage_animating || alpha_fading {
+        let vinyl_active = screensaver.open
+            && cfg.screensaver.bg_mode == kr_core::config::ScreensaverBgMode::Vinyl
+            && playing;
+        let wait_ms = if vinyl_active {
+            Some(8)
+        } else if stage_animating || alpha_fading {
             Some(16)
         } else if notch_morphing {
             Some(33)
