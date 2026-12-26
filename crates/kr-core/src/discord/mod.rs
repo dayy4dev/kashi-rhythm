@@ -1,8 +1,11 @@
-//! Clean-room Discord Rich Presence domain logic and IPC framing.
+mod lookup;
+#[cfg(test)]
+mod tests;
 
-use std::collections::{HashMap, VecDeque};
+pub use lookup::CoverLookup;
+
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -126,14 +129,14 @@ pub fn clip_text(raw: &str) -> Option<String> {
     Some(clipped)
 }
 
-fn normalize_name(raw: &str) -> String {
+pub(crate) fn normalize_name(raw: &str) -> String {
     raw.nfkd()
         .flat_map(char::to_lowercase)
         .filter(|ch| ch.is_alphanumeric())
         .collect()
 }
 
-fn has_cjk(text: &str) -> bool {
+pub(crate) fn has_cjk(text: &str) -> bool {
     text.chars().any(|ch| {
         matches!(
             ch as u32,
@@ -142,7 +145,7 @@ fn has_cjk(text: &str) -> bool {
     })
 }
 
-fn names_match(wanted: &str, candidate: &str) -> bool {
+pub(crate) fn names_match(wanted: &str, candidate: &str) -> bool {
     let a = normalize_name(wanted);
     let b = normalize_name(candidate);
     if a.is_empty() || b.is_empty() {
@@ -151,14 +154,14 @@ fn names_match(wanted: &str, candidate: &str) -> bool {
     a.contains(&b) || b.contains(&a)
 }
 
-struct TrackQuery<'a> {
+pub(crate) struct TrackQuery<'a> {
     song: &'a str,
     singer: &'a str,
     album: &'a str,
     duration_secs: f64,
 }
 
-fn score_candidate(
+pub(crate) fn score_candidate(
     query: &TrackQuery<'_>,
     cand_title: &str,
     cand_artist: &str,
@@ -203,7 +206,7 @@ fn score_candidate(
     score
 }
 
-fn strip_title_annotations(raw: &str) -> String {
+pub(crate) fn strip_title_annotations(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut depth_paren = 0u32;
     let mut depth_bracket = 0u32;
@@ -227,7 +230,7 @@ fn strip_title_annotations(raw: &str) -> String {
     out.split(" - ").next().unwrap_or(&out).trim().to_owned()
 }
 
-fn primary_artist(raw: &str) -> String {
+pub(crate) fn primary_artist(raw: &str) -> String {
     let trimmed = raw
         .trim()
         .strip_suffix(" - Topic")
@@ -242,7 +245,7 @@ fn primary_artist(raw: &str) -> String {
     trimmed[..end].trim().to_owned()
 }
 
-fn resolve_song_button(
+pub(crate) fn resolve_song_button(
     track: &PresenceTrack,
     meta: Option<&TrackMeta>,
 ) -> Option<(&'static str, String)> {
@@ -516,386 +519,4 @@ pub fn validate_reply_frame(op: u32, body: &[u8]) -> Result<(), String> {
         return Err(msg.to_owned());
     }
     Ok(())
-}
-
-pub struct CoverLookup {
-    agent: ureq::Agent,
-    cache: HashMap<String, Option<TrackMeta>>,
-    order: VecDeque<String>,
-}
-
-impl Default for CoverLookup {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl CoverLookup {
-    pub fn new() -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(COVER_TIMEOUT_SECS)))
-            .http_status_as_error(false)
-            .build()
-            .into();
-        Self {
-            agent,
-            cache: HashMap::new(),
-            order: VecDeque::new(),
-        }
-    }
-
-    pub fn lookup(
-        &mut self,
-        title: &str,
-        artist: &str,
-        album: &str,
-        duration_secs: f64,
-    ) -> Option<TrackMeta> {
-        let song = strip_title_annotations(title);
-        if song.is_empty() {
-            return None;
-        }
-        let singer = primary_artist(artist);
-        let key = format!(
-            "{}|{}|{}",
-            normalize_name(&song),
-            normalize_name(&singer),
-            normalize_name(album)
-        );
-        if let Some(cached) = self.cache.get(&key) {
-            return cached.clone();
-        }
-        let use_jp = has_cjk(title) || has_cjk(artist) || has_cjk(album);
-        let mut best = self
-            .query_deezer(&song, &singer, album, duration_secs)
-            .into_iter()
-            .chain(self.query_itunes(&song, &singer, album, duration_secs, None))
-            .max_by_key(|(score, _)| *score);
-
-        if use_jp && best.as_ref().is_none_or(|(s, _)| *s < 110) {
-            let jp = self.query_itunes(&song, &singer, album, duration_secs, Some("JP"));
-            if let Some((jp_score, jp_meta)) = jp
-                && best.as_ref().is_none_or(|(s, _)| jp_score >= *s)
-            {
-                best = Some((jp_score, jp_meta));
-            }
-        }
-        let found = best.map(|(_, m)| m);
-        if self.order.len() >= COVER_CACHE_MAX
-            && let Some(oldest) = self.order.pop_front()
-        {
-            self.cache.remove(&oldest);
-        }
-        self.order.push_back(key.clone());
-        self.cache.insert(key, found.clone());
-        found
-    }
-
-    fn get_json(&self, url: &str) -> Option<Value> {
-        let mut resp = self
-            .agent
-            .get(url)
-            .header("User-Agent", COVER_USER_AGENT)
-            .call()
-            .ok()?;
-        if !(200..300).contains(&resp.status().as_u16()) {
-            return None;
-        }
-        resp.body_mut().read_json::<Value>().ok()
-    }
-
-    fn query_deezer(
-        &self,
-        song: &str,
-        singer: &str,
-        album: &str,
-        duration_secs: f64,
-    ) -> Option<(i32, TrackMeta)> {
-        let q = format!("{singer} {song}").trim().to_owned();
-        let url = format!("{DEEZER_SEARCH_URL}?q={}&limit=8", urlencoding::encode(&q));
-        let data = self.get_json(&url)?;
-        let mut best: Option<(i32, TrackMeta)> = None;
-        for item in data.get("data")?.as_array()? {
-            let item_title = item.get("title").and_then(Value::as_str).unwrap_or("");
-            let item_artist = item
-                .pointer("/artist/name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let item_album = item
-                .pointer("/album/title")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let cand_dur = item
-                .get("duration")
-                .and_then(Value::as_f64)
-                .filter(|d| *d > 0.0);
-            let score = score_candidate(
-                &TrackQuery {
-                    song,
-                    singer,
-                    album,
-                    duration_secs,
-                },
-                item_title,
-                item_artist,
-                item_album,
-                cand_dur,
-            );
-            if score == 0 {
-                continue;
-            }
-            let cover_url = item
-                .pointer("/album/cover_big")
-                .or_else(|| item.pointer("/album/cover_xl"))
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("https://"))
-                .map(str::to_owned);
-            let track_url = item
-                .get("link")
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("https://"))
-                .map(str::to_owned);
-            if (cover_url.is_some() || track_url.is_some() || cand_dur.is_some())
-                && best.as_ref().is_none_or(|(s, _)| score > *s)
-            {
-                best = Some((
-                    score,
-                    TrackMeta {
-                        cover_url,
-                        track_url,
-                        track_source: Some("Deezer"),
-                        duration_secs: cand_dur,
-                    },
-                ));
-            }
-        }
-        best
-    }
-
-    fn query_itunes(
-        &self,
-        song: &str,
-        singer: &str,
-        album: &str,
-        duration_secs: f64,
-        country: Option<&str>,
-    ) -> Option<(i32, TrackMeta)> {
-        let term = format!("{singer} {song}").trim().to_owned();
-        let country_param = country.map(|c| format!("&country={c}")).unwrap_or_default();
-        let url = format!(
-            "{ITUNES_SEARCH_URL}?term={}&media=music&entity=song&limit=8{country_param}",
-            urlencoding::encode(&term)
-        );
-        let data = self.get_json(&url)?;
-        let mut best: Option<(i32, TrackMeta)> = None;
-        for item in data.get("results")?.as_array()? {
-            let item_title = item.get("trackName").and_then(Value::as_str).unwrap_or("");
-            let item_artist = item.get("artistName").and_then(Value::as_str).unwrap_or("");
-            let item_album = item
-                .get("collectionName")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let cand_dur = item
-                .get("trackTimeMillis")
-                .and_then(Value::as_f64)
-                .map(|ms| ms / 1000.0)
-                .filter(|d| *d > 0.0);
-            let score = score_candidate(
-                &TrackQuery {
-                    song,
-                    singer,
-                    album,
-                    duration_secs,
-                },
-                item_title,
-                item_artist,
-                item_album,
-                cand_dur,
-            );
-            if score == 0 {
-                continue;
-            }
-            let cover_url = item
-                .get("artworkUrl100")
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("https://"))
-                .map(|u| u.replace("100x100bb", "512x512bb"));
-            let track_url = item
-                .get("trackViewUrl")
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("https://"))
-                .map(str::to_owned);
-            if (cover_url.is_some() || track_url.is_some() || cand_dur.is_some())
-                && best.as_ref().is_none_or(|(s, _)| score > *s)
-            {
-                best = Some((
-                    score,
-                    TrackMeta {
-                        cover_url,
-                        track_url,
-                        track_source: Some("Apple Music"),
-                        duration_secs: cand_dur,
-                    },
-                ));
-            }
-        }
-        best
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validates_client_ids() {
-        assert!(is_valid_client_id("1585628312523243614"));
-        assert!(is_valid_client_id("1234567890123456"));
-        assert!(!is_valid_client_id(""));
-        assert!(!is_valid_client_id("12345"));
-        assert!(!is_valid_client_id("158562831252324361a"));
-    }
-
-    #[test]
-    fn encodes_and_decodes_ipc_frames() {
-        let payload = json!({ "v": 1, "client_id": "1585628312523243614" });
-        let frame = encode_frame(OP_HANDSHAKE, &payload).expect("encode");
-        let header: [u8; 8] = frame[..8].try_into().expect("header");
-        let (op, len) = decode_header(header).expect("decode");
-        assert_eq!(op, OP_HANDSHAKE);
-        assert_eq!(len, frame.len() - 8);
-        let parsed: Value = serde_json::from_slice(&frame[8..]).expect("json");
-        assert_eq!(parsed, payload);
-    }
-
-    #[test]
-    fn rejects_oversized_ipc_frame_headers() {
-        let mut header = [0u8; 8];
-        header[..4].copy_from_slice(&OP_FRAME.to_le_bytes());
-        header[4..8].copy_from_slice(&((MAX_FRAME_BYTES + 1) as u32).to_le_bytes());
-        assert!(decode_header(header).is_err());
-    }
-
-    #[test]
-    fn clips_multibyte_unicode_safely() {
-        assert_eq!(clip_text("a"), None);
-        assert_eq!(
-            clip_text("  Hello   World  ").as_deref(),
-            Some("Hello World")
-        );
-        let long_jp = "夜".repeat(200);
-        let clipped = clip_text(&long_jp).expect("clipped");
-        assert_eq!(clipped.chars().count(), TEXT_MAX_CHARS);
-        assert!(clipped.ends_with("..."));
-    }
-
-    #[test]
-    fn builds_and_deduplicates_activity_with_drift_tolerance() {
-        let cfg = DiscordSettings {
-            enabled: true,
-            ..Default::default()
-        };
-        let t1 = PresenceTrack {
-            title: "Blue Bird".to_owned(),
-            artist: "Ikimonogakari".to_owned(),
-            album: "My Song Your Song".to_owned(),
-            duration_secs: 215.0,
-            position_secs: 30.0,
-            playing: true,
-            observed_at_ms: 1_700_000_030_000,
-            app_id: "Spotify.exe".to_owned(),
-            site: String::new(),
-        };
-        let meta = TrackMeta {
-            cover_url: Some("https://cdn.example.com/a.jpg".to_owned()),
-            track_url: Some("https://www.deezer.com/track/42".to_owned()),
-            track_source: Some("Deezer"),
-            duration_secs: Some(215.0),
-        };
-        let mut t2 = t1.clone();
-        t2.observed_at_ms += 1_500;
-
-        let a1 = build_activity(Some(&t1), Some(&meta), &cfg);
-        let a2 = build_activity(Some(&t2), Some(&meta), &cfg);
-        assert!(same_activity(a1.as_ref(), a2.as_ref()));
-
-        let buttons = a1
-            .as_ref()
-            .and_then(|v| v.get("buttons"))
-            .and_then(Value::as_array)
-            .expect("buttons");
-        assert_eq!(buttons.len(), 2);
-        assert_eq!(buttons[0]["label"], "Listen on Spotify");
-        assert_eq!(buttons[1]["label"], "Kashi Rhythm");
-
-        let mut t3 = t1.clone();
-        t3.observed_at_ms += 5_000;
-        let a3 = build_activity(Some(&t3), Some(&meta), &cfg);
-        assert!(!same_activity(a1.as_ref(), a3.as_ref()));
-
-        let mut no_dur = t1.clone();
-        no_dur.duration_secs = 0.0;
-        no_dur.app_id = "chrome.exe".to_owned();
-        let fallback_act = build_activity(Some(&no_dur), Some(&meta), &cfg).expect("fallback");
-        assert!(fallback_act.pointer("/timestamps/end").is_some());
-        assert_eq!(fallback_act["buttons"][0]["label"], "Listen on Deezer");
-        assert_eq!(
-            fallback_act["buttons"][0]["url"],
-            "https://www.deezer.com/track/42"
-        );
-
-        let mut paused = t1;
-        paused.playing = false;
-        assert!(build_activity(Some(&paused), None, &cfg).is_none());
-
-        let mut keep_paused = cfg;
-        keep_paused.clear_on_pause = false;
-        let paused_act = build_activity(Some(&paused), None, &keep_paused).expect("kept");
-        assert!(paused_act.get("timestamps").is_none());
-        assert_eq!(
-            paused_act["assets"]["small_image"],
-            DEFAULT_DISCORD_SMALL_ICON_URL
-        );
-
-        let mut yt = paused.clone();
-        yt.playing = true;
-        yt.site = "youtube".to_owned();
-        let mut hidden_cfg = keep_paused;
-        hidden_cfg.hidden_sites = vec!["youtube".to_owned()];
-        assert!(build_activity(Some(&yt), None, &hidden_cfg).is_none());
-    }
-
-    #[test]
-    fn scores_mixed_cjk_and_romaji_candidates() {
-        let query = TrackQuery {
-            song: "はつこい",
-            singer: "Nakanoke no Itsutsugo",
-            album: "TVアニメ「五等分の花嫁」5th Anniversary Best Album",
-            duration_secs: 314.5,
-        };
-        let exact_album = score_candidate(
-            &query,
-            "はつこい",
-            "中野家の五つ子",
-            "TVアニメ「五等分の花嫁」5th Anniversary Best Album",
-            Some(314.45),
-        );
-        let ep_match = score_candidate(
-            &query,
-            "Hatsukoi",
-            "中野家の五つ子",
-            "Gotobun no Katachi / Hatsukoi - EP",
-            Some(314.53),
-        );
-        let wrong_song = score_candidate(
-            &query,
-            "Other Song",
-            "Someone Else",
-            "Other Album",
-            Some(190.0),
-        );
-        assert!(exact_album > ep_match);
-        assert!(ep_match > 0);
-        assert_eq!(wrong_song, 0);
-    }
 }
