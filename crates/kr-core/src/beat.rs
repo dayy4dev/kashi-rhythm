@@ -1,7 +1,4 @@
-//! Lightweight low-frequency spectral-flux beat detector.
-//!
-//! Evaluates only the 40-150 Hz kick/bass band using precomputed DFT cos/sin
-//! tables instead of linking an FFT library.
+//! Low-frequency (40-150 Hz) spectral-flux beat detector.
 
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
@@ -122,7 +119,6 @@ impl BeatDetector {
     }
 }
 
-/// Accumulates arbitrary-sized mono sample chunks and emits detected beats.
 pub struct BeatStream {
     detector: BeatDetector,
     pending: Vec<f32>,
@@ -136,7 +132,6 @@ impl BeatStream {
         }
     }
 
-    /// Pushes mono samples and returns the strongest beat detected in this batch.
     pub fn push(&mut self, samples: &[f32], now_secs: f64) -> f32 {
         if samples.is_empty() {
             return 0.0;

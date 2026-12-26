@@ -1,11 +1,4 @@
-//! Japanese script detection and contextual under-ruby romaji conversion.
-//!
-//! When the `romaji-ipadic` feature is enabled, uses `lindera` with a lazily
-//! initialized embedded IPADIC dictionary (0 MB RAM until Japanese text is seen)
-//! plus lyric-domain contextual post-processing for particle readings, `君`
-//! (`kimi` vs honorific `kun`), volitional verb merging (`行こう -> ikou`),
-//! `何` (`nan` vs `nani`), common lyric compounds, and modern katakana digraphs.
-//! Falls back to `wana_kana` for kana-only runs when disabled or missing a reading.
+//! Japanese script detection and under-ruby romaji conversion.
 
 use wana_kana::ConvertJapanese;
 
@@ -41,13 +34,11 @@ const KATAKANA_EXTENDED_DIGRAPHS: &[(&str, &str)] = &[
     ("ツォ", "tso"),
 ];
 
-/// Returns `true` if `text` contains Hiragana or Katakana.
 pub fn has_kana(text: &str) -> bool {
     text.chars()
         .any(|c| matches!(c, '\u{3040}'..='\u{309F}' | '\u{30A0}'..='\u{30FF}'))
 }
 
-/// Returns `true` if `text` contains Hiragana, Katakana, or CJK Unified Ideographs.
 pub fn has_japanese(text: &str) -> bool {
     text.chars().any(|c| {
         matches!(
@@ -63,8 +54,6 @@ pub fn is_japanese_song(lines: &[Line]) -> bool {
         .any(|l| !l.text.is_empty() && has_kana(&l.text))
 }
 
-/// Converts Katakana/Hiragana text into Hepburn romaji with accurate modern
-/// katakana digraphs (e.g., `メロディー -> merodii`, `パーティー -> paatii`).
 pub fn kana_to_romaji(kana: &str) -> String {
     let mut out = String::with_capacity(kana.len() * 2);
     let mut pending_kana = String::new();
@@ -138,13 +127,11 @@ fn clean_full_line(parts: &[String]) -> String {
     out.trim().to_owned()
 }
 
-/// Trait implemented by Japanese romaji tokenizers.
 pub trait RomajiProvider: Send + Sync {
     fn spans(&self, text: &str) -> Vec<RomajiSpan>;
     fn full_line(&self, text: &str) -> String;
 }
 
-/// Lightweight kana-only fallback when morphological dictionaries are disabled.
 #[derive(Debug, Default)]
 pub struct KanaFallbackProvider;
 
@@ -471,7 +458,6 @@ mod ipadic {
         merged
     }
 
-    /// Contextual Japanese romaji provider backed by lazily loaded IPADIC.
     #[derive(Debug, Default)]
     pub struct LinderaRomajiProvider;
 
@@ -537,7 +523,6 @@ mod ipadic {
 #[cfg(feature = "romaji-ipadic-mmap")]
 pub use ipadic::LinderaRomajiProvider;
 
-/// Returns the best available romaji provider for the active Cargo features.
 pub fn default_romaji_provider() -> Box<dyn RomajiProvider> {
     #[cfg(feature = "romaji-ipadic-mmap")]
     {

@@ -51,7 +51,6 @@ pub fn source_label(app_id: &str) -> String {
         .to_owned()
 }
 
-/// RGB color parsed from `#RRGGBB`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RgbColor {
     pub r: u8,
@@ -67,7 +66,6 @@ impl RgbColor {
         b: 255,
     };
 
-    /// Parses a `#RRGGBB` string, returning `None` if malformed.
     pub fn parse_hex(value: &str) -> Option<Self> {
         let hex = value.strip_prefix('#')?;
         if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -365,7 +363,6 @@ impl TranslationTarget {
         }
     }
 
-    /// Resolves `Auto` against the UI language code.
     pub fn resolve(self, ui_lang: &str) -> &str {
         match self {
             Self::Auto => match ui_lang {
@@ -540,7 +537,6 @@ impl Default for CoverCardSettings {
     }
 }
 
-/// Background fill mode for the Screen Saver / Stage window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScreensaverBgMode {
@@ -568,16 +564,12 @@ impl ScreensaverBgMode {
     }
 }
 
-/// Default Discord Application ID registered for Kashi Rhythm.
 pub const DEFAULT_DISCORD_APP_ID: &str = "1585628312523243614";
 
-/// Public repository URL linked from Discord Rich Presence.
 pub const KASHI_RHYTHM_REPO_URL: &str = "https://github.com/dayy4dev/kashi-rhythm";
 
-/// Default Discord Rich Presence asset key used for the small icon.
 pub const DEFAULT_DISCORD_SMALL_ICON_URL: &str = "kashi_rhythm";
 
-/// Native Discord Rich Presence integration settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscordSettings {
     pub enabled: bool,
@@ -608,7 +600,6 @@ impl Default for DiscordSettings {
 }
 
 impl DiscordSettings {
-    /// Returns the validated custom Application ID, or the built-in default.
     pub fn effective_client_id(&self) -> &str {
         let trimmed = self.client_id.trim();
         if crate::discord::is_valid_client_id(trimmed) {
@@ -619,7 +610,6 @@ impl DiscordSettings {
     }
 }
 
-/// Customizable Screen Saver stage window settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreensaverSettings {
     pub bg_mode: ScreensaverBgMode,

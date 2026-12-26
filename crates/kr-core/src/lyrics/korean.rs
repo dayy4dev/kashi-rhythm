@@ -1,8 +1,4 @@
-//! Pure-Rust Revised Romanization of Korean (Hangul -> Latin) with common
-//! lyric phonological rules (liaison, aspiration, nasalization, liquidization).
-//!
-//! Produces per-word `RomajiSpan`s so mixed Korean/English lines place
-//! romanization directly beneath each Hangul word run without touching Latin text.
+//! Korean Hangul -> Revised Romanization with per-word spans.
 
 use crate::lyrics::model::RomajiSpan;
 
@@ -24,13 +20,11 @@ const JONG: [&str; 28] = [
     "t", "t", "ng", "t", "t", "k", "t", "p", "",
 ];
 
-/// Returns `true` if `ch` is a precomposed Hangul syllable (`U+AC00..=U+D7A3`).
 pub fn is_hangul_syllable(ch: char) -> bool {
     let code = ch as u32;
     (HANGUL_BASE..=HANGUL_END).contains(&code)
 }
 
-/// Returns `true` if `text` contains any precomposed Hangul syllable.
 pub fn has_hangul(text: &str) -> bool {
     text.chars().any(is_hangul_syllable)
 }
@@ -100,7 +94,6 @@ fn is_p_coda(jong: usize) -> bool {
     matches!(jong, 14 | 17 | 18 | 26)
 }
 
-/// Applies common Korean phonological rules to a contiguous run of Hangul syllables.
 fn romanize_word(word: &str) -> String {
     let mut syls: Vec<Syl> = word.chars().filter_map(decompose).collect();
     if syls.is_empty() {
@@ -361,7 +354,6 @@ fn push_chunk_spans(spans: &mut Vec<RomajiSpan>, base_offset: usize, chunk: &str
     }
 }
 
-/// Romanizes contiguous Hangul runs inside `text`, leaving non-Hangul intact.
 pub fn romanize_korean(text: &str) -> String {
     if text.is_empty() || !has_hangul(text) {
         return String::new();
@@ -386,7 +378,6 @@ pub fn romanize_korean(text: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Extracts per-word `RomajiSpan`s for each contiguous Hangul word in `text`.
 pub fn korean_spans(text: &str) -> Vec<RomajiSpan> {
     if text.is_empty() || !has_hangul(text) {
         return Vec::new();
@@ -440,5 +431,28 @@ mod tests {
         assert_eq!(romanize_korean("신라"), "silla");
         assert_eq!(romanize_korean("좋아"), "joa");
         assert_eq!(romanize_korean("같이"), "gachi");
+    }
+
+    #[cfg(feature = "ko-dic-mmap")]
+    #[test]
+    fn kodic_segments_spaceless_korean_lyrics() {
+        let available = cfg!(feature = "ko-dic")
+            || kodic::external_dict_candidates()
+                .iter()
+                .any(|d| d.join("metadata.json").is_file());
+        if !available {
+            return;
+        }
+        let line = "그게언제쯤일까어떤사람일까";
+        let rom = romanize_korean(line);
+        let spans = korean_spans(line);
+        assert!(
+            spans.len() >= 2,
+            "expected multiple Korean spans, got {spans:?}"
+        );
+        assert!(
+            rom.contains(' '),
+            "expected spaced Korean romanization, got {rom:?}"
+        );
     }
 }

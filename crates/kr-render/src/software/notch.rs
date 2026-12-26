@@ -86,7 +86,6 @@ impl SoftwareRenderer {
                 let mut clip_mask = Mask::new(win_w, win_h).expect("valid notch mask");
                 clip_mask.fill_path(path, FillRule::Winding, true, Transform::identity());
 
-                // 1. Backdrop (solid black or frosted glass cover tint).
                 let mut paint = Paint {
                     anti_alias: true,
                     ..Default::default()
@@ -209,7 +208,6 @@ impl SoftwareRenderer {
                     bg.fill_path(path, &paint, FillRule::Winding, Transform::identity(), None);
                 }
 
-                // 2. Static interior (cover art + title + artist).
                 if ca > 0.02 {
                     if let Some(sh) = round_rect_path(
                         cov_x - 2.0 * s,
@@ -285,7 +283,6 @@ impl SoftwareRenderer {
                                     );
                                 }
                             }
-                            // Minimal musical note icon inside the vinyl sleeve fallback.
                             let ncx = cov_x + cov_size * 0.5;
                             let ncy = cov_y + cov_size * 0.5;
                             let mut nstroke = PathBuilder::new();
@@ -420,7 +417,6 @@ impl SoftwareRenderer {
                     }
                 }
 
-                // 3. Hairline specular border on frosted notch.
                 if cfg.card.blur {
                     let mut bp = Paint {
                         anti_alias: true,
@@ -455,7 +451,6 @@ impl SoftwareRenderer {
         if ca > 0.02
             && let Some(ref clip_mask) = self.cached_notch_clip
         {
-            // Dynamic 5-bar mini waveform.
             let wave_cy = cov_y + cov_size * 0.5;
             let levels = waveform_levels(notch.now_secs, playing, beat_pulse);
             let mut wp = Paint {
@@ -482,7 +477,6 @@ impl SoftwareRenderer {
                 }
             }
 
-            // Dynamic progress bar track + fill.
             let prog_y = target_h - 20.0 * s;
             let time_slot = 36.0 * s;
             let bar_left = t_left + pad_x + time_slot + 8.0 * s;
@@ -534,7 +528,6 @@ impl SoftwareRenderer {
                 }
             }
 
-            // Dynamic elapsed/total time labels (re-shaped only once per second).
             let pos_i = if duration_secs > 0.0 {
                 position_secs.clamp(0.0, duration_secs).floor() as i64
             } else {

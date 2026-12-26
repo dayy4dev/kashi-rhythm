@@ -31,7 +31,6 @@ const COVER_TIMEOUT_SECS: u64 = 5;
 
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-/// Snapshot of playback metadata pushed to the Discord worker.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PresenceTrack {
     pub title: String,
@@ -45,7 +44,6 @@ pub struct PresenceTrack {
     pub site: String,
 }
 
-/// Optional track metadata fetched from public Deezer / iTunes APIs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrackMeta {
     pub cover_url: Option<String>,
@@ -64,7 +62,6 @@ impl PresenceTrack {
     }
 }
 
-/// Validates an optional Discord external image URL (`https://...` up to 512 chars).
 pub fn is_valid_image_url(value: &str) -> bool {
     let trimmed = value.trim();
     trimmed.starts_with("https://")
@@ -73,13 +70,11 @@ pub fn is_valid_image_url(value: &str) -> bool {
         && !trimmed.chars().any(char::is_whitespace)
 }
 
-/// Validates a Discord Application ID snowflake (16 to 22 ASCII digits).
 pub fn is_valid_client_id(value: &str) -> bool {
     let len = value.len();
     (16..=22).contains(&len) && value.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Returns current Unix wall time in milliseconds.
 pub fn now_unix_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -87,7 +82,6 @@ pub fn now_unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Generates a lightweight unique nonce without pulling in a UUID crate.
 pub fn next_nonce() -> String {
     let seq = NONCE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
@@ -97,7 +91,6 @@ pub fn next_nonce() -> String {
     format!("kr-{nanos:x}-{seq:x}")
 }
 
-/// Encodes a Discord Local IPC frame header and JSON payload.
 pub fn encode_frame(op: u32, payload: &Value) -> Result<Vec<u8>, String> {
     let body = serde_json::to_vec(payload).map_err(|e| format!("Failed to encode frame: {e}"))?;
     if body.len() > MAX_FRAME_BYTES {
@@ -110,7 +103,6 @@ pub fn encode_frame(op: u32, payload: &Value) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Decodes an 8-byte little-endian Discord Local IPC header.
 pub fn decode_header(header: [u8; 8]) -> Result<(u32, usize), String> {
     let op = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
     let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
@@ -120,7 +112,6 @@ pub fn decode_header(header: [u8; 8]) -> Result<(u32, usize), String> {
     Ok((op, len))
 }
 
-/// Collapses whitespace and clips text safely on Unicode character boundaries.
 pub fn clip_text(raw: &str) -> Option<String> {
     let collapsed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let char_count = collapsed.chars().count();
@@ -314,7 +305,6 @@ fn resolve_song_button(
     }
 }
 
-/// Returns `true` when the track originates from a site hidden in Discord settings.
 pub fn is_track_hidden(track: &PresenceTrack, hidden_sites: &[String]) -> bool {
     if hidden_sites.is_empty() {
         return false;
@@ -341,7 +331,6 @@ pub fn is_track_hidden(track: &PresenceTrack, hidden_sites: &[String]) -> bool {
     (app_low.contains("ytm") || app_low.contains("music.youtube")) && matches_hidden("ytmusic")
 }
 
-/// Builds a `SET_ACTIVITY` activity payload, or `None` when presence should be cleared.
 pub fn build_activity(
     track: Option<&PresenceTrack>,
     meta: Option<&TrackMeta>,
@@ -438,7 +427,6 @@ pub fn build_activity(
     Some(activity)
 }
 
-/// Compares two activities while ignoring minor clock drift on timestamps.
 pub fn same_activity(a: Option<&Value>, b: Option<&Value>) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return a.is_none() && b.is_none();
@@ -483,7 +471,6 @@ fn timestamps_close(a: &Value, b: &Value) -> bool {
     true
 }
 
-/// Builds the JSON payload for Discord's `SET_ACTIVITY` command.
 pub fn set_activity_payload(pid: u32, activity: Option<&Value>, nonce: &str) -> Value {
     json!({
         "cmd": "SET_ACTIVITY",
@@ -495,17 +482,14 @@ pub fn set_activity_payload(pid: u32, activity: Option<&Value>, nonce: &str) -> 
     })
 }
 
-/// Encodes a Discord IPC handshake frame (`op = 0`).
 pub fn handshake_frame(client_id: &str) -> Result<Vec<u8>, String> {
     encode_frame(OP_HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))
 }
 
-/// Encodes a Discord IPC `SET_ACTIVITY` frame (`op = 1`).
 pub fn activity_frame(pid: u32, activity: Option<&Value>, nonce: &str) -> Result<Vec<u8>, String> {
     encode_frame(OP_FRAME, &set_activity_payload(pid, activity, nonce))
 }
 
-/// Validates a handshake reply frame from Discord.
 pub fn validate_ready_frame(op: u32, body: &[u8]) -> Result<(), String> {
     let reply: Value = serde_json::from_slice(body)
         .map_err(|e| format!("Invalid Discord handshake reply: {e}"))?;
@@ -515,7 +499,6 @@ pub fn validate_ready_frame(op: u32, body: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates a command reply frame from Discord.
 pub fn validate_reply_frame(op: u32, body: &[u8]) -> Result<(), String> {
     if op == OP_CLOSE {
         return Err("Discord closed the connection".to_owned());
@@ -535,7 +518,6 @@ pub fn validate_reply_frame(op: u32, body: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Bounded in-memory cover, link, and duration resolver backed by Deezer and iTunes.
 pub struct CoverLookup {
     agent: ureq::Agent,
     cache: HashMap<String, Option<TrackMeta>>,

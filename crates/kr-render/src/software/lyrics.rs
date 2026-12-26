@@ -76,7 +76,6 @@ impl SoftwareRenderer {
             }
         }
 
-        // Dashed horizontal guide line at UPPER_FRAC (50% of screen height).
         let mid_y = h as f32 * kr_core::stage::UPPER_FRAC;
         let mut dash = PathBuilder::new();
         let dash_len = 14.0 * s;
@@ -264,7 +263,6 @@ impl SoftwareRenderer {
             .map(|r| r.line_w)
             .fold(0.0_f32, f32::max);
 
-        // Shape ruby under-spans anchored to each matching Japanese run.
         let mut ruby_placements: Vec<(Buffer, f32, f32)> = Vec::new();
         let mut max_ruby_right = 0.0_f32;
         if cfg.romaji.enabled && !line.romaji_spans.is_empty() {
@@ -394,7 +392,6 @@ impl SoftwareRenderer {
 
         let mut canvas_bgra = vec![0u8; buf_w * buf_h * 4];
 
-        // 1. Main shadow (sharp or smooth 3-pass box blur Gaussian).
         let shadow_on = cfg.shadow.enabled && cfg.shadow.opacity > 0.01;
         let s_rgb = [cfg.shadow.color.r, cfg.shadow.color.g, cfg.shadow.color.b];
         let s_dx = (cfg.shadow.offset_x as f32 * s).round() as i32;
@@ -418,7 +415,6 @@ impl SoftwareRenderer {
             );
         }
 
-        // 2. Main dual-layer glow (smooth Gaussian, ONLY on main text).
         if cfg.glow.enabled && cfg.glow.intensity > 0.01 {
             let g_rgb = if cfg.color == ColorMode::White {
                 [255, 255, 255]
@@ -456,7 +452,6 @@ impl SoftwareRenderer {
             );
         }
 
-        // 3. Main outline (8-direction dilation).
         if cfg.outline.enabled && cfg.outline.width >= 0.3 {
             let rad = (cfg.outline.width * s).round().max(1.0) as i32;
             let o_mask = dilate_mask(&main_mask, buf_w, buf_h, rad.min(6));
@@ -468,10 +463,8 @@ impl SoftwareRenderer {
             composite_tinted_mask(&mut canvas_bgra, buf_w, buf_h, &o_mask, 0, 0, o_rgb, 1.0);
         }
 
-        // 4. Crisp main text layer.
         composite_premul_rgba(&mut canvas_bgra, &main_fg_rgba);
 
-        // 5. Secondary text shadow (romaji + translation, NO glow/outline).
         if shadow_on && sub_mask.iter().any(|&a| a > 0) {
             let s_blur_r = (cfg.shadow.blur * 3.0 * s).round() as usize;
             let s_alpha = if s_blur_r == 0 {
@@ -491,7 +484,6 @@ impl SoftwareRenderer {
             );
         }
 
-        // 6. Crisp secondary text layer.
         composite_premul_rgba(&mut canvas_bgra, &sub_fg_rgba);
 
         let left = match cfg.position {

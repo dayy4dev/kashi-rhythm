@@ -7,7 +7,6 @@ use crate::theme::{bg_base, border_focus, surface_elevated, text_muted, text_pri
 const STRIP_H: f32 = 38.0;
 const RESIZE_MARGIN: f32 = 5.0;
 
-// macOS traffic-light colors.
 const MAC_RED: Color32 = Color32::from_rgb(0xFF, 0x5F, 0x57);
 const MAC_RED_RING: Color32 = Color32::from_rgb(0xE0, 0x44, 0x3E);
 const MAC_RED_ICON: Color32 = Color32::from_rgb(0x4D, 0x00, 0x00);
@@ -64,7 +63,6 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
     let focus = border_focus();
     let bg = bg_base();
 
-    // Theme toggle (sun/moon).
     let theme_resp = ui
         .interact(theme_rect, Id::unique("kr_win_theme"), Sense::click())
         .on_hover_text(if dark {
@@ -116,7 +114,6 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
     };
     let toggled_theme = key_activate(ui, &theme_resp);
 
-    // macOS traffic-light buttons: Minimize (yellow), Maximize/Restore (green), Close (red).
     let min_center = Pos2::new(lights_rect.min.x + DOT_D * 0.5, cy);
     let max_center = Pos2::new(min_center.x + DOT_D + DOT_GAP, cy);
     let close_center = Pos2::new(max_center.x + DOT_D + DOT_GAP, cy);
@@ -147,7 +144,6 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         .on_hover_cursor(CursorIcon::PointingHand);
 
     let r = DOT_D * 0.5;
-    // Yellow: Minimize (icon reveals only when this button is hovered or focused).
     p.circle_filled(min_center, r, MAC_YELLOW);
     p.circle_stroke(min_center, r, Stroke::new(0.6, MAC_YELLOW_RING));
     if min_resp.hovered() || min_resp.has_focus() {
@@ -163,13 +159,11 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         p.circle_stroke(min_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
-    // Green: Maximize / Restore (icon reveals only when this button is hovered or focused).
     p.circle_filled(max_center, r, MAC_GREEN);
     p.circle_stroke(max_center, r, Stroke::new(0.6, MAC_GREEN_RING));
     if max_resp.hovered() || max_resp.has_focus() {
         let d = 2.6;
         if is_maximized {
-            // Inward chevrons for restore.
             p.line_segment(
                 [
                     Pos2::new(max_center.x - d, max_center.y - 0.5),
@@ -185,7 +179,6 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
                 Stroke::new(1.25, MAC_GREEN_ICON),
             );
         } else {
-            // Diagonal expand triangles (macOS zoom icon).
             let tri1 = vec![
                 Pos2::new(max_center.x - d, max_center.y - d + 0.4),
                 Pos2::new(max_center.x - d + 3.2, max_center.y - d + 0.4),
@@ -212,7 +205,6 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
         p.circle_stroke(max_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
-    // Red: Close (icon reveals only when this button is hovered or focused).
     p.circle_filled(close_center, r, MAC_RED);
     p.circle_stroke(close_center, r, Stroke::new(0.6, MAC_RED_RING));
     if close_resp.hovered() || close_resp.has_focus() {

@@ -150,7 +150,6 @@ impl StageRenderer {
         let base_glow = if white_mode || custom_mode { 0.85 } else { 1.0 };
         self.raster_scale = tr.mul.clamp(0.75, 3.0);
 
-        // Optional uppercase singer label.
         if !line.singer.is_empty() {
             let lbl = line.singer.to_uppercase();
             let lw = Self::measure_text_width(
@@ -239,7 +238,6 @@ impl StageRenderer {
                     row.row_w.max(1.0),
                 ));
 
-                // Collect karaoke wipe info for this row when active.
                 let mut karaoke_fill_x: Option<f32> = None;
                 if is_current && cfg.style == AnimationStyle::Karaoke && timed {
                     for w in &row.words {
@@ -445,7 +443,6 @@ impl StageRenderer {
                                 );
                                 blit_sprite(pixmap, &sp, wt.pre_translate(wx, ascent), eff_alpha);
                             } else {
-                                // Dim unsung base word.
                                 let dim_sp = self.get_or_build_sprite(
                                     font_system,
                                     swash_cache,
@@ -471,7 +468,6 @@ impl StageRenderer {
                                     eff_alpha * 0.42,
                                 );
 
-                                // Feathered lit word wipe.
                                 let wf =
                                     word_fill(line, w.cstart, w.text.chars().count(), pos_secs);
                                 if wf > 0.0 {
@@ -529,7 +525,6 @@ impl StageRenderer {
                     }
                 }
 
-                // Under-ruby romaji anchored below each Japanese span on this row.
                 if is_current && ruby_on {
                     let items = place_ruby(font_system, row, x0, main_px, ruby_px, cfg, s, line);
                     let ry = ascent + main_px * 0.14 + cfg.romaji.gap as f32 * s + ruby_px * 0.85;
@@ -596,7 +591,6 @@ impl StageRenderer {
             }
         }
 
-        // Optional tilted adlib suffix `(...)`.
         self.raster_scale = tr.mul.clamp(0.75, 3.0);
         if is_current && !line.adlib.is_empty() {
             let mut ad_t = line.adlib_time_secs.unwrap_or(line.time_secs);
@@ -700,7 +694,6 @@ impl StageRenderer {
             }
         }
 
-        // Translation rows below main + ruby.
         if !tr_texts.is_empty() {
             let tr_rgb = [
                 cfg.translation.color.r,

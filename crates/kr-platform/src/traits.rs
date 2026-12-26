@@ -37,7 +37,6 @@ pub struct HotkeyBinding {
     pub shortcut: String,
 }
 
-/// Default global hotkeys.
 pub fn default_hotkeys() -> Vec<HotkeyBinding> {
     vec![
         HotkeyBinding {
@@ -83,7 +82,6 @@ pub fn default_hotkeys() -> Vec<HotkeyBinding> {
     ]
 }
 
-/// Applies user shortcut overrides onto `default_hotkeys()`.
 pub fn resolve_hotkeys(overrides: &BTreeMap<String, String>) -> Vec<HotkeyBinding> {
     default_hotkeys()
         .into_iter()
@@ -162,7 +160,6 @@ pub trait PlayerControl: Send {
     fn set_volume(&mut self, app_id: &str, value: f32) -> Option<f32>;
 }
 
-/// Holds a process-lifetime OS single-instance lock.
 pub trait InstanceLock: Send {}
 
 pub trait MediaSession: Send {
@@ -199,7 +196,6 @@ pub trait OverlayWindow {
     fn request_quit(&mut self);
 }
 
-/// Normal, non-layered window for the Screen Saver stage view.
 pub trait ScreensaverWindow {
     fn set_visible(&mut self, visible: bool);
     fn is_visible(&self) -> bool;
@@ -223,7 +219,6 @@ pub trait ScreensaverWindow {
 }
 
 pub trait HotkeyManager: Send {
-    /// Attempts to register shortcuts and returns the IDs that failed to bind.
     fn bind(&mut self, bindings: &[HotkeyBinding]) -> Vec<String>;
     fn poll_pressed(&mut self) -> Option<String>;
 }
@@ -233,13 +228,10 @@ pub trait ForegroundMonitor: Send {
     fn exclusive_fullscreen(&mut self) -> bool;
 }
 
-/// Non-blocking real-time audio beat listener backed by OS loopback capture.
 pub trait BeatListener: Send {
-    /// Returns the strongest beat strength (`0.45..=1.0`) detected since the last poll.
     fn poll_beat(&mut self) -> Option<f32>;
 }
 
-/// Framed transport over Discord's local IPC named pipe or Unix socket.
 pub trait DiscordIpcTransport: Send {
     fn write_all(&mut self, bytes: &[u8]) -> Result<(), String>;
     fn read_exact(&mut self, buf: &mut [u8]) -> Result<(), String>;
@@ -257,18 +249,15 @@ pub trait SoftwareLayer {
         bgra_premul: &[u8],
         global_alpha: u8,
     );
-    /// Moves the layer and updates global opacity without re-uploading pixels.
     fn move_alpha(&mut self, x: i32, y: i32, global_alpha: u8);
     fn hide(&mut self);
     fn raise_topmost(&mut self);
 }
 
-/// Top-level factory bundle implemented per operating system.
 pub trait Platform {
     fn name(&self) -> &'static str;
     fn try_single_instance(&self, name: &str) -> Option<Box<dyn InstanceLock>>;
     fn create_overlay(&self, title: &str) -> Result<Box<dyn OverlayWindow>, String>;
-    /// Creates a hidden message/tray/event host window for software-rendered layers.
     fn create_event_host(&self, title: &str) -> Result<Box<dyn OverlayWindow>, String> {
         self.create_overlay(title)
     }

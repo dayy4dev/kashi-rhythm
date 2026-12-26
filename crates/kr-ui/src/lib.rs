@@ -477,7 +477,6 @@ impl eframe::App for SettingsApp {
         title_bar::edge_resize(ui.ctx());
         let tr = self.tr();
 
-        // Fixed left sidebar (220px).
         egui::Panel::left("kr_sidebar")
             .exact_size(SIDEBAR_WIDTH)
             .resizable(false)
@@ -493,7 +492,6 @@ impl eframe::App for SettingsApp {
                     }),
             )
             .show(ui, |ui| {
-                // Single soft right divider line.
                 let panel_rect = ui.max_rect().expand2(egui::vec2(12.0, 18.0));
                 ui.painter().line_segment(
                     [
@@ -503,7 +501,6 @@ impl eframe::App for SettingsApp {
                     egui::Stroke::new(1.0, border_subtle()),
                 );
 
-                // Brand header (also acts as window drag handle).
                 let brand_resp = ui.horizontal(|ui| {
                     draw_app_icon(ui, 26.0);
                     ui.add_space(4.0);
@@ -533,7 +530,6 @@ impl eframe::App for SettingsApp {
 
                 ui.add_space(18.0);
 
-                // 9 navigation tabs.
                 let tabs = [
                     Tab::General,
                     Tab::TextFx,
@@ -583,7 +579,6 @@ impl eframe::App for SettingsApp {
                         fg,
                     );
                     if active {
-                        // Subtle left indicator bar paired with bold text weight for non-color active state.
                         p.rect_filled(
                             egui::Rect::from_center_size(
                                 egui::pos2(rect.left() + 2.5, rect.center().y),
@@ -600,7 +595,6 @@ impl eframe::App for SettingsApp {
                     ui.add_space(2.0);
                 }
 
-                // Pin compact Now Playing card with symmetric 12px left, right, and bottom padding.
                 let card_h_id = egui::Id::unique("kr_np_card_height");
                 let prev_h = ui
                     .ctx()
@@ -626,7 +620,6 @@ impl eframe::App for SettingsApp {
                 }
             });
 
-        // Main workspace top window strip (seamless, no hard separator line).
         egui::Panel::top("kr_window_strip")
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(bg_base()))
@@ -638,7 +631,6 @@ impl eframe::App for SettingsApp {
                 }
             });
 
-        // Sticky bottom action bar.
         egui::Panel::bottom("kr_footer")
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(bg_base()))
@@ -685,7 +677,6 @@ impl eframe::App for SettingsApp {
                     });
             });
 
-        // Centered scrollable workspace content (zero outer panel margin so scrollbar hugs the far right edge).
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
@@ -784,7 +775,6 @@ impl eframe::App for SettingsApp {
 
         self.render_confirm_modal(ui);
 
-        // Subtle outer window border.
         let border = ui.ctx().content_rect();
         ui.ctx()
             .layer_painter(egui::LayerId::new(

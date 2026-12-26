@@ -1,11 +1,4 @@
 //! Local lyrics reader for sidecar `.lrc` files and embedded audio tags.
-//!
-//! Reads sidecar `.lrc` files and embedded lyrics tags.
-//! - Sidecar `.lrc` next to the audio file or inside a `Lyrics/` subfolder.
-//! - Embedded tags in FLAC, OGG/Opus (Vorbis comments), MP4/M4A (`©lyr`),
-//!   MP3 (ID3v2 `USLT`/`TXXX`), and APEv2 footers.
-//! - Common lyrics directories (`foobar2000-v2/lyrics`, `foobar2000/lyrics`,
-//!   `~/Music/Lyrics`, `~/Music/lyrics`, and optional player directories).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -53,7 +46,6 @@ fn read_text(path: &Path) -> String {
     {
         return String::new();
     }
-    // Strip UTF-8 BOM if present.
     if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
         if let Ok(s) = std::str::from_utf8(&raw[3..]) {
             return s.to_owned();
@@ -61,7 +53,6 @@ fn read_text(path: &Path) -> String {
     } else if let Ok(s) = std::str::from_utf8(&raw) {
         return s.to_owned();
     }
-    // Try UTF-16 LE / BE with BOM.
     if raw.starts_with(&[0xFF, 0xFE]) && raw.len() >= 4 {
         let u16s: Vec<u16> = raw[2..]
             .chunks_exact(2)
