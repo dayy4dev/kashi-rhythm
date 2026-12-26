@@ -114,6 +114,11 @@ impl ScreensaverHost {
             win.set_fullscreen(false);
             win.set_visible(false);
         }
+        #[cfg(feature = "software-render")]
+        {
+            self.renderer = None;
+        }
+        self.stage.reset_layout();
         self.open = false;
         overlay.set_tray_screensaver_open(false);
     }
