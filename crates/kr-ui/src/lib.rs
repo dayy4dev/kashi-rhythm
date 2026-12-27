@@ -91,6 +91,9 @@ pub(crate) struct SettingsApp {
     pub(crate) confirm_action: Option<ConfirmAction>,
     pub(crate) tab: Tab,
     pub(crate) dirty_since: Option<Instant>,
+    last_saved_cfg: Config,
+    cfg_undo: Vec<Config>,
+    cfg_redo: Vec<Config>,
     pub(crate) status: String,
     pub(crate) status_error: bool,
 }
@@ -127,6 +130,7 @@ impl SettingsApp {
         let mut updates = updates::UpdatesState::default();
         updates.maybe_auto_check(cfg.auto_update_check);
         let discord_icon_draft = cfg.discord.small_image_url.clone();
+        let last_saved_cfg = cfg.clone();
         Self {
             cfg,
             data_dir,
@@ -154,6 +158,9 @@ impl SettingsApp {
             confirm_action: None,
             tab: Tab::General,
             dirty_since: None,
+            last_saved_cfg,
+            cfg_undo: Vec::new(),
+            cfg_redo: Vec::new(),
             status: "Saved to config.json".to_owned(),
             status_error: false,
         }
@@ -174,6 +181,14 @@ impl SettingsApp {
         self.cfg.clamp();
         match self.cfg.save_atomic(&self.cfg_path) {
             Ok(()) => {
+                if self.cfg != self.last_saved_cfg {
+                    if self.cfg_undo.len() >= 25 {
+                        self.cfg_undo.remove(0);
+                    }
+                    self.cfg_undo.push(self.last_saved_cfg.clone());
+                    self.cfg_redo.clear();
+                    self.last_saved_cfg = self.cfg.clone();
+                }
                 self.dirty_since = None;
                 self.status = self.tr().saved.to_owned();
                 self.status_error = false;
@@ -181,6 +196,67 @@ impl SettingsApp {
             Err(err) => {
                 self.status = format!("Save failed: {err}");
                 self.status_error = true;
+            }
+        }
+    }
+
+    fn save_without_history(&mut self) {
+        self.cfg.clamp();
+        if let Err(err) = self.cfg.save_atomic(&self.cfg_path) {
+            self.status = format!("Save failed: {err}");
+            self.status_error = true;
+        } else {
+            self.last_saved_cfg = self.cfg.clone();
+            self.dirty_since = None;
+        }
+    }
+
+    fn handle_undo_redo(&mut self, ui: &egui::Ui) {
+        let focused = ui.input(|i| i.focused);
+        if !focused || ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let undo_pressed =
+            ui.input(|i| i.key_pressed(egui::Key::Z) && i.modifiers.command && !i.modifiers.shift);
+        let redo_pressed = ui.input(|i| {
+            (i.key_pressed(egui::Key::Y) && i.modifiers.command)
+                || (i.key_pressed(egui::Key::Z) && i.modifiers.command && i.modifiers.shift)
+        });
+        if undo_pressed {
+            if self.tab == Tab::Zones && self.zone_editor.can_undo() {
+                if let Some(msg) = self.zone_editor.undo(&self.profiles_path) {
+                    self.status = msg;
+                    self.status_error = false;
+                }
+            } else if let Some(prev) = self.cfg_undo.pop() {
+                let cur = self.cfg.clone();
+                let dark_changed = cur.settings_dark != prev.settings_dark;
+                self.cfg_redo.push(cur);
+                self.cfg = prev;
+                if dark_changed {
+                    apply_visuals(ui.ctx(), self.cfg.settings_dark);
+                }
+                self.save_without_history();
+                self.status = "Undone".to_owned();
+                self.status_error = false;
+            }
+        } else if redo_pressed {
+            if self.tab == Tab::Zones && self.zone_editor.can_redo() {
+                if let Some(msg) = self.zone_editor.redo(&self.profiles_path) {
+                    self.status = msg;
+                    self.status_error = false;
+                }
+            } else if let Some(next) = self.cfg_redo.pop() {
+                let cur = self.cfg.clone();
+                let dark_changed = cur.settings_dark != next.settings_dark;
+                self.cfg_undo.push(cur);
+                self.cfg = next;
+                if dark_changed {
+                    apply_visuals(ui.ctx(), self.cfg.settings_dark);
+                }
+                self.save_without_history();
+                self.status = "Redone".to_owned();
+                self.status_error = false;
             }
         }
     }
@@ -225,6 +301,7 @@ impl eframe::App for SettingsApp {
                 return;
             }
         }
+        self.handle_undo_redo(ui);
 
         if let Some((msg, err)) = self.updates.poll() {
             self.status = msg;

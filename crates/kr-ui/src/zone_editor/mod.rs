@@ -38,6 +38,7 @@ pub struct ZoneEditorState {
     pub new_exe: String,
     running_apps: Vec<(String, String)>,
     undo_stack: Vec<Vec<ForbiddenZone>>,
+    redo_stack: Vec<Vec<ForbiddenZone>>,
     drag: Option<DragMode>,
     drag_offset: egui::Vec2,
     create_origin: egui::Pos2,
@@ -58,6 +59,7 @@ impl ZoneEditorState {
             new_exe: String::new(),
             running_apps: Vec::new(),
             undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             drag: None,
             drag_offset: egui::Vec2::ZERO,
             create_origin: egui::Pos2::ZERO,
@@ -90,6 +92,7 @@ impl ZoneEditorState {
         self.selected_key = "jeu_inconnu".to_owned();
         self.selected_zone = None;
         self.undo_stack.clear();
+        self.redo_stack.clear();
         self.drag = None;
         match self.profiles.save_atomic(profiles_path) {
             Ok(()) => Some(format!("Deleted profile {removed}")),
@@ -132,6 +135,35 @@ impl ZoneEditorState {
             self.undo_stack.remove(0);
         }
         self.undo_stack.push(snapshot);
+        self.redo_stack.clear();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+
+    pub fn undo(&mut self, profiles_path: &Path) -> Option<String> {
+        let prev = self.undo_stack.pop()?;
+        let cur = self.current_profile_mut().zones_interdites.clone();
+        self.redo_stack.push(cur);
+        self.current_profile_mut().zones_interdites = prev;
+        self.selected_zone = None;
+        self.save_profiles(profiles_path)
+            .map(|_| "Undid zone change".to_owned())
+    }
+
+    pub fn redo(&mut self, profiles_path: &Path) -> Option<String> {
+        let next = self.redo_stack.pop()?;
+        let cur = self.current_profile_mut().zones_interdites.clone();
+        self.undo_stack.push(cur);
+        self.current_profile_mut().zones_interdites = next;
+        self.selected_zone = None;
+        self.save_profiles(profiles_path)
+            .map(|_| "Redid zone change".to_owned())
     }
 
     fn save_profiles(&self, profiles_path: &Path) -> Option<String> {
@@ -167,6 +199,7 @@ impl ZoneEditorState {
         self.selected_key = exe;
         self.selected_zone = None;
         self.undo_stack.clear();
+        self.redo_stack.clear();
         self.drag = None;
         self.save_profiles(profiles_path)
     }
@@ -240,8 +273,7 @@ impl ZoneEditorState {
                     });
                 });
         }
-        ui.add_space(8.0);
-
+        ui.add_space(12.0);
         let keys = self.all_keys();
         let current_label = keys
             .iter()
@@ -263,6 +295,7 @@ impl ZoneEditorState {
                         {
                             self.selected_zone = None;
                             self.undo_stack.clear();
+                            self.redo_stack.clear();
                             self.drag = None;
                         }
                     }
@@ -333,28 +366,34 @@ impl ZoneEditorState {
             }
         }
 
-        ui.add_space(6.0);
+        ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             if ghost_button_sm(ui, "Capture Screen").clicked() {
                 out.status = Some(self.capture_preview(ui.ctx(), data_dir));
             }
-            let can_undo = !self.undo_stack.is_empty();
             if ui
-                .add_enabled_ui(can_undo, |ui| ghost_button_sm(ui, "Undo"))
+                .add_enabled_ui(self.can_undo(), |ui| ghost_button_sm(ui, "Undo"))
                 .inner
                 .clicked()
-                && let Some(prev) = self.undo_stack.pop()
+                && let Some(msg) = self.undo(profiles_path)
             {
-                self.current_profile_mut().zones_interdites = prev;
-                self.selected_zone = None;
-                need_save = true;
+                out.status = Some(msg);
+            }
+            if ui
+                .add_enabled_ui(self.can_redo(), |ui| ghost_button_sm(ui, "Redo"))
+                .inner
+                .clicked()
+                && let Some(msg) = self.redo(profiles_path)
+            {
+                out.status = Some(msg);
             }
             if ghost_button_sm(ui, "Reload").clicked() {
                 self.profiles = ProfileStore::load_or_create(profiles_path);
                 self.bg_loaded_mtime = None;
                 self.selected_zone = None;
                 self.undo_stack.clear();
+                self.redo_stack.clear();
                 out.status = Some("Reloaded profiles.json".to_owned());
             }
             let has_zones = !self.current_profile_mut().zones_interdites.is_empty();
@@ -381,7 +420,9 @@ impl ZoneEditorState {
             }
         });
 
-        ui.add_space(6.0);
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(8.0);
         if toggle_row(
             ui,
             edit_allow_bottom,
@@ -390,8 +431,9 @@ impl ZoneEditorState {
         ) {
             out.edit_allow_bottom_changed = true;
         }
-
         ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
             ui.label(
