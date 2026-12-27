@@ -60,7 +60,7 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
    - **Text FX**: Live preview for Text Color (`Album colors` / `White` / `Custom`), direct `#RRGGBB` hex editing in every color picker, Shadow, Glow, Outline, and **Text Depth (3D)**.
    - **Language**: App UI language (7 languages), Japanese/Korean romanization, and lyrics translation.
    - **Notch**: Dynamic Island card scale, blur, frost, opacity, and duration.
-   - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+F`) featuring **Vinyl Mode** (default), Solid, Gradient, and Cover backgrounds, right-click controls, and seamless title bar.
+   - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+K`) featuring **Vinyl Mode** (default), Solid, Gradient, and Cover backgrounds, right-click controls, and seamless title bar.
    - **Sources**: Browser site filters, blocked apps, per-track timing offset, and manual lyrics search/paste.
    - **Integrations**: Optional **Discord Rich Presence** with cover art, progress bar, direct song links via **Odesli**, repo button, custom small icon URL, and per-site hiding.
    - **Game Zones**: Streamlined 3-step HUD editor with **Pick Running App**, profile renaming, quick corner presets, auto-save, delete confirmations, percentage-based Advanced controls, and **Allow bottom half in Edit mode**.
@@ -113,7 +113,7 @@ Every shortcut below can be customized or remapped in **Settings > General > Hot
 | Shift timing offset later | `Ctrl+Alt+Down` |
 | Preview Game Zones | `Ctrl+Alt+Z` |
 | Capture HUD zone | `Ctrl+Alt+E` |
-| Toggle Screen Saver (`Kashi Rhythm Stage`) | `Ctrl+Alt+F` |
+| Toggle Screen Saver (`Kashi Rhythm Stage`) | `Ctrl+Alt+K` |
 | Re-fetch lyrics for current track | `Ctrl+Alt+R` |
 
 ## Data Location

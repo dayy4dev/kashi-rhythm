@@ -20,6 +20,7 @@ use kr_core::animation::{LineMotion, compute_line_motion};
 use kr_core::config::Config;
 use kr_core::ipc::{
     default_data_dir, read_preview_signal, read_reload_signal, send_overlay_enabled,
+    write_hotkey_conflicts,
 };
 use kr_core::logs::log_line;
 use kr_core::lyrics::analysis::prepare_lines;
@@ -283,6 +284,7 @@ fn main() {
     );
     log_line(&dir, "INFO", &start_msg);
     println!("{start_msg}");
+    let _ = write_hotkey_conflicts(&dir, &failed_hotkeys);
     if !failed_hotkeys.is_empty() {
         let msg = format!("Hotkeys already in use by another app: {failed_hotkeys:?}");
         log_line(&dir, "WARN", &msg);

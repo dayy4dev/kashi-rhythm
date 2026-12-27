@@ -49,7 +49,7 @@ impl SettingsApp {
             ui,
             "Screen Saver",
             Some(
-                "Open from the system tray or press Ctrl+Alt+F. Displays lyrics in a dedicated window with no deadzones.",
+                "Open from the system tray or press Ctrl+Alt+K. Displays lyrics in a dedicated window with no deadzones.",
             ),
             |ui| {
                 if !self.monitors.is_empty() {

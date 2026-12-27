@@ -147,6 +147,7 @@ pub(crate) fn poll_config_and_ipc(
             overlay.set_tray_dark(cfg.settings_dark);
             if hotkeys_changed {
                 let failed = hotkeys.bind(&resolve_hotkeys(&cfg.hotkeys));
+                let _ = kr_core::ipc::write_hotkey_conflicts(dir, &failed);
                 if !failed.is_empty() {
                     let msg = format!("Hotkeys unavailable: {}", failed.join(", "));
                     log_line(dir, "WARN", &msg);

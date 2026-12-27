@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use egui::{Event, Key, Modifiers};
+use kr_core::ipc::read_hotkey_conflicts;
 use kr_platform::traits::default_hotkeys;
 
 use crate::theme::{
     accent_button_sm, danger_text, ghost_button_sm, kbd_badge, section_card_with_desc, text_muted,
-    text_primary, text_secondary,
+    text_primary, text_secondary, warn,
 };
 
 #[derive(Default)]
@@ -140,7 +142,9 @@ pub(crate) fn render_hotkeys_card(
     ui: &mut egui::Ui,
     state: &mut HotkeysUiState,
     overrides: &mut BTreeMap<String, String>,
+    data_dir: &Path,
 ) -> bool {
+    let conflicts = read_hotkey_conflicts(data_dir);
     let mut changed = false;
     let defaults = default_hotkeys();
 
@@ -236,6 +240,7 @@ pub(crate) fn render_hotkeys_card(
                         egui::vec2(left_w, 0.0),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
                             ui.label(
                                 egui::RichText::new(hotkey_label(&binding.id))
                                     .size(12.5)
@@ -245,6 +250,13 @@ pub(crate) fn render_hotkeys_card(
                                         text_secondary()
                                     }),
                             );
+                            if conflicts.iter().any(|id| id == &binding.id) {
+                                ui.label(
+                                    egui::RichText::new("In use by another app")
+                                        .size(11.0)
+                                        .color(warn()),
+                                );
+                            }
                         },
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

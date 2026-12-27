@@ -304,7 +304,12 @@ impl SettingsApp {
         });
 
         ui.add_space(14.0);
-        changed |= render_hotkeys_card(ui, &mut self.hotkeys_ui, &mut self.cfg.hotkeys);
+        changed |= render_hotkeys_card(
+            ui,
+            &mut self.hotkeys_ui,
+            &mut self.cfg.hotkeys,
+            &self.data_dir,
+        );
 
         if changed {
             self.mark_dirty();

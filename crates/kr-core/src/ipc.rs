@@ -13,6 +13,7 @@ pub const PREVIEW_SIGNAL_FILE: &str = "ipc-preview.stamp";
 pub const OVERLAY_STATE_FILE: &str = "ipc-overlay.state";
 pub const RELOAD_SIGNAL_FILE: &str = "ipc-reload.stamp";
 pub const DISCORD_STATE_FILE: &str = "ipc-discord.state";
+pub const HOTKEY_CONFLICTS_FILE: &str = "ipc-hotkeys.state";
 pub const TRACK_SYNC_FILE: &str = "ipc-track-sync.json";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -125,6 +126,23 @@ pub fn read_discord_state(data_dir: &Path) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
+}
+
+pub fn hotkey_conflicts_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(HOTKEY_CONFLICTS_FILE)
+}
+
+pub fn write_hotkey_conflicts(data_dir: &Path, ids: &[String]) -> io::Result<()> {
+    let bytes =
+        serde_json::to_vec(ids).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    write_atomic(&hotkey_conflicts_path(data_dir), &bytes)
+}
+
+pub fn read_hotkey_conflicts(data_dir: &Path) -> Vec<String> {
+    fs::read_to_string(hotkey_conflicts_path(data_dir))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 pub fn track_sync_path(data_dir: &Path) -> PathBuf {

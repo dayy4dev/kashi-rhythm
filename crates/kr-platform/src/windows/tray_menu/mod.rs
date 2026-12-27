@@ -439,7 +439,7 @@ pub fn show_styled_tray_menu(
             } else {
                 "Open Screen Saver".to_owned()
             },
-            shortcut: "Ctrl+Alt+F".to_owned(),
+            shortcut: "Ctrl+Alt+K".to_owned(),
             subtext: String::new(),
             checked: screensaver_open,
             is_header: false,
