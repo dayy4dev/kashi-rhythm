@@ -260,7 +260,69 @@ impl UpdatesState {
             });
         }
 
+        #[cfg(debug_assertions)]
+        {
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                ui.label(
+                    egui::RichText::new("Debug preview:")
+                        .size(11.5)
+                        .color(text_muted()),
+                );
+                if ghost_button_sm(ui, "Mock Update").clicked() {
+                    self.available = Some(mock_release());
+                    self.installing = false;
+                    self.install_progress = None;
+                    self.status_text = "Update available: v0.9.9-preview".to_owned();
+                    self.status_error = false;
+                }
+                if ghost_button_sm(ui, "Mock 45%").clicked() {
+                    if self.available.is_none() {
+                        self.available = Some(mock_release());
+                    }
+                    self.installing = true;
+                    let dl = 5_662_310u64;
+                    let tot = 12_582_912u64;
+                    self.install_progress = Some((dl, Some(tot)));
+                    self.status_text = format_download_status("v0.9.9-preview", dl, Some(tot));
+                    self.status_error = false;
+                }
+                if ghost_button_sm(ui, "Open Changelog").clicked() {
+                    if self.available.is_none() {
+                        self.available = Some(mock_release());
+                    }
+                    self.show_changelog = true;
+                }
+                if ghost_button_sm(ui, "Mock Error").clicked() {
+                    self.installing = false;
+                    self.install_progress = None;
+                    self.status_text =
+                        "Download failed: sample error state for UI audit".to_owned();
+                    self.status_error = true;
+                }
+                if ghost_button_sm(ui, "Reset").clicked() {
+                    *self = Self::default();
+                }
+            });
+        }
+
         (cfg_changed, feedback)
+    }
+}
+
+#[cfg(debug_assertions)]
+fn mock_release() -> ReleaseInfo {
+    ReleaseInfo {
+        tag: "v0.9.9-preview".to_owned(),
+        version: "0.9.9".to_owned(),
+        html_url: releases_page_url(),
+        asset_url: Some("https://example.com/kashi-rhythm.exe".to_owned()),
+        asset_name: Some("kashi-rhythm.exe".to_owned()),
+        checksum_url: None,
+        notes: "## What to Download\n\n| File | Description |\n| :--- | :--- |\n| **`KashiRhythm-Setup-v0.9.9.exe`** | **Recommended.** Windows installer with shortcuts. |\n| `kashi-rhythm.exe` | Portable standalone executable. |\n\n## What's New in v0.9.9\n\n### Improvements\n- **Sample changelog modal**: Headings, tables, bullets, **bold**, and `inline code` preview.\n- **Smooth progress bar**: Live percentage and MB readout during downloads.\n\n**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/releases".to_owned(),
     }
 }
 
