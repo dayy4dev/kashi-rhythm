@@ -21,6 +21,8 @@ const USER_AGENT: &str = "KashiRhythm/0.6.5 (https://github.com/dayy4dev/kashi-r
 const NETEASE_UA: &str = "Mozilla/5.0";
 const LIRIQO_RESYNC: usize = 12;
 
+type TimedLines = (Vec<Line>, Option<f64>);
+
 static VERSION_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(live|remix|instrumental|cover|karaoke|acoustic|sped up|slowed|nightcore|8d|伴奏|现场)\b").unwrap()
 });
@@ -36,6 +38,8 @@ pub struct FetchOutcome {
     pub lines: Option<Vec<Line>>,
     /// `true` when safe to cache negatively (no transient HTTP 429/5xx or network failure).
     pub cacheable: bool,
+    pub source: Option<String>,
+    pub duration_secs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +143,7 @@ impl LyricsClient {
         Self::get_json(&self.agent, &url, &[("User-Agent", USER_AGENT)], failed)
     }
 
-    fn best_lrclib(results: Option<&Value>, duration_secs: f64) -> Option<String> {
+    fn best_lrclib(results: Option<&Value>, duration_secs: f64) -> Option<(String, Option<f64>)> {
         let list = results?.as_array()?;
         let mut synced: Vec<&Value> = list
             .iter()
@@ -171,10 +175,14 @@ impl LyricsClient {
                 return None;
             }
         }
+        let dur = synced[0]
+            .get("duration")
+            .and_then(Value::as_f64)
+            .filter(|d| *d > 0.0);
         synced[0]
             .get("syncedLyrics")
             .and_then(Value::as_str)
-            .map(str::to_owned)
+            .map(|s| (s.to_owned(), dur))
     }
 
     fn lrclib_strict(
@@ -184,7 +192,7 @@ impl LyricsClient {
         album: &str,
         duration_secs: f64,
         failed: &mut bool,
-    ) -> Option<Vec<Line>> {
+    ) -> Option<TimedLines> {
         if artist.is_empty() {
             return None;
         }
@@ -202,15 +210,19 @@ impl LyricsClient {
             && let Some(lrc) = hit.get("syncedLyrics").and_then(Value::as_str)
             && !lrc.is_empty()
         {
-            return Some(parsing::parse_lrc(lrc));
+            let dur = hit
+                .get("duration")
+                .and_then(Value::as_f64)
+                .filter(|d| *d > 0.0);
+            return Some((parsing::parse_lrc(lrc), dur));
         }
         let search_params = vec![
             ("track_name", track.to_owned()),
             ("artist_name", artist.to_owned()),
         ];
         let hit = self.lrclib_get("search", &search_params, failed);
-        let lrc = Self::best_lrclib(hit.as_ref(), duration_secs)?;
-        Some(parsing::parse_lrc(&lrc))
+        let (lrc, dur) = Self::best_lrclib(hit.as_ref(), duration_secs)?;
+        Some((parsing::parse_lrc(&lrc), dur))
     }
 
     fn lrclib_loose(
@@ -219,11 +231,11 @@ impl LyricsClient {
         artist: &str,
         duration_secs: f64,
         failed: &mut bool,
-    ) -> Option<Vec<Line>> {
+    ) -> Option<TimedLines> {
         let q = format!("{artist} {track}").trim().to_owned();
         let hit = self.lrclib_get("search", &[("q", q)], failed);
-        let lrc = Self::best_lrclib(hit.as_ref(), duration_secs)?;
-        Some(parsing::parse_lrc(&lrc))
+        let (lrc, dur) = Self::best_lrclib(hit.as_ref(), duration_secs)?;
+        Some((parsing::parse_lrc(&lrc), dur))
     }
 
     fn netease_search(
@@ -232,7 +244,7 @@ impl LyricsClient {
         artist: &str,
         duration_secs: f64,
         failed: &mut bool,
-    ) -> Vec<(bool, u64)> {
+    ) -> Vec<(bool, u64, f64)> {
         let q = urlencoding::encode(format!("{track} {artist}").trim()).into_owned();
         let url = format!("{NETEASE_API}/search/get?s={q}&type=1&limit=10");
         let headers = [
@@ -242,20 +254,21 @@ impl LyricsClient {
         let Some(res) = Self::get_json(&self.agent, &url, &headers, failed) else {
             return Vec::new();
         };
-        score_netease_hits(&res, track, artist, duration_secs)
+        score_netease_hits_with_dur(&res, track, artist, duration_secs)
     }
 
     fn netease_lyrics(
         &self,
-        ids: &[u64],
+        ids: &[(u64, f64)],
         failed: &mut bool,
-    ) -> (Option<Vec<Line>>, Option<Vec<Line>>) {
+    ) -> (Option<TimedLines>, Option<TimedLines>) {
         let headers = [
             ("User-Agent", NETEASE_UA),
             ("Referer", "https://music.163.com/"),
         ];
-        let mut line_level: Option<Vec<Line>> = None;
-        for &sid in ids {
+        let mut line_level: Option<TimedLines> = None;
+        for &(sid, d_secs) in ids {
+            let dur = (d_secs > 0.0).then_some(d_secs);
             let url = format!("{NETEASE_API}/song/lyric/v1?id={sid}&lv=1&yv=1&tv=-1");
             let Some(ly) = Self::get_json(&self.agent, &url, &headers, failed) else {
                 continue;
@@ -265,7 +278,7 @@ impl LyricsClient {
             {
                 let words = parsing::parse_yrc(yrc);
                 if words.len() >= 3 {
-                    return (Some(words), None);
+                    return (Some((words, dur)), None);
                 }
             }
             if line_level.is_none()
@@ -274,7 +287,7 @@ impl LyricsClient {
             {
                 let parsed = parsing::parse_lrc(lrc);
                 if parsed.len() >= 3 {
-                    line_level = Some(parsed);
+                    line_level = Some((parsed, dur));
                 }
             }
         }
@@ -283,22 +296,22 @@ impl LyricsClient {
 
     fn netease_pass(
         &self,
-        found: &[Vec<(bool, u64)>],
+        found: &[Vec<(bool, u64, f64)>],
         sure: bool,
         limit: usize,
         failed: &mut bool,
-    ) -> (Option<Vec<Line>>, Option<Vec<Line>>) {
-        let mut fallback: Option<Vec<Line>> = None;
+    ) -> (Option<TimedLines>, Option<TimedLines>) {
+        let mut fallback: Option<TimedLines> = None;
         for hits in found {
-            let ids: Vec<u64> = hits
+            let ids: Vec<(u64, f64)> = hits
                 .iter()
-                .filter(|(ok, _)| *ok == sure)
-                .map(|(_, sid)| *sid)
+                .filter(|(ok, _, _)| *ok == sure)
+                .map(|(_, sid, d)| (*sid, *d))
                 .take(limit)
                 .collect();
             let (words, ne_lines) = self.netease_lyrics(&ids, failed);
-            if let Some(w) = words {
-                return (Some(parsing::add_pauses(w, 4.0)), None);
+            if let Some((w, dur)) = words {
+                return (Some((parsing::add_pauses(w, 4.0), dur)), None);
             }
             if fallback.is_none() {
                 fallback = ne_lines;
@@ -317,7 +330,7 @@ impl LyricsClient {
     ) -> FetchOutcome {
         let mut failed = false;
         let all_candidates = parsing::candidates(title, artist);
-        let found: Vec<Vec<(bool, u64)>> = if source == LyricSource::LrcLib {
+        let found: Vec<Vec<(bool, u64, f64)>> = if source == LyricSource::LrcLib {
             Vec::new()
         } else {
             all_candidates
@@ -331,29 +344,52 @@ impl LyricsClient {
             &all_candidates
         };
 
-        let (mut lines, fallback) = self.netease_pass(&found, true, 3, &mut failed);
+        let mut picked_source: Option<&str> = None;
+        let (mut picked, fallback) = self.netease_pass(&found, true, 3, &mut failed);
+        if picked.is_some() {
+            picked_source = Some("NetEase");
+        }
         for (t, a) in lrclib_candidates {
-            if lines.is_some() {
+            if picked.is_some() {
                 break;
             }
-            lines = self.lrclib_strict(t, a, album, duration_secs, &mut failed);
+            if let Some(hit) = self.lrclib_strict(t, a, album, duration_secs, &mut failed) {
+                picked = Some(hit);
+                picked_source = Some("LRCLIB");
+            }
         }
-        lines = lines.or(fallback);
-        if lines.is_none() {
+        if picked.is_none()
+            && let Some(fb) = fallback
+        {
+            picked = Some(fb);
+            picked_source = Some("NetEase");
+        }
+        if picked.is_none() {
             let (ne_loose, ne_fb) = self.netease_pass(&found, false, 2, &mut failed);
-            lines = ne_loose.or(ne_fb);
+            if let Some(hit) = ne_loose.or(ne_fb) {
+                picked = Some(hit);
+                picked_source = Some("NetEase");
+            }
         }
         for (t, a) in lrclib_candidates {
-            if lines.is_some() {
+            if picked.is_some() {
                 break;
             }
-            lines = self.lrclib_loose(t, a, duration_secs, &mut failed);
+            if let Some(hit) = self.lrclib_loose(t, a, duration_secs, &mut failed) {
+                picked = Some(hit);
+                picked_source = Some("LRCLIB");
+            }
         }
+        let (mut lines, picked_dur) = match picked {
+            Some((l, d)) => (Some(l), d),
+            None => (None, None),
+        };
         if let Some(ref mut found_lines) = lines
             && parsing::has_masked(found_lines)
         {
             for (t, a) in lrclib_candidates {
-                if let Some(reference) = self.lrclib_strict(t, a, album, duration_secs, &mut failed)
+                if let Some((reference, _)) =
+                    self.lrclib_strict(t, a, album, duration_secs, &mut failed)
                 {
                     parsing::restore_masked(found_lines, &reference);
                     break;
@@ -366,6 +402,8 @@ impl LyricsClient {
         FetchOutcome {
             lines: tidied,
             cacheable,
+            source: picked_source.map(str::to_owned),
+            duration_secs: picked_dur,
         }
     }
 
@@ -447,7 +485,9 @@ pub fn has_word_timings(lines: &[Line]) -> bool {
 }
 
 pub use self::liriqo::parse_liriqo;
-use self::search::{encode_query, score_netease_hits};
+#[cfg(test)]
+use self::search::score_netease_hits;
+use self::search::{encode_query, score_netease_hits_with_dur};
 
 #[cfg(test)]
 mod tests {

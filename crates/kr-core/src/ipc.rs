@@ -5,12 +5,24 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::write_atomic;
 
 pub const PREVIEW_SIGNAL_FILE: &str = "ipc-preview.stamp";
 pub const OVERLAY_STATE_FILE: &str = "ipc-overlay.state";
 pub const RELOAD_SIGNAL_FILE: &str = "ipc-reload.stamp";
 pub const DISCORD_STATE_FILE: &str = "ipc-discord.state";
+pub const TRACK_SYNC_FILE: &str = "ipc-track-sync.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TrackSyncInfo {
+    pub title: String,
+    pub artist: String,
+    pub source: String,
+    pub lyrics_duration_secs: f64,
+    pub lines: Vec<(f64, String)>,
+}
 
 pub fn default_data_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("KR_DATA_DIR")
@@ -113,4 +125,19 @@ pub fn read_discord_state(data_dir: &Path) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
+}
+
+pub fn track_sync_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(TRACK_SYNC_FILE)
+}
+
+pub fn write_track_sync(data_dir: &Path, info: &TrackSyncInfo) -> io::Result<()> {
+    let bytes =
+        serde_json::to_vec(info).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    write_atomic(&track_sync_path(data_dir), &bytes)
+}
+
+pub fn read_track_sync(data_dir: &Path) -> Option<TrackSyncInfo> {
+    let text = fs::read_to_string(track_sync_path(data_dir)).ok()?;
+    serde_json::from_str(&text).ok()
 }

@@ -148,11 +148,12 @@ impl LyricsClient {
             LyricCandidateSource::NetEase => {
                 let id = candidate.id.parse::<u64>().ok()?;
                 let mut failed = false;
-                let (words, plain_synced) = self.netease_lyrics(&[id], &mut failed);
-                if let Some(w) = words {
+                let (words, plain_synced) =
+                    self.netease_lyrics(&[(id, candidate.duration_secs)], &mut failed);
+                if let Some((w, _)) = words {
                     parsing::add_pauses(w, 4.0)
                 } else {
-                    plain_synced?
+                    plain_synced?.0
                 }
             }
         };
@@ -184,12 +185,12 @@ fn same_artist(want: &str, names: &[String]) -> bool {
     })
 }
 
-pub(super) fn score_netease_hits(
+pub(super) fn score_netease_hits_with_dur(
     res: &Value,
     track: &str,
     artist: &str,
     duration_secs: f64,
-) -> Vec<(bool, u64)> {
+) -> Vec<(bool, u64, f64)> {
     let Some(songs) = res.pointer("/result/songs").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -239,12 +240,25 @@ pub(super) fn score_netease_hits(
         let Some(sid) = song.get("id").and_then(Value::as_u64) else {
             continue;
         };
-        scored.push((score, -diff.unwrap_or(6.0), art_ok, sid));
+        scored.push((score, -diff.unwrap_or(6.0), art_ok, sid, d_secs));
     }
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.total_cmp(&a.1)));
     scored
         .into_iter()
-        .map(|(_, _, ok, sid)| (ok, sid))
+        .map(|(_, _, ok, sid, d_secs)| (ok, sid, d_secs))
+        .collect()
+}
+
+#[cfg(test)]
+pub(super) fn score_netease_hits(
+    res: &Value,
+    track: &str,
+    artist: &str,
+    duration_secs: f64,
+) -> Vec<(bool, u64)> {
+    score_netease_hits_with_dur(res, track, artist, duration_secs)
+        .into_iter()
+        .map(|(ok, sid, _)| (ok, sid))
         .collect()
 }
 

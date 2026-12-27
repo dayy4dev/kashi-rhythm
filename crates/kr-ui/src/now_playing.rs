@@ -29,6 +29,7 @@ pub(crate) struct NowPlayingCard {
     pub(crate) position_secs: f64,
     pub(crate) duration_secs: f64,
     pub(crate) playing: bool,
+    observed_at: Instant,
     pub(crate) cover_bytes: Option<Vec<u8>>,
     pub(crate) cover_rev: u64,
     cover_tex: Option<TextureHandle>,
@@ -97,11 +98,20 @@ impl NowPlayingCard {
             position_secs: 0.0,
             duration_secs: 0.0,
             playing: false,
+            observed_at: Instant::now(),
             cover_bytes: None,
             cover_rev: 0,
             cover_tex: None,
             overlay_enabled,
             last_ipc_poll: Instant::now(),
+        }
+    }
+
+    pub(crate) fn live_position_secs(&self) -> f64 {
+        if self.playing {
+            (self.position_secs + self.observed_at.elapsed().as_secs_f64()).max(0.0)
+        } else {
+            self.position_secs.max(0.0)
         }
     }
 
@@ -118,6 +128,7 @@ impl NowPlayingCard {
                     self.position_secs = snap.position_secs;
                     self.duration_secs = snap.duration_secs;
                     self.playing = snap.playing;
+                    self.observed_at = Instant::now();
                     if snap.cover_changed {
                         self.cover_bytes = snap.cover_bytes;
                         self.cover_rev = self.cover_rev.wrapping_add(1);

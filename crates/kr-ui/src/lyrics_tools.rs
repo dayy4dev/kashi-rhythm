@@ -2,19 +2,20 @@ use std::fs;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{Margin, Stroke};
-use kr_core::ipc::send_reload_signal;
-use kr_core::lyrics::cache::{cache_path, cache_save};
+use kr_core::ipc::{TrackSyncInfo, read_track_sync, send_reload_signal, write_track_sync};
+use kr_core::lyrics::cache::{cache_path, cache_save_meta};
 use kr_core::lyrics::offsets::{
     MAX_TRACK_OFFSET_SECS, MIN_TRACK_OFFSET_SECS, get_track_offset, set_track_offset,
 };
 use kr_core::lyrics::providers::{LyricCandidate, LyricsClient, has_word_timings};
 
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, border_subtle, form_row, ghost_button_sm, offset_value_editor,
-    pill_tag, section_card_with_desc, surface_elevated, text_muted, text_primary, text_secondary,
+    CONTROL_RADIUS, accent_button, accent_button_sm, border_subtle, form_row, ghost_button_sm,
+    offset_value_editor, pill_tag, section_card_with_desc, surface_elevated, text_muted,
+    text_primary, text_secondary,
 };
 
 enum SearchMessage {
@@ -36,26 +37,49 @@ pub(crate) struct LyricsToolsState {
     pub(crate) applying: bool,
     pub(crate) last_track_key: String,
     pub(crate) offset_value: f32,
+    sync_info: Option<TrackSyncInfo>,
+    sync_line_idx: usize,
+    last_sync_poll: Option<Instant>,
     rx: Option<Receiver<SearchMessage>>,
 }
 
 impl LyricsToolsState {
     pub(crate) fn sync_track(&mut self, data_dir: &Path, title: &str, artist: &str) {
         let key = format!("{}|{}", title.trim(), artist.trim());
-        if key == self.last_track_key {
-            return;
+        let track_changed = key != self.last_track_key;
+        if track_changed {
+            self.last_track_key = key;
+            self.sync_line_idx = 0;
+            self.last_sync_poll = None;
+            if title.trim().is_empty() {
+                self.offset_value = 0.0;
+                self.sync_info = None;
+            } else {
+                self.offset_value = get_track_offset(data_dir, title, artist);
+                if self.query.trim().is_empty() {
+                    self.query = if artist.trim().is_empty() {
+                        title.trim().to_owned()
+                    } else {
+                        format!("{} {}", title.trim(), artist.trim())
+                    };
+                }
+            }
         }
-        self.last_track_key = key;
-        if title.trim().is_empty() {
-            self.offset_value = 0.0;
-        } else {
-            self.offset_value = get_track_offset(data_dir, title, artist);
-            if self.query.trim().is_empty() {
-                self.query = if artist.trim().is_empty() {
-                    title.trim().to_owned()
-                } else {
-                    format!("{} {}", title.trim(), artist.trim())
-                };
+        if !title.trim().is_empty()
+            && self
+                .last_sync_poll
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+        {
+            self.last_sync_poll = Some(Instant::now());
+            self.sync_info = read_track_sync(data_dir).filter(|info| {
+                info.title.trim().eq_ignore_ascii_case(title.trim())
+                    && info.artist.trim().eq_ignore_ascii_case(artist.trim())
+            });
+            if let Some(info) = &self.sync_info
+                && !info.lines.is_empty()
+                && self.sync_line_idx >= info.lines.len()
+            {
+                self.sync_line_idx = 0;
             }
         }
     }
@@ -158,7 +182,7 @@ impl LyricsToolsState {
                 };
                 let count = lines.len();
                 let is_final = has_word_timings(&lines);
-                if let Err(err) = cache_save(
+                if let Err(err) = cache_save_meta(
                     &cache_dir,
                     &target_title,
                     &target_artist,
@@ -166,12 +190,30 @@ impl LyricsToolsState {
                     Some(&lines),
                     is_final,
                     "",
+                    &provider_name,
+                    candidate.duration_secs,
                 ) {
                     let _ = tx.send(SearchMessage::Error(format!(
                         "Failed to save lyrics: {err}"
                     )));
                     return;
                 }
+                let preview_lines: Vec<(f64, String)> = lines
+                    .iter()
+                    .filter(|l| !l.text.trim().is_empty())
+                    .take(200)
+                    .map(|l| (l.time_secs, l.text.clone()))
+                    .collect();
+                let _ = write_track_sync(
+                    &ipc_dir,
+                    &TrackSyncInfo {
+                        title: target_title.clone(),
+                        artist: target_artist.clone(),
+                        source: provider_name.clone(),
+                        lyrics_duration_secs: candidate.duration_secs,
+                        lines: preview_lines,
+                    },
+                );
                 let _ = send_reload_signal(&ipc_dir);
                 let _ = tx.send(SearchMessage::Applied {
                     title: target_title,
@@ -190,6 +232,7 @@ fn format_duration(secs: f64) -> String {
     format!("{}:{:02}", total / 60, total % 60)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_lyrics_tools(
     ui: &mut egui::Ui,
     state: &mut LyricsToolsState,
@@ -198,6 +241,7 @@ pub(crate) fn render_lyrics_tools(
     track_title: Option<&str>,
     track_artist: Option<&str>,
     duration_secs: f64,
+    position_secs: f64,
 ) -> (bool, Option<(String, bool)>) {
     let title = track_title.unwrap_or("").trim();
     let artist = track_artist.unwrap_or("").trim();
@@ -290,10 +334,58 @@ pub(crate) fn render_lyrics_tools(
                     }
                 });
             });
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if accent_button(ui, "Save Offset").clicked() {
+            ui.add_space(6.0);
+            if let Some(info) = state.sync_info.as_ref()
+                && info.lyrics_duration_secs > 0.0
+                && duration_secs > 0.0
+            {
+                let diff = ((info.lyrics_duration_secs - duration_secs) * 10.0).round() / 10.0;
+                let src_label = if info.source.is_empty() {
+                    "Lyrics"
+                } else {
+                    info.source.as_str()
+                };
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+                    let summary = if diff.abs() < 0.5 {
+                        format!(
+                            "Player: {}  |  {src_label}: {}  (matched)",
+                            format_duration(duration_secs),
+                            format_duration(info.lyrics_duration_secs)
+                        )
+                    } else {
+                        format!(
+                            "Player: {}  |  {src_label}: {}  (diff: {diff:+.1}s)",
+                            format_duration(duration_secs),
+                            format_duration(info.lyrics_duration_secs)
+                        )
+                    };
+                    ui.label(egui::RichText::new(summary).size(11.5).color(text_muted()));
+                    if diff.abs() >= 0.5
+                        && ghost_button_sm(ui, &format!("Apply {diff:+.1}s")).clicked()
+                    {
+                        let target =
+                            (diff as f32).clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
+                        state.offset_value = target;
+                        match set_track_offset(data_dir, title, artist, target) {
+                            Ok(()) => {
+                                let _ = send_reload_signal(data_dir);
+                                feedback = Some((
+                                    format!("Applied suggested offset ({target:+.2} s)"),
+                                    false,
+                                ));
+                            }
+                            Err(err) => {
+                                feedback = Some((format!("Failed to save offset: {err}"), true));
+                            }
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                if accent_button_sm(ui, "Save Offset").clicked() {
                     match set_track_offset(data_dir, title, artist, state.offset_value) {
                         Ok(()) => {
                             let _ = send_reload_signal(data_dir);
@@ -307,7 +399,98 @@ pub(crate) fn render_lyrics_tools(
                         }
                     }
                 }
+                for (lbl, delta) in [
+                    ("Too early (-0.5s)", -0.5_f32),
+                    ("Too late (+0.5s)", 0.5_f32),
+                ] {
+                    if ghost_button_sm(ui, lbl).clicked() {
+                        let next = (state.offset_value + delta)
+                            .clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
+                        let next = (next * 100.0).round() / 100.0;
+                        state.offset_value = next;
+                        match set_track_offset(data_dir, title, artist, next) {
+                            Ok(()) => {
+                                let _ = send_reload_signal(data_dir);
+                                feedback =
+                                    Some((format!("Track offset updated ({next:+.2} s)"), false));
+                            }
+                            Err(err) => {
+                                feedback = Some((format!("Failed to save offset: {err}"), true));
+                            }
+                        }
+                    }
+                }
             });
+            if let Some(info) = state.sync_info.clone()
+                && !info.lines.is_empty()
+            {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Same duration but different intro? Pick a line and click when it starts:",
+                    )
+                    .size(11.5)
+                    .color(text_muted()),
+                );
+                ui.add_space(4.0);
+                let idx = state.sync_line_idx.min(info.lines.len() - 1);
+                state.sync_line_idx = idx;
+                let (target_secs, target_text) = &info.lines[idx];
+                let preview = if target_text.chars().count() > 36 {
+                    let s: String = target_text.chars().take(35).collect();
+                    format!("{s}...")
+                } else {
+                    target_text.clone()
+                };
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                    egui::ComboBox::from_id_salt("sources_sync_line_pick")
+                        .selected_text(format!("[{}] {preview}", format_duration(*target_secs)))
+                        .width(260.0)
+                        .show_ui(ui, |ui| {
+                            for (i, (t, txt)) in info.lines.iter().enumerate() {
+                                let short = if txt.chars().count() > 42 {
+                                    let s: String = txt.chars().take(41).collect();
+                                    format!("{s}...")
+                                } else {
+                                    txt.clone()
+                                };
+                                ui.selectable_value(
+                                    &mut state.sync_line_idx,
+                                    i,
+                                    format!("[{}] {short}", format_duration(*t)),
+                                );
+                            }
+                        });
+                    if ghost_button_sm(ui, "Line starts now").clicked() {
+                        let raw_off = *target_secs - position_secs - (*global_offset as f64);
+                        let clamped =
+                            (raw_off as f32).clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
+                        let rounded = (clamped * 100.0).round() / 100.0;
+                        state.offset_value = rounded;
+                        match set_track_offset(data_dir, title, artist, rounded) {
+                            Ok(()) => {
+                                let _ = send_reload_signal(data_dir);
+                                feedback = Some((
+                                    format!("Synced to \"{preview}\" ({rounded:+.2} s)"),
+                                    false,
+                                ));
+                            }
+                            Err(err) => {
+                                feedback = Some((format!("Failed to save offset: {err}"), true));
+                            }
+                        }
+                    }
+                });
+            }
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new("Tip: + shifts lyrics earlier, - delays lyrics.")
+                    .size(11.0)
+                    .color(text_muted()),
+            );
         },
     );
 
@@ -460,7 +643,7 @@ pub(crate) fn render_lyrics_tools(
                                 Some(("No valid timestamped LRC lines found".to_owned(), true));
                         } else {
                             let count = cleaned.len();
-                            match cache_save(
+                            match cache_save_meta(
                                 &data_dir.join("cache"),
                                 title,
                                 artist,
@@ -468,8 +651,26 @@ pub(crate) fn render_lyrics_tools(
                                 Some(&cleaned),
                                 true,
                                 "",
+                                "Manual LRC",
+                                0.0,
                             ) {
                                 Ok(()) => {
+                                    let preview_lines: Vec<(f64, String)> = cleaned
+                                        .iter()
+                                        .filter(|l| !l.text.trim().is_empty())
+                                        .take(200)
+                                        .map(|l| (l.time_secs, l.text.clone()))
+                                        .collect();
+                                    let _ = write_track_sync(
+                                        data_dir,
+                                        &TrackSyncInfo {
+                                            title: title.to_owned(),
+                                            artist: artist.to_owned(),
+                                            source: "Manual LRC".to_owned(),
+                                            lyrics_duration_secs: 0.0,
+                                            lines: preview_lines,
+                                        },
+                                    );
                                     let _ = send_reload_signal(data_dir);
                                     state.lrc_paste.clear();
                                     feedback = Some((

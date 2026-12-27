@@ -5,7 +5,8 @@ use std::thread;
 use std::time::Instant;
 
 use kr_core::config::Config;
-use kr_core::lyrics::cache::{CacheLookup, cache_load, cache_save};
+use kr_core::ipc::{TrackSyncInfo, write_track_sync};
+use kr_core::lyrics::cache::{CacheLookup, cache_load, cache_save, cache_save_meta};
 use kr_core::lyrics::local as local_lyrics;
 use kr_core::lyrics::model::Line;
 use kr_core::lyrics::providers::{LyricsClient, has_word_timings, tidy};
@@ -26,6 +27,34 @@ pub(crate) struct SharedMedia {
     pub(crate) error: Option<String>,
 }
 
+fn publish_track_sync(
+    cache_dir: &Path,
+    track: &NowPlaying,
+    source: &str,
+    lyrics_duration_secs: f64,
+    lines: &[Line],
+) {
+    let Some(data_dir) = cache_dir.parent() else {
+        return;
+    };
+    let preview_lines: Vec<(f64, String)> = lines
+        .iter()
+        .filter(|l| !l.text.trim().is_empty())
+        .take(200)
+        .map(|l| (l.time_secs, l.text.clone()))
+        .collect();
+    let _ = write_track_sync(
+        data_dir,
+        &TrackSyncInfo {
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            source: source.to_owned(),
+            lyrics_duration_secs,
+            lines: preview_lines,
+        },
+    );
+}
+
 pub(crate) fn fetch_track_lyrics(
     client: &LyricsClient,
     romaji: &dyn RomajiProvider,
@@ -36,18 +65,23 @@ pub(crate) fn fetch_track_lyrics(
     let want_tr = cfg.translation.enabled;
     let tr_target = cfg.translation.target.resolve(&cfg.lang);
 
-    let (mut lines, mut cacheable, mut cached_tr_lang) =
+    let (mut lines, mut cacheable, mut cached_tr_lang, source, lyrics_dur) =
         match cache_load(cache_dir, &track.title, &track.artist, track.duration_secs) {
-            CacheLookup::MissingCached => return Vec::new(),
+            CacheLookup::MissingCached => {
+                publish_track_sync(cache_dir, track, "", 0.0, &[]);
+                return Vec::new();
+            }
             CacheLookup::Hit {
                 lines,
                 is_final: _,
                 tr_lang,
-            } => (Some(lines), true, tr_lang),
+                source,
+                lyrics_duration,
+            } => (Some(lines), true, tr_lang, source, lyrics_duration),
             CacheLookup::Miss => {
                 if let Some(local) = local_lyrics::find(&track.title, &track.artist, &[], &[]) {
                     let tidied = tidy(local, &track.title, &track.artist);
-                    (Some(tidied), true, String::new())
+                    (Some(tidied), true, String::new(), "Local".to_owned(), 0.0)
                 } else {
                     let mut outcome = client.fetch_lyrics_ex(
                         &track.title,
@@ -67,7 +101,13 @@ pub(crate) fn fetch_track_lyrics(
                             outcome = liriqo;
                         }
                     }
-                    (outcome.lines, outcome.cacheable, String::new())
+                    (
+                        outcome.lines,
+                        outcome.cacheable,
+                        String::new(),
+                        outcome.source.unwrap_or_default(),
+                        outcome.duration_secs.unwrap_or(0.0),
+                    )
                 }
             }
         };
@@ -84,6 +124,7 @@ pub(crate) fn fetch_track_lyrics(
                 "",
             );
         }
+        publish_track_sync(cache_dir, track, "", 0.0, &[]);
         return Vec::new();
     };
 
@@ -99,7 +140,7 @@ pub(crate) fn fetch_track_lyrics(
 
     if cacheable && (dirty || !found.is_empty()) {
         let is_final = has_word_timings(found);
-        let _ = cache_save(
+        let _ = cache_save_meta(
             cache_dir,
             &track.title,
             &track.artist,
@@ -107,8 +148,12 @@ pub(crate) fn fetch_track_lyrics(
             Some(found),
             is_final,
             &cached_tr_lang,
+            &source,
+            lyrics_dur,
         );
     }
+
+    publish_track_sync(cache_dir, track, &source, lyrics_dur, found);
 
     if cfg.romaji.enabled {
         fill_romaji_scripts(found, romaji, cfg.romaji.japanese, cfg.romaji.korean);
@@ -156,7 +201,9 @@ pub(crate) fn spawn_word_sync_upgrade(
                         tr_lang = target.to_owned();
                     }
                 }
-                let _ = cache_save(
+                let up_source = outcome.source.as_deref().unwrap_or("LiriQo");
+                let up_dur = outcome.duration_secs.unwrap_or(0.0);
+                let _ = cache_save_meta(
                     &cache_dir,
                     &track.title,
                     &track.artist,
@@ -164,7 +211,10 @@ pub(crate) fn spawn_word_sync_upgrade(
                     Some(&better),
                     true,
                     &tr_lang,
+                    up_source,
+                    up_dur,
                 );
+                publish_track_sync(&cache_dir, &track, up_source, up_dur, &better);
                 if cfg.romaji.enabled {
                     let romaji = default_romaji_provider();
                     fill_romaji_scripts(

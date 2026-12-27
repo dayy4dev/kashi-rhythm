@@ -181,6 +181,7 @@ impl SettingsApp {
             self.now_playing.title.as_deref(),
             self.now_playing.artist.as_deref(),
             self.now_playing.duration_secs,
+            self.now_playing.live_position_secs(),
         );
         changed |= tools_changed;
         if let Some((msg, is_err)) = tools_feedback {

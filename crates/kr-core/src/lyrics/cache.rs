@@ -48,6 +48,10 @@ struct CacheEntry {
     is_final: bool,
     #[serde(default)]
     tr_lang: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    lyrics_duration: f64,
     lines: Option<Vec<CachedLine>>,
 }
 
@@ -59,6 +63,8 @@ pub enum CacheLookup {
         lines: Vec<Line>,
         is_final: bool,
         tr_lang: String,
+        source: String,
+        lyrics_duration: f64,
     },
 }
 
@@ -149,10 +155,13 @@ pub fn cache_load(cache_dir: &Path, title: &str, artist: &str, duration_secs: f6
             ),
             is_final: entry.is_final,
             tr_lang: entry.tr_lang,
+            source: entry.source,
+            lyrics_duration: entry.lyrics_duration,
         },
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn cache_save(
     cache_dir: &Path,
     title: &str,
@@ -161,6 +170,31 @@ pub fn cache_save(
     lines: Option<&[Line]>,
     is_final: bool,
     tr_lang: &str,
+) -> io::Result<()> {
+    cache_save_meta(
+        cache_dir,
+        title,
+        artist,
+        duration_secs,
+        lines,
+        is_final,
+        tr_lang,
+        "",
+        0.0,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cache_save_meta(
+    cache_dir: &Path,
+    title: &str,
+    artist: &str,
+    duration_secs: f64,
+    lines: Option<&[Line]>,
+    is_final: bool,
+    tr_lang: &str,
+    source: &str,
+    lyrics_duration: f64,
 ) -> io::Result<()> {
     #[derive(Serialize)]
     struct WriteEntry<'a> {
@@ -172,7 +206,15 @@ pub fn cache_save(
         #[serde(rename = "final")]
         is_final: bool,
         tr_lang: &'a str,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        source: &'a str,
+        #[serde(skip_serializing_if = "is_zero_f64")]
+        lyrics_duration: f64,
         lines: Option<Vec<CachedLine>>,
+    }
+
+    fn is_zero_f64(v: &f64) -> bool {
+        *v <= 0.0
     }
 
     let payload = WriteEntry {
@@ -183,6 +225,8 @@ pub fn cache_save(
         saved: unix_now_secs(),
         is_final,
         tr_lang,
+        source,
+        lyrics_duration,
         lines: lines.map(|list| list.iter().map(line_to_cached).collect()),
     };
     let json = serde_json::to_vec(&payload)
@@ -221,6 +265,7 @@ mod tests {
                 lines,
                 is_final,
                 tr_lang,
+                ..
             } => {
                 assert!(is_final);
                 assert_eq!(tr_lang, "id");
