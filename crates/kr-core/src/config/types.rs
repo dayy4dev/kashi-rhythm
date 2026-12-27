@@ -441,14 +441,14 @@ pub struct DepthSettings {
 impl Default for DepthSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
-            layers: 3,
+            enabled: true,
+            layers: 2,
             offset_x: 1,
             offset_y: 1,
             color: RgbColor {
-                r: 0x1A,
-                g: 0x1A,
-                b: 0x22,
+                r: 0x61,
+                g: 0x62,
+                b: 0x80,
             },
         }
     }

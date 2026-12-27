@@ -455,21 +455,44 @@ pub fn preview_stage_frame(
 pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
     let mut rgb = [color.r, color.g, color.b];
     let mut changed = false;
+    let draft_id = ui.scope_id().with(("hex_draft", ui.next_auto_id()));
+    let mut draft = ui
+        .ctx()
+        .data(|d| d.get_temp::<String>(draft_id))
+        .unwrap_or_else(|| color.to_hex());
+
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         if ui.color_edit_button_srgb(&mut rgb).changed() {
             color.r = rgb[0];
             color.g = rgb[1];
             color.b = rgb[2];
+            draft = color.to_hex();
             changed = true;
         }
-        ui.label(
-            egui::RichText::new(color.to_hex())
-                .color(text_secondary())
-                .size(11.5)
-                .monospace(),
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut draft)
+                .desired_width(74.0)
+                .font(egui::FontId::monospace(11.5))
+                .margin(egui::Margin::symmetric(8, 4)),
         );
+        if resp.changed() {
+            let trimmed = draft.trim();
+            let normalized = if trimmed.starts_with('#') {
+                trimmed.to_owned()
+            } else {
+                format!("#{trimmed}")
+            };
+            if let Some(parsed) = RgbColor::parse_hex(&normalized) {
+                *color = parsed;
+                changed = true;
+            }
+        }
+        if !resp.has_focus() {
+            draft = color.to_hex();
+        }
     });
+    ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft));
     changed
 }
 
