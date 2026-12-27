@@ -425,8 +425,7 @@ fn render_changelog_modal(ui: &mut egui::Ui, tag: &str, notes: &str, open: &mut 
                         |ui| {
                             ui.label(
                                 egui::RichText::new(format!("Changelog ({tag})"))
-                                    .size(15.0)
-                                    .strong()
+                                    .size(15.5)
                                     .color(crate::theme::text_primary()),
                             );
                             ui.with_layout(
@@ -488,7 +487,7 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
             ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(strip_inline_md(rest))
-                    .font(bold_font_id(14.5))
+                    .size(14.5)
                     .color(head_color),
             );
             ui.add_space(4.0);
@@ -513,7 +512,7 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
             ui.add_space(6.0);
             ui.label(
                 egui::RichText::new(strip_inline_md(rest))
-                    .font(bold_font_id(13.0))
+                    .size(13.0)
                     .color(head_color),
             );
             ui.add_space(2.0);
@@ -524,7 +523,7 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
             ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(strip_inline_md(rest))
-                    .font(bold_font_id(15.5))
+                    .size(15.0)
                     .color(head_color),
             );
             ui.add_space(4.0);
