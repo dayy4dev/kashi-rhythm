@@ -203,7 +203,23 @@ fn lookup_meta(
     }
     let need_duration = t.duration_secs <= 0.0;
     if cfg.show_cover || cfg.show_song_button || need_duration {
-        lookup.lookup(&t.title, &t.artist, &t.album, t.duration_secs)
+        let mut meta = lookup.lookup(&t.title, &t.artist, &t.album, t.duration_secs);
+        if cfg.show_song_button
+            && let Some(ref mut m) = meta
+        {
+            let site = t.site.to_ascii_lowercase();
+            let app = t.app_id.to_ascii_lowercase();
+            let needs_odesli = site == "spotify"
+                || app.contains("spotify")
+                || site == "ytmusic"
+                || app.contains("ytm")
+                || app.contains("youtube music")
+                || site == "youtube";
+            if needs_odesli {
+                lookup.resolve_platform_links(m);
+            }
+        }
+        meta
     } else {
         None
     }

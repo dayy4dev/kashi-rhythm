@@ -67,6 +67,9 @@ fn builds_and_deduplicates_activity_with_drift_tolerance() {
         track_url: Some("https://www.deezer.com/track/42".to_owned()),
         track_source: Some("Deezer"),
         duration_secs: Some(215.0),
+        spotify_url: Some("https://open.spotify.com/track/abc123".to_owned()),
+        ytmusic_url: Some("https://music.youtube.com/watch?v=xyz".to_owned()),
+        youtube_url: Some("https://www.youtube.com/watch?v=xyz".to_owned()),
     };
     let mut t2 = t1.clone();
     t2.observed_at_ms += 1_500;
@@ -82,6 +85,7 @@ fn builds_and_deduplicates_activity_with_drift_tolerance() {
         .expect("buttons");
     assert_eq!(buttons.len(), 2);
     assert_eq!(buttons[0]["label"], "Listen on Spotify");
+    assert_eq!(buttons[0]["url"], "https://open.spotify.com/track/abc123");
     assert_eq!(buttons[1]["label"], "Kashi Rhythm");
 
     let mut t3 = t1.clone();

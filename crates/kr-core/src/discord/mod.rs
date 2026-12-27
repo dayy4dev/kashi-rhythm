@@ -29,6 +29,7 @@ pub const COVER_CACHE_MAX: usize = 128;
 
 const DEEZER_SEARCH_URL: &str = "https://api.deezer.com/search";
 const ITUNES_SEARCH_URL: &str = "https://itunes.apple.com/search";
+const ODESLI_LINKS_URL: &str = "https://api.song.link/v1-alpha.1/links";
 const COVER_USER_AGENT: &str = "KashiRhythm/0.6.4 (https://github.com/dayy4dev/kashi-rhythm)";
 const COVER_TIMEOUT_SECS: u64 = 5;
 
@@ -53,6 +54,9 @@ pub struct TrackMeta {
     pub track_url: Option<String>,
     pub track_source: Option<&'static str>,
     pub duration_secs: Option<f64>,
+    pub spotify_url: Option<String>,
+    pub ytmusic_url: Option<String>,
+    pub youtube_url: Option<String>,
 }
 
 impl PresenceTrack {
@@ -272,19 +276,37 @@ pub(crate) fn resolve_song_button(
     {
         ("Listen on Apple Music", link.to_owned())
     } else if site == "spotify" || app.contains("spotify") {
+        let direct = meta
+            .and_then(|m| m.spotify_url.as_deref())
+            .filter(|u| u.starts_with("https://open.spotify.com/"));
         (
             "Listen on Spotify",
-            format!("https://open.spotify.com/search/{encoded}"),
+            direct.map_or_else(
+                || format!("https://open.spotify.com/search/{encoded}"),
+                str::to_owned,
+            ),
         )
     } else if site == "ytmusic" || app.contains("ytm") || app.contains("youtube music") {
+        let direct = meta
+            .and_then(|m| m.ytmusic_url.as_deref())
+            .filter(|u| u.starts_with("https://music.youtube.com/"));
         (
             "Listen on YT Music",
-            format!("https://music.youtube.com/search?q={encoded}"),
+            direct.map_or_else(
+                || format!("https://music.youtube.com/search?q={encoded}"),
+                str::to_owned,
+            ),
         )
     } else if site == "youtube" {
+        let direct = meta.and_then(|m| m.youtube_url.as_deref()).filter(|u| {
+            u.starts_with("https://www.youtube.com/") || u.starts_with("https://youtu.be/")
+        });
         (
             "Listen on YouTube",
-            format!("https://www.youtube.com/results?search_query={encoded}"),
+            direct.map_or_else(
+                || format!("https://www.youtube.com/results?search_query={encoded}"),
+                str::to_owned,
+            ),
         )
     } else if let Some(m) = meta
         && let Some(link) = m.track_url.as_deref().filter(|u| u.starts_with("https://"))

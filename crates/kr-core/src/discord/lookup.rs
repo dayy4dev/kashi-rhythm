@@ -5,14 +5,23 @@ use serde_json::Value;
 
 use super::{
     COVER_CACHE_MAX, COVER_TIMEOUT_SECS, COVER_USER_AGENT, DEEZER_SEARCH_URL, ITUNES_SEARCH_URL,
-    TrackMeta, TrackQuery, has_cjk, normalize_name, primary_artist, score_candidate,
-    strip_title_annotations,
+    ODESLI_LINKS_URL, TrackMeta, TrackQuery, has_cjk, normalize_name, primary_artist,
+    score_candidate, strip_title_annotations,
 };
+
+#[derive(Debug, Clone, Default)]
+struct PlatformLinks {
+    spotify_url: Option<String>,
+    ytmusic_url: Option<String>,
+    youtube_url: Option<String>,
+}
 
 pub struct CoverLookup {
     agent: ureq::Agent,
     cache: HashMap<String, Option<TrackMeta>>,
     order: VecDeque<String>,
+    links_cache: HashMap<String, Option<PlatformLinks>>,
+    links_order: VecDeque<String>,
 }
 
 impl Default for CoverLookup {
@@ -32,6 +41,8 @@ impl CoverLookup {
             agent,
             cache: HashMap::new(),
             order: VecDeque::new(),
+            links_cache: HashMap::new(),
+            links_order: VecDeque::new(),
         }
     }
 
@@ -80,6 +91,56 @@ impl CoverLookup {
         self.order.push_back(key.clone());
         self.cache.insert(key, found.clone());
         found
+    }
+
+    pub fn resolve_platform_links(&mut self, meta: &mut TrackMeta) {
+        let Some(source_url) = meta.track_url.clone() else {
+            return;
+        };
+        if !source_url.starts_with("https://") {
+            return;
+        }
+        let resolved = if let Some(cached) = self.links_cache.get(&source_url) {
+            cached.clone()
+        } else {
+            let api_url = format!(
+                "{ODESLI_LINKS_URL}?url={}",
+                urlencoding::encode(&source_url)
+            );
+            let fetched = self.get_json(&api_url).and_then(|data| {
+                let platforms = data.get("linksByPlatform")?;
+                let extract = |key: &str| {
+                    platforms
+                        .get(key)
+                        .and_then(|v| v.get("url"))
+                        .and_then(Value::as_str)
+                        .filter(|u| u.starts_with("https://"))
+                        .map(str::to_owned)
+                };
+                let links = PlatformLinks {
+                    spotify_url: extract("spotify"),
+                    ytmusic_url: extract("youtubeMusic"),
+                    youtube_url: extract("youtube"),
+                };
+                (links.spotify_url.is_some()
+                    || links.ytmusic_url.is_some()
+                    || links.youtube_url.is_some())
+                .then_some(links)
+            });
+            if self.links_order.len() >= COVER_CACHE_MAX
+                && let Some(oldest) = self.links_order.pop_front()
+            {
+                self.links_cache.remove(&oldest);
+            }
+            self.links_order.push_back(source_url.clone());
+            self.links_cache.insert(source_url, fetched.clone());
+            fetched
+        };
+        if let Some(links) = resolved {
+            meta.spotify_url = links.spotify_url;
+            meta.ytmusic_url = links.ytmusic_url;
+            meta.youtube_url = links.youtube_url;
+        }
     }
 
     fn get_json(&self, url: &str) -> Option<Value> {
@@ -156,6 +217,7 @@ impl CoverLookup {
                         track_url,
                         track_source: Some("Deezer"),
                         duration_secs: cand_dur,
+                        ..Default::default()
                     },
                 ));
             }
@@ -226,6 +288,7 @@ impl CoverLookup {
                         track_url,
                         track_source: Some("Apple Music"),
                         duration_secs: cand_dur,
+                        ..Default::default()
                     },
                 ));
             }
