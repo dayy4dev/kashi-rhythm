@@ -335,8 +335,12 @@ pub(crate) fn render_lyrics_tools(
                 });
             });
             ui.add_space(6.0);
+            let has_ly_dur = state
+                .sync_info
+                .as_ref()
+                .is_some_and(|i| i.lyrics_duration_secs > 0.0);
             if let Some(info) = state.sync_info.as_ref()
-                && info.lyrics_duration_secs > 0.0
+                && has_ly_dur
                 && duration_secs > 0.0
             {
                 let diff = ((info.lyrics_duration_secs - duration_secs) * 10.0).round() / 10.0;
@@ -379,6 +383,22 @@ pub(crate) fn render_lyrics_tools(
                                 feedback = Some((format!("Failed to save offset: {err}"), true));
                             }
                         }
+                    }
+                });
+                ui.add_space(6.0);
+            } else if duration_secs > 0.0 {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+                    ui.label(
+                        egui::RichText::new("No provider duration cached yet for this track.")
+                            .size(11.5)
+                            .color(text_muted()),
+                    );
+                    if ghost_button_sm(ui, "Re-fetch").clicked() {
+                        let _ = fs::remove_file(cache_path(&data_dir.join("cache"), title, artist));
+                        let _ = send_reload_signal(data_dir);
+                        state.last_sync_poll = None;
+                        feedback = Some((format!("Re-fetching lyrics for {title}..."), false));
                     }
                 });
                 ui.add_space(6.0);

@@ -475,7 +475,8 @@ impl LyricsClient {
 
 pub fn tidy(lines: Vec<Line>, title: &str, artist: &str) -> Vec<Line> {
     let stripped = parsing::strip_credits(lines, title, artist);
-    parsing::split_adlibs(parsing::extract_singers(stripped, artist))
+    let cleaned = parsing::strip_inline_cjk_translations(stripped);
+    parsing::split_adlibs(parsing::extract_singers(cleaned, artist))
 }
 
 pub fn has_word_timings(lines: &[Line]) -> bool {
