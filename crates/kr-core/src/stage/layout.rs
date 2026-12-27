@@ -227,7 +227,12 @@ impl Stage {
         }
 
         let margin = 26.0 * scale;
-        let top_limit = screen_h * if self.screensaver { 0.88 } else { UPPER_FRAC };
+        let top_limit = screen_h
+            * if self.screensaver || cfg.edit_allow_bottom {
+                0.88
+            } else {
+                UPPER_FRAC
+            };
         let chorus = line.chorus;
         let char_len = line.text.chars().count();
         let stack = Self::stacked(cfg);

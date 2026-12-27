@@ -7,9 +7,10 @@ use kr_core::config::DisplayMode;
 use kr_core::profiles::{ForbiddenZone, GameProfile, ProfileStore, capture_path};
 
 use self::canvas::{CanvasState, DragMode, MIN_ZONE_SIZE, draw_canvas, round3};
+use crate::ConfirmAction;
 use crate::theme::{
     accent_button_sm, border_subtle, danger_text, ghost_button_sm, kbd_badge, surface_elevated,
-    text_muted, text_primary, text_secondary, warn,
+    text_muted, text_primary, text_secondary, toggle_row, warn,
 };
 
 const MAX_UNDO: usize = 20;
@@ -18,6 +19,8 @@ const MAX_UNDO: usize = 20;
 pub struct ZoneEditorOutput {
     pub status: Option<String>,
     pub switch_to_edit: bool,
+    pub(crate) request_confirm: Option<ConfirmAction>,
+    pub edit_allow_bottom_changed: bool,
 }
 
 const HUD_PRESETS: &[(&str, &str, f32, f32, f32, f32)] = &[
@@ -76,6 +79,33 @@ impl ZoneEditorState {
 
     fn is_custom_profile(&self) -> bool {
         self.selected_key != "jeu_inconnu" && self.selected_key != "bureau"
+    }
+
+    pub(crate) fn delete_selected_profile(&mut self, profiles_path: &Path) -> Option<String> {
+        if !self.is_custom_profile() {
+            return None;
+        }
+        let removed = self.selected_key.clone();
+        self.profiles.jeux.remove(&removed);
+        self.selected_key = "jeu_inconnu".to_owned();
+        self.selected_zone = None;
+        self.undo_stack.clear();
+        self.drag = None;
+        match self.profiles.save_atomic(profiles_path) {
+            Ok(()) => Some(format!("Deleted profile {removed}")),
+            Err(err) => Some(format!("Save zones failed: {err}")),
+        }
+    }
+
+    pub(crate) fn clear_zones(&mut self, profiles_path: &Path) -> Option<String> {
+        let snap = self.current_profile_mut().zones_interdites.clone();
+        if snap.is_empty() {
+            return None;
+        }
+        self.push_undo(snap);
+        self.current_profile_mut().zones_interdites.clear();
+        self.selected_zone = None;
+        self.save_profiles(profiles_path)
     }
 
     fn all_keys(&self) -> Vec<(String, String)> {
@@ -173,6 +203,7 @@ impl ZoneEditorState {
         data_dir: &Path,
         profiles_path: &Path,
         display_mode: DisplayMode,
+        edit_allow_bottom: &mut bool,
     ) -> ZoneEditorOutput {
         self.ensure_preview_texture(ui.ctx(), data_dir);
 
@@ -268,16 +299,39 @@ impl ZoneEditorState {
                 self.running_apps = kr_platform::current_platform().running_apps();
             }
             if self.is_custom_profile() && ghost_button_sm(ui, "Delete Profile").clicked() {
-                let removed = self.selected_key.clone();
-                self.profiles.jeux.remove(&removed);
-                self.selected_key = "jeu_inconnu".to_owned();
-                self.selected_zone = None;
-                self.undo_stack.clear();
-                self.drag = None;
-                out.status = Some(format!("Deleted profile {removed}"));
-                need_save = true;
+                out.request_confirm = Some(ConfirmAction::DeleteZoneProfile);
             }
         });
+
+        if self.is_custom_profile() {
+            let exe_key = self.selected_key.clone();
+            if let Some(prof) = self.profiles.jeux.get_mut(&exe_key) {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                    ui.label(
+                        egui::RichText::new("Profile name:")
+                            .size(11.5)
+                            .color(text_muted()),
+                    );
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut prof.name)
+                                .desired_width(180.0)
+                                .margin(egui::Margin::symmetric(8, 4)),
+                        )
+                        .lost_focus()
+                    {
+                        need_save = true;
+                    }
+                    ui.label(
+                        egui::RichText::new(format!("({exe_key})"))
+                            .size(11.5)
+                            .color(text_muted()),
+                    );
+                });
+            }
+        }
 
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
@@ -309,11 +363,7 @@ impl ZoneEditorState {
                 .inner
                 .clicked()
             {
-                let snap = self.current_profile_mut().zones_interdites.clone();
-                self.push_undo(snap);
-                self.current_profile_mut().zones_interdites.clear();
-                self.selected_zone = None;
-                need_save = true;
+                out.request_confirm = Some(ConfirmAction::ClearZones);
             }
             ui.add_space(8.0);
             ui.add(
@@ -330,6 +380,16 @@ impl ZoneEditorState {
                 }
             }
         });
+
+        ui.add_space(6.0);
+        if toggle_row(
+            ui,
+            edit_allow_bottom,
+            "Allow bottom half in Edit mode",
+            Some("Let Edit mode place lyrics below the midpoint line."),
+        ) {
+            out.edit_allow_bottom_changed = true;
+        }
 
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
@@ -374,6 +434,7 @@ impl ZoneEditorState {
                 create_origin: &mut self.create_origin,
                 create_current: &mut self.create_current,
                 bg_texture: bg_ref,
+                edit_allow_bottom: *edit_allow_bottom,
             },
         );
         if let Some(snap) = canvas_res.push_undo_snapshot {

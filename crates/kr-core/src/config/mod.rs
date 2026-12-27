@@ -13,6 +13,7 @@ pub use self::types::*;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub mode: DisplayMode,
+    pub edit_allow_bottom: bool,
     pub position: Position,
     pub column_custom: bool,
     pub column_x: f32,
@@ -58,6 +59,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             mode: DisplayMode::default(),
+            edit_allow_bottom: false,
             position: Position::default(),
             column_custom: false,
             column_x: 0.02,

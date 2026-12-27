@@ -17,6 +17,8 @@ pub(crate) enum ConfirmAction {
     ApplyDiscordSmallIconUrl,
     ResetDiscordSmallIcon,
     ClearLogs,
+    DeleteZoneProfile,
+    ClearZones,
 }
 
 impl ConfirmAction {
@@ -94,6 +96,18 @@ impl ConfirmAction {
                 "Clear Log",
                 true,
             ),
+            Self::DeleteZoneProfile => (
+                "Delete game profile?",
+                "This permanently removes the selected custom game profile and all of its HUD zones.",
+                "Delete Profile",
+                true,
+            ),
+            Self::ClearZones => (
+                "Clear all zones?",
+                "This removes every forbidden HUD zone from the selected profile. You can still undo during this session.",
+                "Clear All",
+                true,
+            ),
         }
     }
 }
@@ -166,6 +180,21 @@ impl SettingsApp {
                 self.logs_panel.clear_and_refresh(&self.data_dir);
                 self.status = "Logs cleared".to_owned();
                 self.status_error = false;
+            }
+            ConfirmAction::DeleteZoneProfile => {
+                if let Some(msg) = self
+                    .zone_editor
+                    .delete_selected_profile(&self.profiles_path)
+                {
+                    self.status_error = msg.contains("failed");
+                    self.status = msg;
+                }
+            }
+            ConfirmAction::ClearZones => {
+                if let Some(msg) = self.zone_editor.clear_zones(&self.profiles_path) {
+                    self.status_error = msg.contains("failed");
+                    self.status = msg;
+                }
             }
         }
     }

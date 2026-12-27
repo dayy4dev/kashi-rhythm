@@ -48,6 +48,7 @@ pub(super) struct CanvasState<'a> {
     pub create_origin: &'a mut egui::Pos2,
     pub create_current: &'a mut egui::Pos2,
     pub bg_texture: Option<&'a egui::TextureHandle>,
+    pub edit_allow_bottom: bool,
 }
 
 pub(super) struct CanvasResult {
@@ -95,7 +96,8 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
         egui::StrokeKind::Inside,
     );
 
-    let mid_y = canvas_rect.top() + canvas_rect.height() * 0.5;
+    let guide_frac = if state.edit_allow_bottom { 0.88 } else { 0.5 };
+    let mid_y = canvas_rect.top() + canvas_rect.height() * guide_frac;
     let mut gx = canvas_rect.left();
     while gx < canvas_rect.right() {
         let x2 = (gx + 10.0).min(canvas_rect.right());
@@ -314,13 +316,18 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
         );
     }
 
+    let guide_text = if state.edit_allow_bottom {
+        "Lyrics stay above this line (bottom half allowed)"
+    } else {
+        "Lyrics stay above this line (Edit mode)"
+    };
     let label_galley = painter.layout_no_wrap(
-        "Lyrics stay above this line (Edit mode)".to_owned(),
+        guide_text.to_owned(),
         egui::FontId::proportional(10.5),
         egui::Color32::from_rgb(180, 225, 255),
     );
     let badge_pos = egui::pos2(
-        canvas_rect.left() + 12.0,
+        canvas_rect.center().x - label_galley.size().x * 0.5,
         mid_y - label_galley.size().y - 6.0,
     );
     let badge_rect = egui::Rect::from_min_size(

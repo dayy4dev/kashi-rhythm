@@ -13,6 +13,7 @@ use super::{
 #[serde(default)]
 pub(super) struct RawConfig {
     mode: String,
+    edit_allow_bottom: bool,
     position: String,
     column_custom: bool,
     column_x: f32,
@@ -117,6 +118,7 @@ impl From<&Config> for RawConfig {
     fn from(c: &Config) -> Self {
         Self {
             mode: c.mode.as_str().to_owned(),
+            edit_allow_bottom: c.edit_allow_bottom,
             position: c.position.as_str().to_owned(),
             column_custom: c.column_custom,
             column_x: c.column_x,
@@ -221,6 +223,7 @@ impl From<RawConfig> for Config {
         };
         let mut cfg = Self {
             mode: DisplayMode::from_code(&r.mode),
+            edit_allow_bottom: r.edit_allow_bottom,
             position: Position::from_code(&r.position),
             column_custom: r.column_custom,
             column_x: r.column_x,
