@@ -164,7 +164,7 @@ impl SettingsApp {
                     changed |= ui
                         .add(
                             egui::Slider::new(&mut self.cfg.offset, -5.0..=5.0)
-                                .step_by(0.1)
+                                .step_by(0.05)
                                 .show_value(false),
                         )
                         .changed();
@@ -174,7 +174,7 @@ impl SettingsApp {
                         &mut self.cfg.offset,
                         -5.0,
                         5.0,
-                        1,
+                        2,
                     );
                     changed |= ed_changed;
                 });
@@ -232,8 +232,48 @@ impl SettingsApp {
                 ui,
                 &mut self.cfg.tilt,
                 "Perspective tilt in Edit mode",
-                Some("Apply subtle 3D depth tilt when lines transition."),
+                Some("Apply 2D perspective skew to left and right lines (center stays flat)."),
             );
+            ui.add_space(8.0);
+            ui.add_enabled_ui(self.cfg.tilt, |ui| {
+                form_row(ui, "Tilt strength", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width = 210.0;
+                        let mut pct = (self.cfg.tilt_strength * 100.0).round();
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut pct, 0.0..=200.0)
+                                    .step_by(5.0)
+                                    .show_value(false),
+                            )
+                            .changed()
+                        {
+                            self.cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
+                            changed = true;
+                        }
+                        slider_value_badge(ui, &format!("{:.0}%", self.cfg.tilt_strength * 100.0));
+                    });
+                });
+            });
+            ui.add_space(8.0);
+            form_row(ui, "Tilt rotation", |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().slider_width = 210.0;
+                    let mut pct = (self.cfg.tilt_rotation * 100.0).round();
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut pct, 0.0..=250.0)
+                                .step_by(5.0)
+                                .show_value(false),
+                        )
+                        .changed()
+                    {
+                        self.cfg.tilt_rotation = (pct / 100.0).clamp(0.0, 2.5);
+                        changed = true;
+                    }
+                    slider_value_badge(ui, &format!("{:.0}%", self.cfg.tilt_rotation * 100.0));
+                });
+            });
             ui.add_space(10.0);
             changed |= toggle_row(
                 ui,

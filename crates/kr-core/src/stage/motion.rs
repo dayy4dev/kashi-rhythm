@@ -111,7 +111,7 @@ impl Stage {
             y: pl.cy + oy,
             alpha: a,
             scale_k: sc,
-            rot_deg: pl.rot_deg,
+            rot_deg: pl.rot_deg * cfg.tilt_rotation,
             tilt_deg: tilt,
             mul: pl.mul,
         }
@@ -159,7 +159,7 @@ impl Stage {
             y: pl.cy,
             alpha: a,
             scale_k: lerp(1.0, 0.88, k),
-            rot_deg: pl.rot_deg,
+            rot_deg: pl.rot_deg * cfg.tilt_rotation,
             tilt_deg: tilt,
             mul: pl.mul,
         }
@@ -200,7 +200,7 @@ impl Stage {
             y: pl.cy - 14.0 * k,
             alpha: a,
             scale_k: 0.88 - 0.06 * k,
-            rot_deg: pl.rot_deg,
+            rot_deg: pl.rot_deg * cfg.tilt_rotation,
             tilt_deg: tilt,
             mul: pl.mul,
         }

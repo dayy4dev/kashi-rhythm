@@ -39,7 +39,7 @@ impl StageRenderer {
         stage: &mut Stage,
     ) {
         let pl = entry.place;
-        let base_transform = entry_matrix(origin, tr, pl.rect.w);
+        let base_transform = entry_matrix(origin, tr, pl.rect.w, cfg.tilt_strength);
 
         if line.text.is_empty() {
             if is_current {

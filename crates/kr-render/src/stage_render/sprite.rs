@@ -11,13 +11,22 @@ use super::CachedSprite;
 use super::helpers::{box_blur_3pass, composite_mask_rgba, dilate_mask};
 use crate::colors::{NEUTRAL_PALETTE, mix_rgb, palette_ramp};
 
-pub(crate) fn entry_matrix(origin: (f32, f32), tr: EntryTransform, block_w: f32) -> Transform {
+pub(crate) fn entry_matrix(
+    origin: (f32, f32),
+    tr: EntryTransform,
+    block_w: f32,
+    tilt_strength: f32,
+) -> Transform {
     let mut t = Transform::identity().pre_translate(tr.x - origin.0, tr.y - origin.1);
-    if tr.tilt_deg.abs() > 0.1 {
+    let strength = tilt_strength.clamp(0.0, 2.0);
+    if tr.tilt_deg.abs() > 0.1 && strength > 0.01 {
         let ang = tr.tilt_deg.abs().to_radians();
-        let depth = (block_w.max(120.0)) * 2.1;
-        let shear = (ang.sin() / depth).copysign(tr.tilt_deg) * 14.0;
-        t = t.pre_concat(Transform::from_row(ang.cos(), 0.0, shear, 1.0, 0.0, 0.0));
+        let sin_a = ang.sin();
+        let w_norm = (320.0 / block_w.max(180.0)).clamp(0.7, 1.15);
+        let sx = (1.0 - (1.0 - ang.cos()) * strength).clamp(0.68, 1.0);
+        let kx = (sin_a * 0.16 * strength).copysign(tr.tilt_deg);
+        let ky = (sin_a * 0.09 * strength * w_norm).copysign(tr.tilt_deg);
+        t = t.pre_concat(Transform::from_row(sx, ky, kx, 1.0, 0.0, 0.0));
     }
     t.pre_rotate(tr.rot_deg)
         .pre_scale(tr.mul * tr.scale_k, tr.mul * tr.scale_k)

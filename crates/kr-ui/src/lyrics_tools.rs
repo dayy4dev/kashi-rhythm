@@ -273,7 +273,7 @@ pub(crate) fn render_lyrics_tools(
                     global_changed |= ui
                         .add(
                             egui::Slider::new(global_offset, -5.0..=5.0)
-                                .step_by(0.1)
+                                .step_by(0.05)
                                 .show_value(false),
                         )
                         .changed();
@@ -283,11 +283,11 @@ pub(crate) fn render_lyrics_tools(
                         global_offset,
                         -5.0,
                         5.0,
-                        1,
+                        2,
                     );
                     global_changed |= ed_changed;
                     if was_reset {
-                        feedback = Some(("Global offset reset to 0.0 s".to_owned(), false));
+                        feedback = Some(("Global offset reset to 0.00 s".to_owned(), false));
                     }
                 });
             });
@@ -322,7 +322,7 @@ pub(crate) fn render_lyrics_tools(
                             &mut state.offset_value,
                             MIN_TRACK_OFFSET_SECS..=MAX_TRACK_OFFSET_SECS,
                         )
-                        .step_by(0.1)
+                        .step_by(0.05)
                         .show_value(false),
                     );
                     let (_, was_reset) = offset_value_editor(

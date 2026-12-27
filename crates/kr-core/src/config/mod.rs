@@ -34,6 +34,8 @@ pub struct Config {
     pub held_style: HeldStyle,
     pub interlude_style: InterludeStyle,
     pub tilt: bool,
+    pub tilt_strength: f32,
+    pub tilt_rotation: f32,
     pub stack: bool,
     pub title_drop: TitleDropMode,
     pub sources_blocked: Vec<String>,
@@ -81,6 +83,8 @@ impl Default for Config {
             held_style: HeldStyle::default(),
             interlude_style: InterludeStyle::default(),
             tilt: true,
+            tilt_strength: 1.0,
+            tilt_rotation: 1.0,
             stack: true,
             title_drop: TitleDropMode::default(),
             sources_blocked: Vec::new(),
@@ -144,6 +148,16 @@ impl Config {
         self.card.opacity = self.card.opacity.clamp(0.35, 1.0);
         self.card.frost = self.card.frost.clamp(0.0, 0.4);
         self.card.duration = self.card.duration.clamp(2.0, 15.0);
+        self.tilt_strength = if self.tilt_strength.is_finite() {
+            self.tilt_strength.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        self.tilt_rotation = if self.tilt_rotation.is_finite() {
+            self.tilt_rotation.clamp(0.0, 2.5)
+        } else {
+            1.0
+        };
         self.screensaver.auto_idle_mins = self.screensaver.auto_idle_mins.min(60);
         self.discord.client_id = self.discord.client_id.trim().to_owned();
     }
@@ -228,6 +242,8 @@ mod tests {
                 duration: 0.5,
                 ..Default::default()
             },
+            tilt_strength: 5.0,
+            tilt_rotation: -1.0,
             translation: TranslationSettings {
                 target: TranslationTarget::from_code("id"),
                 ..Default::default()
@@ -240,6 +256,8 @@ mod tests {
         assert_eq!(cfg.shadow.offset_x, 16);
         assert_eq!(cfg.card.blur_radius, 32);
         assert_eq!(cfg.card.duration, 2.0);
+        assert_eq!(cfg.tilt_strength, 2.0);
+        assert_eq!(cfg.tilt_rotation, 0.0);
         assert_eq!(cfg.translation.target.code(), "id");
     }
 
