@@ -526,7 +526,7 @@ impl Default for CoverCardSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            scale: 1.0,
+            scale: 0.6,
             blur: true,
             blur_radius: 18,
             opacity: 0.78,
