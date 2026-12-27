@@ -8,6 +8,8 @@ use kr_core::updater::{
 
 use crate::theme::{accent_button_sm, danger_text, ghost_button_sm, text_muted, toggle_row};
 
+const CURRENT_RELEASE_NOTES: &str = include_str!("../../../RELEASE_NOTES.md");
+
 enum InstallEvent {
     Progress { downloaded: u64, total: Option<u64> },
     Done(Result<(), String>),
@@ -24,6 +26,8 @@ pub struct UpdatesState {
     status_text: String,
     status_error: bool,
     show_changelog: bool,
+    show_update_prompt: bool,
+    update_prompt_dismissed: bool,
 }
 
 impl Default for UpdatesState {
@@ -39,6 +43,8 @@ impl Default for UpdatesState {
             status_text: format!("Current version: v{CURRENT_VERSION}"),
             status_error: false,
             show_changelog: false,
+            show_update_prompt: false,
+            update_prompt_dismissed: false,
         }
     }
 }
@@ -83,6 +89,9 @@ impl UpdatesState {
                 UpdateStatus::Available(info) => {
                     self.status_text = format!("Update available: {}", info.tag);
                     self.status_error = false;
+                    if !self.update_prompt_dismissed {
+                        self.show_update_prompt = true;
+                    }
                     msg = Some((format!("Update available: {}", info.tag), false));
                     self.available = Some(info);
                 }
@@ -123,6 +132,85 @@ impl UpdatesState {
             }
         }
         msg
+    }
+
+    pub fn handle_escape(&mut self) -> bool {
+        if self.show_changelog {
+            self.show_changelog = false;
+            return true;
+        }
+        if self.show_update_prompt {
+            self.show_update_prompt = false;
+            self.update_prompt_dismissed = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn show_modals(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut open_updates_tab = false;
+        if self.show_update_prompt
+            && !self.show_changelog
+            && let Some(info) = self.available.clone()
+        {
+            match render_update_prompt_modal(ui, &info, self.installing) {
+                UpdatePromptAction::None => {}
+                UpdatePromptAction::Update => {
+                    self.show_update_prompt = false;
+                    self.update_prompt_dismissed = true;
+                    self.start_install(info);
+                    open_updates_tab = true;
+                }
+                UpdatePromptAction::Changelog => {
+                    self.show_changelog = true;
+                }
+                UpdatePromptAction::Later => {
+                    self.show_update_prompt = false;
+                    self.update_prompt_dismissed = true;
+                }
+            }
+        }
+        if self.show_changelog {
+            let (tag, notes) = self.changelog_content();
+            let mut open = self.show_changelog;
+            render_changelog_modal(ui, &tag, &notes, &mut open);
+            self.show_changelog = open;
+        }
+        open_updates_tab
+    }
+
+    fn changelog_content(&self) -> (String, String) {
+        if let Some(info) = &self.available
+            && !info.notes.trim().is_empty()
+        {
+            return (info.tag.clone(), info.notes.clone());
+        }
+        (
+            format!("v{CURRENT_VERSION}"),
+            CURRENT_RELEASE_NOTES.to_owned(),
+        )
+    }
+
+    fn start_install(&mut self, info: ReleaseInfo) {
+        if self.installing || info.asset_url.is_none() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.install_rx = Some(rx);
+        self.installing = true;
+        self.install_progress = Some((0, None));
+        self.status_text = format!("Downloading {}... 0%", info.tag);
+        self.status_error = false;
+        let _ = thread::Builder::new()
+            .name("kr-update-install".to_owned())
+            .spawn(move || {
+                let tx_prog = tx.clone();
+                let res = download_and_install_with_progress(&info, |downloaded, total| {
+                    let _ = tx_prog.send(InstallEvent::Progress { downloaded, total });
+                })
+                .map(|_| ());
+                let _ = tx.send(InstallEvent::Done(res));
+            });
     }
 
     pub fn show(
@@ -176,7 +264,6 @@ impl UpdatesState {
             ui.add_space(10.0);
             let info_clone = info.clone();
             let html_url = info_clone.html_url.clone();
-            let has_notes = !info_clone.notes.trim().is_empty();
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if info_clone.asset_url.is_some()
@@ -194,28 +281,9 @@ impl UpdatesState {
                         .inner
                         .clicked()
                 {
-                    let (tx, rx) = mpsc::channel();
-                    self.install_rx = Some(rx);
-                    self.installing = true;
-                    self.install_progress = Some((0, None));
-                    self.status_text = format!("Downloading {}... 0%", info_clone.tag);
-                    self.status_error = false;
-                    let _ = thread::Builder::new()
-                        .name("kr-update-install".to_owned())
-                        .spawn(move || {
-                            let tx_prog = tx.clone();
-                            let res = download_and_install_with_progress(
-                                &info_clone,
-                                |downloaded, total| {
-                                    let _ =
-                                        tx_prog.send(InstallEvent::Progress { downloaded, total });
-                                },
-                            )
-                            .map(|_| ());
-                            let _ = tx.send(InstallEvent::Done(res));
-                        });
+                    self.start_install(info_clone);
                 }
-                if has_notes && ghost_button_sm(ui, "View Changelog").clicked() {
+                if ghost_button_sm(ui, "View Changelog").clicked() {
                     self.show_changelog = true;
                 }
                 if ghost_button_sm(ui, "Open Release Page").clicked()
@@ -224,11 +292,6 @@ impl UpdatesState {
                     feedback = Some((err, true));
                 }
             });
-            if self.show_changelog && has_notes {
-                let mut open = self.show_changelog;
-                render_changelog_modal(ui, &info.tag, &info.notes, &mut open);
-                self.show_changelog = open;
-            }
         } else {
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
@@ -248,6 +311,9 @@ impl UpdatesState {
                     .clicked()
                 {
                     self.start_check();
+                }
+                if ghost_button_sm(ui, "View Changelog").clicked() {
+                    self.show_changelog = true;
                 }
                 if ghost_button_sm(ui, "Open Releases").clicked()
                     && let Err(err) = open_url(&releases_page_url())
@@ -273,6 +339,8 @@ impl UpdatesState {
                     self.available = Some(mock_release());
                     self.installing = false;
                     self.install_progress = None;
+                    self.update_prompt_dismissed = false;
+                    self.show_update_prompt = true;
                     self.status_text = "Update available: v0.9.9-preview".to_owned();
                     self.status_error = false;
                 }
@@ -383,6 +451,96 @@ fn format_download_status(tag: &str, downloaded: u64, total: Option<u64>) -> Str
     }
 }
 
+enum UpdatePromptAction {
+    None,
+    Update,
+    Changelog,
+    Later,
+}
+
+fn render_update_prompt_modal(
+    ui: &mut egui::Ui,
+    info: &ReleaseInfo,
+    installing: bool,
+) -> UpdatePromptAction {
+    let mut action = UpdatePromptAction::None;
+    let screen = ui.ctx().content_rect();
+    egui::Area::new(egui::Id::unique("kr_update_prompt_backdrop"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ui.ctx(), |ui| {
+            let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+            ui.painter().rect_filled(
+                rect,
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 125),
+            );
+            if resp.clicked() {
+                action = UpdatePromptAction::Later;
+            }
+        });
+
+    let modal_w = (screen.width() - 64.0).clamp(380.0, 440.0);
+    egui::Area::new(egui::Id::unique("kr_update_prompt_dialog"))
+        .order(egui::Order::Tooltip)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(crate::theme::surface_card())
+                .stroke(egui::Stroke::new(1.0, crate::theme::border_hover()))
+                .corner_radius(12.0)
+                .inner_margin(egui::Margin::symmetric(22, 18))
+                .show(ui, |ui| {
+                    ui.set_width(modal_w);
+                    ui.set_max_width(modal_w);
+                    ui.label(
+                        egui::RichText::new(format!("Update available ({})", info.tag))
+                            .size(15.5)
+                            .color(crate::theme::text_primary()),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "A new version of Kashi Rhythm is ready to install (v{CURRENT_VERSION} -> {}).",
+                            info.tag
+                        ))
+                        .size(12.5)
+                        .color(crate::theme::text_secondary()),
+                    );
+                    ui.add_space(16.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if info.asset_url.is_some()
+                            && ui
+                                .add_enabled_ui(!installing, |ui| {
+                                    accent_button_sm(
+                                        ui,
+                                        if installing {
+                                            "Downloading..."
+                                        } else {
+                                            "Update & Restart"
+                                        },
+                                    )
+                                })
+                                .inner
+                                .clicked()
+                        {
+                            action = UpdatePromptAction::Update;
+                        }
+                        if ghost_button_sm(ui, "View Changelog").clicked() {
+                            action = UpdatePromptAction::Changelog;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ghost_button_sm(ui, "Maybe Later").clicked() {
+                                action = UpdatePromptAction::Later;
+                            }
+                        });
+                    });
+                });
+        });
+    action
+}
+
 fn render_changelog_modal(ui: &mut egui::Ui, tag: &str, notes: &str, open: &mut bool) {
     let screen = ui.ctx().content_rect();
     egui::Area::new(egui::Id::unique("kr_changelog_backdrop"))
@@ -399,10 +557,6 @@ fn render_changelog_modal(ui: &mut egui::Ui, tag: &str, notes: &str, open: &mut 
                 *open = false;
             }
         });
-
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        *open = false;
-    }
 
     let modal_w = (screen.width() - 64.0).clamp(360.0, 560.0);
     let max_body_h = (screen.height() - 180.0).clamp(180.0, 420.0);

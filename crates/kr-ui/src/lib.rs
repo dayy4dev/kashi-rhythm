@@ -217,7 +217,7 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !self.updates.handle_escape() {
             if self.confirm_action.is_some() {
                 self.confirm_action = None;
             } else {
@@ -541,6 +541,9 @@ impl eframe::App for SettingsApp {
             });
 
         self.render_confirm_modal(ui);
+        if self.updates.show_modals(ui) {
+            self.tab = Tab::CyberLogs;
+        }
 
         let border = ui.ctx().content_rect();
         ui.ctx()
