@@ -45,6 +45,8 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
 | `kashi-rhythm.exe` | Portable single-file app (no installation needed). |
 | `SHA256SUMS.txt` | Checksums to verify your download has not been modified. |
 
+> **Windows SmartScreen note:** Because Kashi Rhythm is an unsigned open-source app (no paid code-signing certificate), Windows may show *"Windows protected your PC"* on first launch. Click **More info** -> **Run anyway**. You can verify file integrity anytime using `SHA256SUMS.txt`.
+
 ## How to Use
 
 1. **Launch Kashi Rhythm** using the installer shortcut or by opening `kashi-rhythm.exe`. It runs quietly in the background with no main window.

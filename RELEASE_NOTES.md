@@ -6,6 +6,8 @@
 | `kashi-rhythm.exe` | Portable standalone executable (no installer required). |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloaded files. |
 
+> **Windows SmartScreen:** If Windows shows *"Windows protected your PC"*, click **More info** -> **Run anyway**. See the [README](https://github.com/dayy4dev/kashi-rhythm#download) for details.
+
 ## What's New in v0.6.5
 
 ### Highlights
