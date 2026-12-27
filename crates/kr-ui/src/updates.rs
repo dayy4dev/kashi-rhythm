@@ -155,24 +155,21 @@ impl UpdatesState {
         if self.installing
             && let Some((downloaded, total)) = self.install_progress
         {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             if let Some(t) = total.filter(|&n| n > 0) {
                 let frac = (downloaded as f32 / t as f32).clamp(0.0, 1.0);
                 let pct = (frac * 100.0).round() as u32;
-                ui.add(
-                    egui::ProgressBar::new(frac)
-                        .desired_height(10.0)
-                        .text(format!("{pct}%")),
-                );
+                draw_download_progress_bar(ui, frac, &format!("{pct}%"));
             } else {
                 let mb = downloaded as f64 / (1024.0 * 1024.0);
                 ui.add(
                     egui::ProgressBar::new(0.0)
                         .animate(true)
-                        .desired_height(10.0)
+                        .desired_height(20.0)
                         .text(format!("{mb:.1} MB")),
                 );
             }
+            ui.add_space(2.0);
         }
 
         if let Some(info) = &self.available {
@@ -326,6 +323,53 @@ fn mock_release() -> ReleaseInfo {
     }
 }
 
+fn draw_download_progress_bar(ui: &mut egui::Ui, frac: f32, label: &str) {
+    let desired = egui::vec2(ui.available_width().max(120.0), 20.0);
+    let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
+    let radius = rect.height() * 0.5;
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, crate::theme::surface_elevated());
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, crate::theme::border_subtle()),
+        egui::StrokeKind::Inside,
+    );
+
+    let fill_w =
+        (rect.width() * frac.clamp(0.0, 1.0)).max(if frac > 0.0 { rect.height() } else { 0.0 });
+    if fill_w > 0.0 {
+        let fill_rect = egui::Rect::from_min_size(rect.min, egui::vec2(fill_w, rect.height()));
+        painter.rect_filled(fill_rect, radius, crate::theme::text_primary());
+    }
+
+    let font = bold_font_id(11.0);
+    let text_galley =
+        painter.layout_no_wrap(label.to_owned(), font.clone(), crate::theme::bg_base());
+    let pad_x = 9.0;
+    let inside = fill_w >= text_galley.size().x + pad_x * 2.0;
+    let (text_x, text_color) = if inside {
+        (
+            rect.min.x + fill_w - pad_x - text_galley.size().x,
+            crate::theme::bg_base(),
+        )
+    } else {
+        (rect.min.x + fill_w + 8.0, crate::theme::text_primary())
+    };
+    let text_y = rect.center().y - text_galley.size().y * 0.5;
+    painter.text(
+        egui::pos2(text_x, text_y),
+        egui::Align2::LEFT_TOP,
+        label,
+        font,
+        text_color,
+    );
+}
+
+fn bold_font_id(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name("bold".into()))
+}
+
 fn format_download_status(tag: &str, downloaded: u64, total: Option<u64>) -> String {
     let dl_mb = downloaded as f64 / (1024.0 * 1024.0);
     if let Some(t) = total.filter(|&n| n > 0) {
@@ -429,9 +473,35 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
     let head_color = crate::theme::text_primary();
     let muted = text_muted();
 
+    let mut skip_section = false;
     while i < lines.len() {
         let raw = lines[i];
         let trimmed = raw.trim();
+
+        if let Some(rest) = trimmed.strip_prefix("## ") {
+            if rest.trim().eq_ignore_ascii_case("What to Download") {
+                skip_section = true;
+                i += 1;
+                continue;
+            }
+            skip_section = false;
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(strip_inline_md(rest))
+                    .font(bold_font_id(14.5))
+                    .color(head_color),
+            );
+            ui.add_space(4.0);
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with("# ") {
+            skip_section = false;
+        }
+        if skip_section {
+            i += 1;
+            continue;
+        }
 
         if trimmed.is_empty() {
             ui.add_space(6.0);
@@ -443,23 +513,10 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
             ui.add_space(6.0);
             ui.label(
                 egui::RichText::new(strip_inline_md(rest))
-                    .size(13.0)
-                    .strong()
+                    .font(bold_font_id(13.0))
                     .color(head_color),
             );
             ui.add_space(2.0);
-            i += 1;
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("## ") {
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(strip_inline_md(rest))
-                    .size(14.5)
-                    .strong()
-                    .color(head_color),
-            );
-            ui.add_space(4.0);
             i += 1;
             continue;
         }
@@ -467,8 +524,7 @@ fn render_markdown_notes(ui: &mut egui::Ui, notes: &str) {
             ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(strip_inline_md(rest))
-                    .size(15.5)
-                    .strong()
+                    .font(bold_font_id(15.5))
                     .color(head_color),
             );
             ui.add_space(4.0);
@@ -572,7 +628,7 @@ fn inline_markdown_job(
             }
         } else if bold {
             egui::TextFormat {
-                font_id: egui::FontId::proportional(size),
+                font_id: bold_font_id(size),
                 color: head_color,
                 ..Default::default()
             }

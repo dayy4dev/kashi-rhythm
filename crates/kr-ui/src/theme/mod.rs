@@ -85,8 +85,33 @@ fn load_cjk_fallbacks(ctx: &egui::Context) {
         fam.extend(added.iter().cloned());
     }
     if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
-        fam.extend(added);
+        fam.extend(added.iter().cloned());
     }
+    let bold_candidates: &[&str] = if cfg!(windows) {
+        &[
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+        ]
+    } else {
+        &["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+    };
+    let mut bold_chain = Vec::new();
+    for path in bold_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert(
+                "ui_bold".to_owned(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            bold_chain.push("ui_bold".to_owned());
+            break;
+        }
+    }
+    if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional).cloned() {
+        bold_chain.extend(prop);
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("bold".into()), bold_chain);
     ctx.set_fonts(fonts);
 }
 
