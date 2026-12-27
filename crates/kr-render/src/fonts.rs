@@ -9,10 +9,10 @@ pub fn create_font_system() -> cosmic_text::FontSystem {
         r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         r"C:\Windows\Fonts\segoeuii.ttf",
-        // Single CJK fallback per script to keep fontdb memory low.
-        r"C:\Windows\Fonts\YuGothR.ttc",
-        r"C:\Windows\Fonts\malgun.ttf",
-        r"C:\Windows\Fonts\msyh.ttc",
+        // Single bold CJK fallback per script to keep fontdb memory low.
+        r"C:\Windows\Fonts\YuGothB.ttc",
+        r"C:\Windows\Fonts\malgunbd.ttf",
+        r"C:\Windows\Fonts\msyhbd.ttc",
     ];
     #[cfg(not(windows))]
     let candidates = [
