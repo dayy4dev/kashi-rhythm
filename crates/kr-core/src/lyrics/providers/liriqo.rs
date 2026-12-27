@@ -70,11 +70,9 @@ impl LyricsClient {
             .pointer("/metadata/duration")
             .and_then(Value::as_f64)
             .filter(|d| *d > 0.0);
-        let tidied = parsing::add_pauses(parsing::strip_credits(lines, title, artist), 4.0);
+        let tidied = parsing::add_pauses(super::tidy(lines, title, artist), 4.0);
         FetchOutcome {
-            lines: Some(parsing::split_adlibs(parsing::extract_singers(
-                tidied, artist,
-            ))),
+            lines: Some(tidied),
             cacheable: true,
             source: Some("LiriQo".to_owned()),
             duration_secs: found_dur,

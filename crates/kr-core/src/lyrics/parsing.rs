@@ -844,14 +844,16 @@ mod tests {
         let cupid = vec![
             Line::new(1.0, "A hopeless romantic all my life我一生都是浪漫主义者"),
             Line::new(4.0, "Cupid is so dumb丘比特一点也不靠谱"),
+            Line::new(4.5, "You'll find lovers like you and me 像我们这样的伴侣"),
             Line::new(5.0, "寂寞"),
             Line::new(6.0, "Oh why, oh why?"),
         ];
         let cleaned = strip_inline_cjk_translations(cupid);
-        assert_eq!(cleaned.len(), 3);
+        assert_eq!(cleaned.len(), 4);
         assert_eq!(cleaned[0].text, "A hopeless romantic all my life");
         assert_eq!(cleaned[1].text, "Cupid is so dumb");
-        assert_eq!(cleaned[2].text, "Oh why, oh why?");
+        assert_eq!(cleaned[2].text, "You'll find lovers like you and me");
+        assert_eq!(cleaned[3].text, "Oh why, oh why?");
 
         let jpop = vec![
             Line::new(1.0, "Hello world"),
