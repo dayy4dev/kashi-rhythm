@@ -76,9 +76,12 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
             8.0,
             egui::Color32::from_rgba_unmultiplied(0, 0, 0, 60),
         );
-    } else {
+    } else if state.zones.is_empty() {
         painter.text(
-            canvas_rect.center() - egui::vec2(0.0, 18.0),
+            egui::pos2(
+                canvas_rect.center().x,
+                canvas_rect.top() + canvas_rect.height() * 0.28,
+            ),
             egui::Align2::CENTER_CENTER,
             "No screenshot yet. Click Capture Screen or press Ctrl+Alt+E in-game.",
             egui::FontId::proportional(12.5),
@@ -105,25 +108,6 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
         );
         gx += 16.0;
     }
-    let label_galley = painter.layout_no_wrap(
-        "Lyrics stay above this line (Edit mode)".to_owned(),
-        egui::FontId::proportional(10.5),
-        egui::Color32::from_rgb(165, 220, 255),
-    );
-    let badge_pos = egui::pos2(
-        canvas_rect.center().x - label_galley.size().x * 0.5,
-        mid_y - label_galley.size().y - 6.0,
-    );
-    let badge_rect = egui::Rect::from_min_size(
-        badge_pos - egui::vec2(7.0, 2.0),
-        label_galley.size() + egui::vec2(14.0, 4.0),
-    );
-    painter.rect_filled(
-        badge_rect,
-        4.0,
-        egui::Color32::from_rgba_unmultiplied(12, 22, 34, 210),
-    );
-    painter.galley(badge_pos, label_galley, egui::Color32::WHITE);
 
     let ptr_pos = resp.interact_pointer_pos();
     let hover_pos = resp.hover_pos();
@@ -329,6 +313,26 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
             egui::StrokeKind::Inside,
         );
     }
+
+    let label_galley = painter.layout_no_wrap(
+        "Lyrics stay above this line (Edit mode)".to_owned(),
+        egui::FontId::proportional(10.5),
+        egui::Color32::from_rgb(180, 225, 255),
+    );
+    let badge_pos = egui::pos2(
+        canvas_rect.left() + 12.0,
+        mid_y - label_galley.size().y - 6.0,
+    );
+    let badge_rect = egui::Rect::from_min_size(
+        badge_pos - egui::vec2(6.0, 2.0),
+        label_galley.size() + egui::vec2(12.0, 4.0),
+    );
+    painter.rect_filled(
+        badge_rect,
+        4.0,
+        egui::Color32::from_rgba_unmultiplied(12, 22, 34, 220),
+    );
+    painter.galley(badge_pos, label_galley, egui::Color32::WHITE);
 
     CanvasResult {
         changed_now,

@@ -8,8 +8,8 @@ use kr_core::profiles::{ForbiddenZone, GameProfile, ProfileStore, capture_path};
 
 use self::canvas::{CanvasState, DragMode, MIN_ZONE_SIZE, draw_canvas, round3};
 use crate::theme::{
-    accent_button_sm, border_subtle, ghost_button_sm, kbd_badge, surface_elevated, text_muted,
-    text_primary, text_secondary, warn,
+    accent_button_sm, border_subtle, danger_text, ghost_button_sm, kbd_badge, surface_elevated,
+    text_muted, text_primary, text_secondary, warn,
 };
 
 const MAX_UNDO: usize = 20;
@@ -220,10 +220,10 @@ impl ZoneEditorState {
 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            ui.label("App / Profile:");
+            ui.label("App:");
             egui::ComboBox::from_id_salt("zone_profile_select")
                 .selected_text(current_label)
-                .width(240.0)
+                .width(220.0)
                 .show_ui(ui, |ui| {
                     for (key, label) in &keys {
                         if ui
@@ -236,6 +236,37 @@ impl ZoneEditorState {
                         }
                     }
                 });
+            let apps_resp = egui::ComboBox::from_id_salt("zone_pick_running")
+                .selected_text("Pick Running App")
+                .width(145.0)
+                .show_ui(ui, |ui| {
+                    if self.running_apps.is_empty() {
+                        ui.label(
+                            egui::RichText::new("No apps detected")
+                                .size(11.5)
+                                .color(text_muted()),
+                        );
+                    }
+                    let apps = self.running_apps.clone();
+                    for (exe, title) in apps {
+                        let short = if title.chars().count() > 28 {
+                            let s: String = title.chars().take(27).collect();
+                            format!("{s}...")
+                        } else {
+                            title
+                        };
+                        if ui
+                            .selectable_label(false, format!("{short} ({exe})"))
+                            .clicked()
+                            && let Some(msg) = self.select_or_create_exe(&exe, profiles_path)
+                        {
+                            out.status = Some(msg);
+                        }
+                    }
+                });
+            if apps_resp.response.clicked() {
+                self.running_apps = kr_platform::current_platform().running_apps();
+            }
             if self.is_custom_profile() && ghost_button_sm(ui, "Delete Profile").clicked() {
                 let removed = self.selected_key.clone();
                 self.profiles.jeux.remove(&removed);
@@ -284,46 +315,10 @@ impl ZoneEditorState {
                 self.selected_zone = None;
                 need_save = true;
             }
-        });
-
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-            let apps_resp = egui::ComboBox::from_id_salt("zone_pick_running")
-                .selected_text("Pick Running App")
-                .width(150.0)
-                .show_ui(ui, |ui| {
-                    if self.running_apps.is_empty() {
-                        ui.label(
-                            egui::RichText::new("No apps detected")
-                                .size(11.5)
-                                .color(text_muted()),
-                        );
-                    }
-                    let apps = self.running_apps.clone();
-                    for (exe, title) in apps {
-                        let short = if title.chars().count() > 28 {
-                            let s: String = title.chars().take(27).collect();
-                            format!("{s}...")
-                        } else {
-                            title
-                        };
-                        if ui
-                            .selectable_label(false, format!("{short} ({exe})"))
-                            .clicked()
-                            && let Some(msg) = self.select_or_create_exe(&exe, profiles_path)
-                        {
-                            out.status = Some(msg);
-                        }
-                    }
-                });
-            if apps_resp.response.clicked() {
-                self.running_apps = kr_platform::current_platform().running_apps();
-            }
-            ui.add_space(4.0);
+            ui.add_space(8.0);
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_exe)
-                    .desired_width(140.0)
+                    .desired_width(130.0)
                     .margin(egui::Margin::symmetric(8, 5))
                     .hint_text("MyGame.exe"),
             );
@@ -434,51 +429,15 @@ impl ZoneEditorState {
         if !zones_snapshot.is_empty() {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 5.0);
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                 for (i, name) in zones_snapshot.iter().enumerate() {
                     let is_sel = sel == Some(i);
-                    let fill = if is_sel {
-                        text_primary()
-                    } else {
-                        surface_elevated()
-                    };
-                    let fg = if is_sel {
-                        crate::theme::bg_base()
-                    } else {
-                        text_secondary()
-                    };
-                    egui::Frame::new()
-                        .fill(fill)
-                        .stroke(egui::Stroke::new(1.0, border_subtle()))
-                        .corner_radius(999.0)
-                        .inner_margin(egui::Margin::symmetric(10, 4))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                if ui
-                                    .add(
-                                        egui::Label::new(
-                                            egui::RichText::new(name).size(11.5).color(fg),
-                                        )
-                                        .sense(egui::Sense::click()),
-                                    )
-                                    .clicked()
-                                {
-                                    sel = Some(i);
-                                }
-                                if ui
-                                    .add(
-                                        egui::Label::new(
-                                            egui::RichText::new("x").size(11.0).color(fg),
-                                        )
-                                        .sense(egui::Sense::click()),
-                                    )
-                                    .clicked()
-                                {
-                                    delete_idx = Some(i);
-                                }
-                            });
-                        });
+                    let (clicked, deleted) = draw_zone_chip(ui, name, is_sel);
+                    if deleted {
+                        delete_idx = Some(i);
+                    } else if clicked {
+                        sel = Some(i);
+                    }
                 }
             });
         }
@@ -502,19 +461,8 @@ impl ZoneEditorState {
                     delete_idx = Some(idx);
                 }
             });
-            ui.add_space(4.0);
-            let header = if adv_open {
-                "Hide Advanced (% position & size)"
-            } else {
-                "Advanced (% position & size)"
-            };
-            if ui
-                .add(
-                    egui::Label::new(egui::RichText::new(header).size(11.5).color(text_muted()))
-                        .sense(egui::Sense::click()),
-                )
-                .clicked()
-            {
+            ui.add_space(6.0);
+            if advanced_toggle_header(ui, adv_open) {
                 adv_open = !adv_open;
             }
             if adv_open {
@@ -634,4 +582,138 @@ impl ZoneEditorState {
             Err(err) => format!("Capture failed: {err}"),
         }
     }
+}
+
+fn draw_zone_chip(ui: &mut egui::Ui, name: &str, selected: bool) -> (bool, bool) {
+    let font = egui::FontId::proportional(11.5);
+    let galley = ui.painter().layout_no_wrap(
+        name.to_owned(),
+        font,
+        if selected {
+            crate::theme::bg_base()
+        } else {
+            text_secondary()
+        },
+    );
+    let pad_l = 11.0;
+    let pad_r = 6.0;
+    let gap = 5.0;
+    let del_size = 16.0;
+    let h = 24.0;
+    let w = pad_l + galley.size().x + gap + del_size + pad_r;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    let del_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - pad_r - del_size * 0.5, rect.center().y),
+        egui::vec2(del_size, del_size),
+    );
+    let ptr = resp.hover_pos();
+    let hover_del = ptr.is_some_and(|p| del_rect.expand(2.0).contains(p));
+    let hover_chip = resp.hovered();
+    if hover_chip {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    let fill = if selected {
+        text_primary()
+    } else if hover_chip && !hover_del {
+        crate::theme::nav_hover()
+    } else {
+        surface_elevated()
+    };
+    let fg = if selected {
+        crate::theme::bg_base()
+    } else {
+        text_secondary()
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, h * 0.5, fill);
+    painter.rect_stroke(
+        rect,
+        h * 0.5,
+        egui::Stroke::new(1.0, border_subtle()),
+        egui::StrokeKind::Inside,
+    );
+    let text_pos = egui::pos2(rect.left() + pad_l, rect.center().y - galley.size().y * 0.5);
+    painter.galley(text_pos, galley, fg);
+
+    let x_color = if hover_del {
+        painter.circle_filled(
+            del_rect.center(),
+            del_size * 0.48,
+            egui::Color32::from_rgba_unmultiplied(235, 80, 80, if selected { 45 } else { 55 }),
+        );
+        danger_text()
+    } else if selected {
+        fg.linear_multiply(0.75)
+    } else {
+        text_muted()
+    };
+    let c = del_rect.center();
+    let r = 3.2;
+    let stroke = egui::Stroke::new(1.4, x_color);
+    painter.line_segment(
+        [egui::pos2(c.x - r, c.y - r), egui::pos2(c.x + r, c.y + r)],
+        stroke,
+    );
+    painter.line_segment(
+        [egui::pos2(c.x + r, c.y - r), egui::pos2(c.x - r, c.y + r)],
+        stroke,
+    );
+
+    if resp.clicked() {
+        let on_del = resp
+            .interact_pointer_pos()
+            .is_some_and(|p| del_rect.expand(3.0).contains(p));
+        if on_del {
+            return (false, true);
+        }
+        return (true, false);
+    }
+    (false, false)
+}
+
+fn advanced_toggle_header(ui: &mut egui::Ui, open: bool) -> bool {
+    let label = "Advanced (% position & size)";
+    let font = egui::FontId::proportional(11.5);
+    let color = text_muted();
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let arrow_w = 12.0;
+    let h = galley.size().y.max(18.0);
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(arrow_w + 4.0 + galley.size().x, h),
+        egui::Sense::click(),
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let fg = if resp.hovered() {
+        text_primary()
+    } else {
+        color
+    };
+    let ac = egui::pos2(rect.left() + 5.0, rect.center().y);
+    let pts = if open {
+        vec![
+            egui::pos2(ac.x - 4.0, ac.y - 2.0),
+            egui::pos2(ac.x + 4.0, ac.y - 2.0),
+            egui::pos2(ac.x, ac.y + 3.0),
+        ]
+    } else {
+        vec![
+            egui::pos2(ac.x - 2.0, ac.y - 4.0),
+            egui::pos2(ac.x + 3.0, ac.y),
+            egui::pos2(ac.x - 2.0, ac.y + 4.0),
+        ]
+    };
+    ui.painter()
+        .add(egui::Shape::convex_polygon(pts, fg, egui::Stroke::NONE));
+    ui.painter().galley(
+        egui::pos2(
+            rect.left() + arrow_w + 4.0,
+            rect.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        fg,
+    );
+    resp.clicked()
 }
