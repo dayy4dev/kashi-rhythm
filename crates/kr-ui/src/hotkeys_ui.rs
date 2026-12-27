@@ -276,8 +276,9 @@ pub(crate) fn render_hotkeys_card(
             }
 
             if !overrides.is_empty() {
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     if ghost_button_sm(ui, "Reset All Shortcuts").clicked() {
                         overrides.clear();
                         state.recording_id = None;
