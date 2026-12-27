@@ -1,19 +1,24 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Modifiers};
 use kr_core::ipc::read_hotkey_conflicts;
 use kr_platform::traits::default_hotkeys;
 
 use crate::theme::{
-    accent_button_sm, danger_text, ghost_button_sm, kbd_badge, section_card_with_desc, text_muted,
-    text_primary, text_secondary, warn,
+    accent_button_sm, danger_ghost_button_sm, danger_text, ghost_button_sm, kbd_badge,
+    section_card_with_desc, text_muted, text_primary, text_secondary, warn,
 };
+
+const RESET_CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub(crate) struct HotkeysUiState {
     pub(crate) recording_id: Option<String>,
     pub(crate) error: Option<String>,
+    pending_reset_id: Option<(String, Instant)>,
+    pending_reset_all: Option<Instant>,
 }
 
 fn hotkey_label(id: &str) -> &'static str {
@@ -22,8 +27,8 @@ fn hotkey_label(id: &str) -> &'static str {
         "mode" => "Cycle display mode",
         "color" => "Toggle album / white color",
         "style" => "Cycle animation style",
-        "earlier" => "Timing offset -0.2 s",
-        "later" => "Timing offset +0.2 s",
+        "earlier" => "Track offset +0.25 s (earlier)",
+        "later" => "Track offset -0.25 s (later)",
         "zones" => "Show game deadzones",
         "capture" => "Capture game screenshot",
         "screensaver" => "Toggle Screen Saver",
@@ -148,6 +153,21 @@ pub(crate) fn render_hotkeys_card(
     let mut changed = false;
     let defaults = default_hotkeys();
 
+    if let Some((_, at)) = &state.pending_reset_id {
+        if at.elapsed() >= RESET_CONFIRM_TIMEOUT {
+            state.pending_reset_id = None;
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
+    }
+    if let Some(at) = state.pending_reset_all {
+        if at.elapsed() >= RESET_CONFIRM_TIMEOUT {
+            state.pending_reset_all = None;
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
     if let Some(rec_id) = state.recording_id.clone() {
         let mut captured: Option<Result<String, String>> = None;
         let mut cancelled = false;
@@ -235,7 +255,7 @@ pub(crate) fn render_hotkeys_card(
                 let is_recording = state.recording_id.as_deref() == Some(binding.id.as_str());
 
                 ui.horizontal(|ui| {
-                    let left_w = (ui.available_width() - 210.0).max(140.0);
+                    let left_w = (ui.available_width() - 235.0).max(140.0);
                     ui.allocate_ui_with_layout(
                         egui::vec2(left_w, 0.0),
                         egui::Layout::left_to_right(egui::Align::Center),
@@ -261,16 +281,33 @@ pub(crate) fn render_hotkeys_card(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
+                        let confirming_reset = state
+                            .pending_reset_id
+                            .as_ref()
+                            .is_some_and(|(id, _)| id == &binding.id);
                         let reset_clicked = ui
-                            .add_enabled_ui(is_custom, |ui| ghost_button_sm(ui, "Reset").clicked())
+                            .add_enabled_ui(is_custom, |ui| {
+                                if confirming_reset {
+                                    danger_ghost_button_sm(ui, "Confirm?").clicked()
+                                } else {
+                                    ghost_button_sm(ui, "Reset").clicked()
+                                }
+                            })
                             .inner;
                         if reset_clicked {
-                            overrides.remove(&binding.id);
-                            if is_recording {
-                                state.recording_id = None;
+                            if confirming_reset {
+                                overrides.remove(&binding.id);
+                                if is_recording {
+                                    state.recording_id = None;
+                                }
+                                state.pending_reset_id = None;
+                                state.error = None;
+                                changed = true;
+                            } else {
+                                state.pending_reset_id = Some((binding.id.clone(), Instant::now()));
+                                state.pending_reset_all = None;
+                                ui.ctx().request_repaint_after(RESET_CONFIRM_TIMEOUT);
                             }
-                            state.error = None;
-                            changed = true;
                         }
                         if is_recording {
                             if accent_button_sm(ui, "Press keys...").clicked() {
@@ -279,6 +316,8 @@ pub(crate) fn render_hotkeys_card(
                             }
                         } else if ghost_button_sm(ui, "Edit").clicked() {
                             state.recording_id = Some(binding.id.clone());
+                            state.pending_reset_id = None;
+                            state.pending_reset_all = None;
                             state.error = None;
                         }
                         kbd_badge(ui, &current);
@@ -291,16 +330,38 @@ pub(crate) fn render_hotkeys_card(
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    if ghost_button_sm(ui, "Reset All Shortcuts").clicked() {
-                        overrides.clear();
-                        state.recording_id = None;
-                        state.error = None;
-                        changed = true;
+                    let confirming_all = state.pending_reset_all.is_some();
+                    let reset_all_clicked = if confirming_all {
+                        danger_ghost_button_sm(ui, "Confirm Reset All?").clicked()
+                    } else {
+                        ghost_button_sm(ui, "Reset All Shortcuts").clicked()
+                    };
+                    if reset_all_clicked {
+                        if confirming_all {
+                            overrides.clear();
+                            state.recording_id = None;
+                            state.pending_reset_id = None;
+                            state.pending_reset_all = None;
+                            state.error = None;
+                            changed = true;
+                        } else {
+                            state.pending_reset_all = Some(Instant::now());
+                            state.pending_reset_id = None;
+                            ui.ctx().request_repaint_after(RESET_CONFIRM_TIMEOUT);
+                        }
                     }
                     ui.label(
-                        egui::RichText::new("Restores default Ctrl+Alt bindings.")
-                            .size(11.5)
-                            .color(text_muted()),
+                        egui::RichText::new(if confirming_all {
+                            "Click again to confirm."
+                        } else {
+                            "Restores default Ctrl+Alt bindings."
+                        })
+                        .size(11.5)
+                        .color(if confirming_all {
+                            danger_text()
+                        } else {
+                            text_muted()
+                        }),
                     );
                 });
             }

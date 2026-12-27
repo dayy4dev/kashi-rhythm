@@ -110,13 +110,13 @@ pub(crate) fn handle_hotkey(
             *needs_redraw = true;
         }
         "earlier" => {
-            cfg.offset += 0.2;
-            stage.toast(format!("Offset: {:+.1}s", cfg.offset), now_secs);
+            cfg.offset += 0.25;
+            stage.toast(format!("Offset: {:+.2}s", cfg.offset), now_secs);
             *needs_redraw = true;
         }
         "later" => {
-            cfg.offset -= 0.2;
-            stage.toast(format!("Offset: {:+.1}s", cfg.offset), now_secs);
+            cfg.offset -= 0.25;
+            stage.toast(format!("Offset: {:+.2}s", cfg.offset), now_secs);
             *needs_redraw = true;
         }
         "zones" => {

@@ -2,13 +2,14 @@ use std::fs;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use egui::{Margin, Stroke};
 use kr_core::ipc::{TrackSyncInfo, read_track_sync, send_reload_signal, write_track_sync};
 use kr_core::lyrics::cache::{cache_path, cache_save_meta};
 use kr_core::lyrics::offsets::{
     MAX_TRACK_OFFSET_SECS, MIN_TRACK_OFFSET_SECS, get_track_offset, set_track_offset,
+    track_offsets_path,
 };
 use kr_core::lyrics::providers::{LyricCandidate, LyricsClient, has_word_timings};
 
@@ -40,6 +41,7 @@ pub(crate) struct LyricsToolsState {
     sync_info: Option<TrackSyncInfo>,
     sync_line_idx: usize,
     last_sync_poll: Option<Instant>,
+    last_offsets_mtime: Option<SystemTime>,
     rx: Option<Receiver<SearchMessage>>,
 }
 
@@ -51,6 +53,9 @@ impl LyricsToolsState {
             self.last_track_key = key;
             self.sync_line_idx = 0;
             self.last_sync_poll = None;
+            self.last_offsets_mtime = fs::metadata(track_offsets_path(data_dir))
+                .ok()
+                .and_then(|m| m.modified().ok());
             if title.trim().is_empty() {
                 self.offset_value = 0.0;
                 self.sync_info = None;
@@ -68,9 +73,16 @@ impl LyricsToolsState {
         if !title.trim().is_empty()
             && self
                 .last_sync_poll
-                .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(800))
         {
             self.last_sync_poll = Some(Instant::now());
+            let cur_mtime = fs::metadata(track_offsets_path(data_dir))
+                .ok()
+                .and_then(|m| m.modified().ok());
+            if cur_mtime != self.last_offsets_mtime {
+                self.last_offsets_mtime = cur_mtime;
+                self.offset_value = get_track_offset(data_dir, title, artist);
+            }
             self.sync_info = read_track_sync(data_dir).filter(|info| {
                 info.title.trim().eq_ignore_ascii_case(title.trim())
                     && info.artist.trim().eq_ignore_ascii_case(artist.trim())
