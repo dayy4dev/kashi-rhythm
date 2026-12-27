@@ -42,6 +42,8 @@ pub(crate) fn spawn_media_worker(
             let mut site_guard = SiteGuard::new(bg_cfg.sites_off.clone(), bg_cfg.sites_other);
             let mut cached_lines: Vec<Line> = Vec::new();
             let mut cached_cover: Option<Vec<u8>> = None;
+            let mut cover_retries: u8 = 0;
+            let mut last_cover_retry = Instant::now() - Duration::from_secs(10);
             let mut last_sources_poll = Instant::now() - Duration::from_secs(10);
             let mut cached_sources: Vec<String> = Vec::new();
 
@@ -81,6 +83,7 @@ pub(crate) fn spawn_media_worker(
                 let sources = cached_sources.clone();
                 let read_at = Instant::now();
                 let mut rev_bump = false;
+                let mut cover_rev_bump = false;
                 let mut upgrade_target: Option<(NowPlaying, String, bool)> = None;
 
                 if let Some(ref np) = track {
@@ -92,6 +95,8 @@ pub(crate) fn spawn_media_worker(
                             // Clear old lyrics immediately so the previous song never lingers during fetch.
                             cached_lines.clear();
                             cached_cover = session.cover_bytes(&bg_cfg.sources_blocked);
+                            cover_retries = 0;
+                            last_cover_retry = Instant::now();
                             if let Ok(mut guard) = media_state_bg.lock() {
                                 guard.track = Some(np.clone());
                                 guard.track_at = read_at;
@@ -109,11 +114,22 @@ pub(crate) fn spawn_media_worker(
                             upgrade_target = Some((np.clone(), key, !cached_lines.is_empty()));
                         }
                         rev_bump = true;
+                    } else if cached_cover.is_none()
+                        && cover_retries < 5
+                        && last_cover_retry.elapsed() >= Duration::from_secs(2)
+                    {
+                        cover_retries += 1;
+                        last_cover_retry = Instant::now();
+                        if let Some(bytes) = session.cover_bytes(&bg_cfg.sources_blocked) {
+                            cached_cover = Some(bytes);
+                            cover_rev_bump = true;
+                        }
                     }
                 } else if !last_key.is_empty() {
                     last_key.clear();
                     cached_lines.clear();
                     cached_cover = None;
+                    cover_retries = 0;
                     rev_bump = true;
                 }
 
@@ -126,6 +142,9 @@ pub(crate) fn spawn_media_worker(
                         guard.cover_bytes = cached_cover.clone();
                         guard.cover_revision += 1;
                         guard.track_revision += 1;
+                    } else if cover_rev_bump {
+                        guard.cover_bytes = cached_cover.clone();
+                        guard.cover_revision += 1;
                     }
                 }
                 if let Some((up_track, up_key, had_lines)) = upgrade_target {
