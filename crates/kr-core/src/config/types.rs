@@ -200,10 +200,10 @@ impl AnimationStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HeldStyle {
-    #[default]
     Kinetic,
     Float,
     Glow,
+    #[default]
     Stretch,
     Shimmer,
     Wave,
@@ -238,10 +238,10 @@ impl HeldStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InterludeStyle {
-    #[default]
     Dots,
     CountdownRing,
     Waveform,
+    #[default]
     Spectrum,
     Spark,
 }
@@ -270,9 +270,9 @@ impl InterludeStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TitleDropMode {
-    #[default]
     Always,
     Desktop,
+    #[default]
     Never,
 }
 
@@ -470,7 +470,7 @@ pub struct RomajiSettings {
 impl Default for RomajiSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             japanese: true,
             korean: true,
             scale: 0.32,
@@ -540,10 +540,10 @@ impl Default for CoverCardSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScreensaverBgMode {
-    #[default]
     Solid,
     Gradient,
     Cover,
+    #[default]
     Vinyl,
 }
 
@@ -632,7 +632,7 @@ pub struct ScreensaverSettings {
 impl Default for ScreensaverSettings {
     fn default() -> Self {
         Self {
-            bg_mode: ScreensaverBgMode::Solid,
+            bg_mode: ScreensaverBgMode::Vinyl,
             bg_color: RgbColor {
                 r: 0x0A,
                 g: 0x0A,
@@ -640,7 +640,7 @@ impl Default for ScreensaverSettings {
             },
             monitor: String::new(),
             font_scale: 1.15,
-            beat_pulse: true,
+            beat_pulse: false,
             start_fullscreen: true,
             hide_cursor: true,
             oled_drift: false,

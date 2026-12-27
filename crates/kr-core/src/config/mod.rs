@@ -69,7 +69,7 @@ impl Default for Config {
             text_color: RgbColor::WHITE,
             font: "Segoe UI Variable Display".to_owned(),
             style: AnimationStyle::default(),
-            scale: 1.0,
+            scale: 0.7,
             offset: 0.0,
             lang: "en".to_owned(),
             liriqo: true,
