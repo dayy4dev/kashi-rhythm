@@ -473,8 +473,10 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
         let resp = ui.add(
             egui::TextEdit::singleline(&mut draft)
                 .desired_width(74.0)
+                .min_size(egui::vec2(74.0, 22.0))
+                .align(egui::Align2::CENTER_CENTER)
                 .font(egui::FontId::monospace(11.5))
-                .margin(egui::Margin::symmetric(8, 4)),
+                .margin(egui::Margin::symmetric(8, 0)),
         );
         if resp.changed() {
             let trimmed = draft.trim();

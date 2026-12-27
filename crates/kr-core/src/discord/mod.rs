@@ -30,7 +30,7 @@ pub const COVER_CACHE_MAX: usize = 128;
 const DEEZER_SEARCH_URL: &str = "https://api.deezer.com/search";
 const ITUNES_SEARCH_URL: &str = "https://itunes.apple.com/search";
 const ODESLI_LINKS_URL: &str = "https://api.song.link/v1-alpha.1/links";
-const COVER_USER_AGENT: &str = "KashiRhythm/0.6.4 (https://github.com/dayy4dev/kashi-rhythm)";
+const COVER_USER_AGENT: &str = "KashiRhythm/0.6.5 (https://github.com/dayy4dev/kashi-rhythm)";
 const COVER_TIMEOUT_SECS: u64 = 5;
 
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);

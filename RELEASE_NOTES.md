@@ -2,21 +2,20 @@
 
 | File | Description |
 | :--- | :--- |
-| **`KashiRhythm-Setup-v0.6.4.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
+| **`KashiRhythm-Setup-v0.6.5.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
 | `kashi-rhythm.exe` | Portable standalone executable (no installer required). |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloaded files. |
 
-## What's New in v0.6.4
+## What's New in v0.6.5
 
 ### Highlights
-- **Overhauled Game Zones UX**: Streamlined 3-step toolbar, **Pick Running App** dropdown, inline profile renaming (keeping `.exe` unchanged), confirmation modals for **Delete Profile** and **Clear All**, auto-save on every change, quick HUD corner presets, wrapping zone chips with red hover delete icons, `Delete`/`Backspace` removal, and collapsible percentage-based **Advanced** controls with chevron indicators.
-- **Allow bottom half in Edit mode**: New toggle letting Edit mode place lyrics below the midpoint line, with a live preview guide line matching the active boundary.
-- **Focused `Ctrl+Z` / `Ctrl+Y` Undo & Redo**: Native undo/redo across Settings and Game Zones that only triggers when the Settings window is focused and no text field is active.
-- **Update Prompt Modal & Always-Visible Changelog**: Opening Settings now displays a clean update notification modal (`Update & Restart`, `View Changelog`, `Maybe Later`). The **View Changelog** button is always visible and falls back to the installed version's release notes offline.
+- **Direct Discord Song Links via Odesli**: Listening on Spotify, YouTube Music, or YouTube now resolves direct song URLs (`open.spotify.com/track/...`, `music.youtube.com/watch?v=...`) lazily and caches them in memory, with automatic fallback to search links if unavailable.
+- **Tighter Beat Detection**: Focused kick/bass detection band (`40-105 Hz`), longer refractory period (`0.36s`), stricter flux threshold, and relative energy filtering so beat-reactive effects stay locked to real bass/kick hits.
+- **Lower Memory Footprint**: Trimmed duplicate CJK font fallbacks, lowered sprite cache cap (`96 -> 32`), and added Windows working-set trimming when closing **Kashi Rhythm Stage**.
+- **Direct Hex Editing in Color Pickers**: Every color picker in Settings now includes a vertically centered editable hex input (`#RRGGBB` or `RRGGBB`).
+- **Updated First-Run Defaults**: Tuned out-of-the-box defaults (`scale: 0.7`, `held_style: stretch`, `interlude_style: spectrum`, `title_drop: never`, `depth: on / 2 / #616280`, `romaji: on`, `card_scale: 0.6`, `screensaver_bg_mode: vinyl`, `screensaver_beat_pulse: off`).
 
-### Fixes & Polish
-- Refined download progress bar height (`20px`) with percentage text following the filled bar edge.
-- Added **Segoe UI Semibold** font family for crisp inline bold emphasis while keeping modal and section headings regular weight.
-- Updated application icon artwork across PNG and multi-size ICO assets.
+### Fixes
+- **Late SMTC Cover Art Retry**: Media worker now retries fetching album thumbnails every 2 seconds (up to 5 attempts) when players like Spotify publish track metadata before cover art is ready.
 
-**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.6.3...v0.6.4
+**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.6.4...v0.6.5
