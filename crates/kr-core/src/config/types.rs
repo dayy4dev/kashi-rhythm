@@ -589,7 +589,7 @@ pub struct DiscordSettings {
 impl Default for DiscordSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             client_id: String::new(),
             show_cover: true,
             show_small_image: true,

@@ -53,6 +53,7 @@ pub struct Config {
     pub screensaver: ScreensaverSettings,
     pub discord: DiscordSettings,
     pub hotkeys: BTreeMap<String, String>,
+    pub discord_default_migrated: bool,
 }
 
 impl Default for Config {
@@ -99,6 +100,7 @@ impl Default for Config {
             screensaver: ScreensaverSettings::default(),
             discord: DiscordSettings::default(),
             hotkeys: BTreeMap::new(),
+            discord_default_migrated: true,
         }
     }
 }
@@ -158,9 +160,15 @@ impl Config {
 
     /// Loads `config.json` from `path`, returning defaults if missing or unreadable.
     pub fn load_from_path(path: &Path) -> Self {
-        fs::read_to_string(path)
+        let mut cfg = fs::read_to_string(path)
             .map(|text| Self::from_json_lossy(&text))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if !cfg.discord_default_migrated {
+            cfg.discord.enabled = true;
+            cfg.discord_default_migrated = true;
+            let _ = cfg.save_atomic(path);
+        }
+        cfg
     }
 
     /// Writes `config.json` atomically via a sibling `.tmp` file and rename.
@@ -270,7 +278,7 @@ mod tests {
     #[test]
     fn round_trips_discord_settings() {
         let mut cfg = Config::default();
-        assert!(!cfg.discord.enabled);
+        assert!(cfg.discord.enabled);
         assert_eq!(cfg.discord.effective_client_id(), DEFAULT_DISCORD_APP_ID);
 
         cfg.discord.enabled = true;

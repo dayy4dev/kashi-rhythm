@@ -1,9 +1,10 @@
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CreateFontW, CreatePen, CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS,
-    DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, FONT_CLIP_PRECISION,
-    FONT_OUTPUT_PRECISION, FW_NORMAL, FW_SEMIBOLD, FillRect, HFONT, LineTo, MoveToEx, PS_SOLID,
-    RoundRect, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BitBlt, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+    CreateSolidBrush, DEFAULT_CHARSET, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE,
+    DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION,
+    FW_NORMAL, FW_SEMIBOLD, FillRect, HFONT, LineTo, MoveToEx, PS_SOLID, RoundRect, SRCCOPY,
+    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
@@ -79,6 +80,19 @@ fn make_font(height_px: i32, semibold: bool) -> HFONT {
 }
 
 pub(super) fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, st: &PopupState) {
+    unsafe {
+        let mem_dc = CreateCompatibleDC(Some(hdc));
+        let mem_bmp = CreateCompatibleBitmap(hdc, st.width, st.height);
+        let old_bmp = SelectObject(mem_dc, mem_bmp.into());
+        paint_popup_inner(mem_dc, st);
+        let _ = BitBlt(hdc, 0, 0, st.width, st.height, Some(mem_dc), 0, 0, SRCCOPY);
+        SelectObject(mem_dc, old_bmp);
+        let _ = DeleteObject(mem_bmp.into());
+        let _ = DeleteDC(mem_dc);
+    }
+}
+
+fn paint_popup_inner(hdc: windows::Win32::Graphics::Gdi::HDC, st: &PopupState) {
     let pal = Palette::for_theme(st.dark);
     let scale = st.scale;
     let pad_x = (14.0 * scale).round() as i32;

@@ -10,6 +10,7 @@ mod preview;
 mod tabs;
 mod theme;
 mod title_bar;
+mod uninstall;
 pub mod updates;
 pub mod zone_editor;
 
@@ -85,6 +86,7 @@ pub(crate) struct SettingsApp {
     pub(crate) hotkeys_ui: hotkeys_ui::HotkeysUiState,
     pub(crate) discord_icon_draft: String,
     pub(crate) updates: updates::UpdatesState,
+    uninstall: uninstall::UninstallState,
     now_playing: now_playing::NowPlayingCard,
     notch_preview: preview::LiveNotchPreview,
     text_fx_preview: preview::LiveTextFxPreview,
@@ -152,6 +154,7 @@ impl SettingsApp {
             hotkeys_ui: hotkeys_ui::HotkeysUiState::default(),
             discord_icon_draft,
             updates,
+            uninstall: uninstall::UninstallState::default(),
             now_playing,
             notch_preview: preview::LiveNotchPreview::new(),
             text_fx_preview: preview::LiveTextFxPreview::new(),
@@ -293,7 +296,10 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !self.updates.handle_escape() {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape))
+            && !self.updates.handle_escape()
+            && !self.uninstall.handle_escape()
+        {
             if self.confirm_action.is_some() {
                 self.confirm_action = None;
             } else {
@@ -619,6 +625,8 @@ impl eframe::App for SettingsApp {
                                                     Some(ConfirmAction::ClearLogs);
                                             }
                                         });
+                                        ui.add_space(14.0);
+                                        self.uninstall.show_card(ui);
                                     }
                                 }
                                 ui.add_space(24.0);
@@ -632,6 +640,10 @@ impl eframe::App for SettingsApp {
         self.render_confirm_modal(ui);
         if self.updates.show_modals(ui) {
             self.tab = Tab::CyberLogs;
+        }
+        if let Some(err) = self.uninstall.show_modal(ui, &self.data_dir) {
+            self.status = err;
+            self.status_error = true;
         }
 
         let border = ui.ctx().content_rect();

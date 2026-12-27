@@ -45,3 +45,45 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function HasParamFlag(const Flag: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), Flag) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+  RemoveData: Boolean;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  DataDir := ExpandConstant('{userappdata}\KashiRhythm');
+  if not DirExists(DataDir) then
+    Exit;
+
+  if HasParamFlag('/REMOVE_DATA=1') then
+    RemoveData := True
+  else if HasParamFlag('/KEEP_DATA=1') then
+    RemoveData := False
+  else
+    RemoveData := (MsgBox(
+      'Also remove your saved Kashi Rhythm settings, presets, caches, and logs?' + #13#10 + DataDir,
+      mbConfirmation,
+      MB_YESNO or MB_DEFBUTTON2
+    ) = IDYES);
+
+  if RemoveData then
+    DelTree(DataDir, True, True, True);
+end;

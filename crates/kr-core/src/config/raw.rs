@@ -106,6 +106,8 @@ pub(super) struct RawConfig {
     discord_clear_on_pause: bool,
     discord_hidden_sites: Vec<String>,
     hotkeys: BTreeMap<String, String>,
+    #[serde(default)]
+    discord_default_migrated: bool,
 }
 
 impl Default for RawConfig {
@@ -211,6 +213,7 @@ impl From<&Config> for RawConfig {
             discord_clear_on_pause: c.discord.clear_on_pause,
             discord_hidden_sites: c.discord.hidden_sites.clone(),
             hotkeys: c.hotkeys.clone(),
+            discord_default_migrated: c.discord_default_migrated,
         }
     }
 }
@@ -350,6 +353,7 @@ impl From<RawConfig> for Config {
                 hidden_sites: r.discord_hidden_sites,
             },
             hotkeys: r.hotkeys,
+            discord_default_migrated: r.discord_default_migrated,
         };
         cfg.clamp();
         cfg
