@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 
 pub const BLOCK: usize = 1024;
 pub const BAND_MIN_HZ: f32 = 40.0;
-pub const BAND_MAX_HZ: f32 = 150.0;
-pub const MIN_BEAT_GAP_SECS: f64 = 0.22;
+pub const BAND_MAX_HZ: f32 = 105.0;
+pub const MIN_BEAT_GAP_SECS: f64 = 0.36;
 pub const SILENCE_LEVEL: f32 = 0.002;
 
 struct DftBin {
@@ -19,6 +19,7 @@ pub struct BeatDetector {
     bins: Vec<DftBin>,
     prev_energy: f32,
     flux_hist: VecDeque<f32>,
+    energy_hist: VecDeque<f32>,
     hist_cap: usize,
     last_beat_secs: f64,
 }
@@ -64,6 +65,7 @@ impl BeatDetector {
             bins,
             prev_energy: 0.0,
             flux_hist: VecDeque::with_capacity(hist_cap),
+            energy_hist: VecDeque::with_capacity(hist_cap),
             hist_cap,
             last_beat_secs: -1.0,
         }
@@ -92,7 +94,7 @@ impl BeatDetector {
         self.prev_energy = energy;
 
         let mut strength = 0.0_f32;
-        if self.flux_hist.len() >= 10 && energy > 0.05 {
+        if self.flux_hist.len() >= 10 && energy > 0.25 {
             let n = self.flux_hist.len() as f32;
             let mean = self.flux_hist.iter().copied().sum::<f32>() / n;
             let var = self
@@ -104,8 +106,13 @@ impl BeatDetector {
                 })
                 .sum::<f32>()
                 / n;
-            let thr = mean + 1.4 * var.sqrt() + 0.02;
-            if flux > thr && (now_secs - self.last_beat_secs) > MIN_BEAT_GAP_SECS {
+            let en = self.energy_hist.len().max(1) as f32;
+            let mean_energy = self.energy_hist.iter().copied().sum::<f32>() / en;
+            let thr = mean + 2.2 * var.sqrt() + 0.08;
+            if flux > thr
+                && energy > mean_energy * 1.28
+                && (now_secs - self.last_beat_secs) > MIN_BEAT_GAP_SECS
+            {
                 self.last_beat_secs = now_secs;
                 strength = (0.45 + 0.55 * (flux - thr) / (thr + 1e-6)).min(1.0);
             }
@@ -115,6 +122,10 @@ impl BeatDetector {
             self.flux_hist.pop_front();
         }
         self.flux_hist.push_back(flux);
+        if self.energy_hist.len() == self.hist_cap {
+            self.energy_hist.pop_front();
+        }
+        self.energy_hist.push_back(energy);
         strength
     }
 }
