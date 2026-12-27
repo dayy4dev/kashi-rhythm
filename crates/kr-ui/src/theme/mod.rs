@@ -89,6 +89,7 @@ fn load_cjk_fallbacks(ctx: &egui::Context) {
     }
     let bold_candidates: &[&str] = if cfg!(windows) {
         &[
+            r"C:\Windows\Fonts\seguisb.ttf",
             r"C:\Windows\Fonts\segoeuib.ttf",
             r"C:\Windows\Fonts\arialbd.ttf",
         ]
