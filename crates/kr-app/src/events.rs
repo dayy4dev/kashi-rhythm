@@ -6,6 +6,7 @@ use kr_core::config::Config;
 use kr_core::ipc::{send_overlay_enabled, send_reload_signal};
 use kr_core::lyrics::cache::cache_path;
 use kr_core::lyrics::model::Line;
+use kr_core::lyrics::offsets::{MAX_TRACK_OFFSET_SECS, MIN_TRACK_OFFSET_SECS, set_track_offset};
 use kr_core::playback::NowPlaying;
 use kr_core::profiles::{GameProfile, ProfileStore, capture_path};
 use kr_core::stage::{RectF, Stage};
@@ -77,6 +78,7 @@ pub(crate) fn dispatch_hotkey(
     active_profile_name: &str,
     active_zones: &[(String, RectF)],
     track_opt: Option<&NowPlaying>,
+    active_track_offset: &mut f32,
     rect: WindowRect,
     cfg: &mut Config,
     stage: &mut Stage,
@@ -101,6 +103,22 @@ pub(crate) fn dispatch_hotkey(
             stage.toast("Re-fetching lyrics...", now_h);
         } else {
             stage.toast("No active track", now_h);
+        }
+        *needs_redraw = true;
+    } else if id == "earlier" || id == "later" {
+        let delta = if id == "earlier" { 0.25_f32 } else { -0.25_f32 };
+        if let Some(track) = track_opt.filter(|t| !t.title.trim().is_empty()) {
+            let next = ((*active_track_offset + delta)
+                .clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS)
+                * 100.0)
+                .round()
+                / 100.0;
+            *active_track_offset = next;
+            let _ = set_track_offset(dir, &track.title, &track.artist, next);
+            stage.toast(format!("Track Offset: {next:+.2}s"), now_h);
+        } else {
+            cfg.offset = ((cfg.offset + delta).clamp(-5.0, 5.0) * 100.0).round() / 100.0;
+            stage.toast(format!("Global Offset: {:+.2}s", cfg.offset), now_h);
         }
         *needs_redraw = true;
     } else if id == "capture" {
