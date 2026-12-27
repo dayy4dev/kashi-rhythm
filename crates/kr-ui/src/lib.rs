@@ -487,15 +487,20 @@ impl eframe::App for SettingsApp {
                                     Tab::Sources => self.render_sources(ui),
                                     Tab::Integrations => self.render_integrations(ui),
                                     Tab::Zones => {
-                                        let mut saved = None;
+                                        let mut z_out = zone_editor::ZoneEditorOutput::default();
                                         section_card(ui, tr.game_zones_title, |ui| {
-                                            saved = self.zone_editor.show(
+                                            z_out = self.zone_editor.show(
                                                 ui,
                                                 &self.data_dir,
                                                 &self.profiles_path,
+                                                self.cfg.mode,
                                             );
                                         });
-                                        if let Some(msg) = saved {
+                                        if z_out.switch_to_edit {
+                                            self.cfg.mode = kr_core::config::DisplayMode::Edit;
+                                            self.mark_dirty();
+                                        }
+                                        if let Some(msg) = z_out.status {
                                             self.status_error = msg.contains("failed");
                                             self.status = msg;
                                         }

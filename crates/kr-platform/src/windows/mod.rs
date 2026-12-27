@@ -105,6 +105,10 @@ impl Platform for WindowsPlatform {
         fonts::list_installed_fonts()
     }
 
+    fn running_apps(&self) -> Vec<(String, String)> {
+        foreground::list_running_apps()
+    }
+
     fn capture_screen(&self, rect: WindowRect) -> Result<(u32, u32, Vec<u8>), String> {
         capture::capture_rect(rect)
     }

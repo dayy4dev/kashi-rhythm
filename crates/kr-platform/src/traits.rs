@@ -293,6 +293,9 @@ pub trait Platform {
     fn list_fonts(&self) -> Vec<String> {
         Vec::new()
     }
+    fn running_apps(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
     fn capture_screen(&self, _rect: WindowRect) -> Result<(u32, u32, Vec<u8>), String> {
         Err("Screen capture not supported on this platform".to_owned())
     }
