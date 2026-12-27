@@ -17,7 +17,7 @@ pub mod tray_menu;
 pub mod volume;
 
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 
 use crate::traits::{
     BeatListener, DiscordIpcTransport, ForegroundMonitor, HotkeyManager, InstanceLock,
@@ -130,6 +130,12 @@ impl Platform for WindowsPlatform {
             } else {
                 None
             }
+        }
+    }
+
+    fn trim_memory(&self) {
+        unsafe {
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
 }

@@ -18,7 +18,7 @@ use helpers::{
     wrap_translation, wrap_words_capped,
 };
 
-const SPRITE_CACHE_CAP: usize = 96;
+const SPRITE_CACHE_CAP: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SpriteKey {

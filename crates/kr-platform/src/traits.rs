@@ -302,4 +302,5 @@ pub trait Platform {
     fn process_memory_mb(&self) -> Option<f64> {
         None
     }
+    fn trim_memory(&self) {}
 }

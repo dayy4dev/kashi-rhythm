@@ -1,9 +1,3 @@
-//! Lightweight targeted `FontSystem` builder.
-//!
-//! Instead of scanning all 400+ system fonts on startup, loads only the UI and
-//! Japanese fonts required for lyrics and the notch card (via `mmap`), keeping
-//! cold start instant and heap usage minimal.
-
 #[cfg(feature = "software")]
 pub fn create_font_system() -> cosmic_text::FontSystem {
     use cosmic_text::{FontSystem, fontdb};
@@ -15,20 +9,10 @@ pub fn create_font_system() -> cosmic_text::FontSystem {
         r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         r"C:\Windows\Fonts\segoeuii.ttf",
-        r"C:\Windows\Fonts\segoeuiz.ttf",
-        // Japanese fallback
+        // Single CJK fallback per script to keep fontdb memory low.
         r"C:\Windows\Fonts\YuGothR.ttc",
-        r"C:\Windows\Fonts\YuGothB.ttc",
-        r"C:\Windows\Fonts\meiryo.ttc",
-        r"C:\Windows\Fonts\msgothic.ttc",
-        // Korean fallback (Hangul)
         r"C:\Windows\Fonts\malgun.ttf",
-        r"C:\Windows\Fonts\malgunbd.ttf",
-        // Chinese fallback (Simplified / Traditional)
         r"C:\Windows\Fonts\msyh.ttc",
-        r"C:\Windows\Fonts\msyhbd.ttc",
-        r"C:\Windows\Fonts\msjh.ttc",
-        r"C:\Windows\Fonts\msjhbd.ttc",
     ];
     #[cfg(not(windows))]
     let candidates = [

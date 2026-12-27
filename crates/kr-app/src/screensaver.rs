@@ -121,6 +121,7 @@ impl ScreensaverHost {
         self.stage.reset_layout();
         self.open = false;
         overlay.set_tray_screensaver_open(false);
+        kr_platform::current_platform().trim_memory();
     }
 
     pub(crate) fn toggle(
