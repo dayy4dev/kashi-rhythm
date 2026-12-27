@@ -7,7 +7,7 @@
 <h3 align="center">Pure Rust desktop lyrics. Right over your music and games.</h3>
 
 <p align="center">
-  <strong>Synced word-by-word lyrics, romaji, translation, Dynamic Island notch, and Discord Rich Presence.</strong>
+  <strong>Synced word-by-word lyrics, romaji, translation, Dynamic Island notch, Vinyl Mode stage, and Discord Rich Presence.</strong>
 </p>
 
 <p align="center">
@@ -25,6 +25,10 @@
 
 <p align="center">
   Inspired by <a href="https://github.com/War3l/FollowTheLyrics"><strong>FollowTheLyrics</strong></a> by War3l.
+</p>
+
+<p align="center">
+  <img src="assets/vinyl-preview.jpg" alt="Kashi Rhythm Stage in Vinyl Mode with spinning cover art and blurred scrolling lyrics" width="820" />
 </p>
 
 <p align="center">
@@ -49,35 +53,37 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
    - Look at the **bottom-right corner of the Windows taskbar** (click the small **`^`** arrow if hidden icons are collapsed).
    - **Left-click** the Kashi Rhythm icon to open **Settings**.
    - **Right-click** the icon for quick controls: Show/Hide Overlay, Pause/Resume Lyric Sync, Copy Lyric Line, Screen Saver, Run on Startup, Preview Notch, Check Updates, or Quit.
-4. **Customize your look** in **Settings**:
-   - **General**: Presets, JSON backup Export/Import, display mode (`Classic` / `Edit` / `Typewriter`), font, timing offset (click the number to type manually; click **Reset** twice within 3 seconds), and custom hotkeys.
-   - **Text FX**: Live preview for Text Color (`Album colors` / `White` / `Custom`), Shadow, Glow, Outline, and **Text Depth (3D)**.
+4. **Customize your look** in **Settings** (supports native **`Ctrl+Z` / `Ctrl+Y`** undo/redo while focused):
+   - **General**: Presets, JSON backup Export/Import, display mode (`Classic` / `Edit` / `Typewriter`), interlude style (`Dots` / `Ring` / `Wave` / `Spectrum` / `Spark`), font, timing offset (click the number to type manually; click **Reset** twice within 3 seconds), and custom hotkeys.
+   - **Text FX**: Live preview for Text Color (`Album colors` / `White` / `Custom`), direct `#RRGGBB` hex editing in every color picker, Shadow, Glow, Outline, and **Text Depth (3D)**.
    - **Language**: App UI language (7 languages), Japanese/Korean romanization, and lyrics translation.
    - **Notch**: Dynamic Island card scale, blur, frost, opacity, and duration.
-   - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+F`) with right-click menu options and seamless title bar.
+   - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+F`) featuring **Vinyl Mode** (default), Solid, Gradient, and Cover backgrounds, right-click controls, and seamless title bar.
    - **Sources**: Browser site filters, blocked apps, per-track timing offset, and manual lyrics search/paste.
-   - **Integrations**: Optional **Discord Rich Presence** with cover art, progress bar, buttons, custom small icon URL, and per-site hiding (e.g. hide YouTube Music).
-   - **Game Zones**: Define areas where Edit-mode lyrics should avoid covering your game HUD.
-   - **Updates & Logs**: Check for updates and view diagnostic logs.
+   - **Integrations**: Optional **Discord Rich Presence** with cover art, progress bar, direct song links via **Odesli**, repo button, custom small icon URL, and per-site hiding.
+   - **Game Zones**: Streamlined 3-step HUD editor with **Pick Running App**, profile renaming, quick corner presets, auto-save, delete confirmations, percentage-based Advanced controls, and **Allow bottom half in Edit mode**.
+   - **Updates & Logs**: Automatic update prompt modal (`Update & Restart`, `View Changelog`, `Maybe Later`), always-visible formatted changelog viewer, streaming download progress bar, and diagnostic logs.
 
 ## Highlights
 
-- **Synced desktop lyrics** via Windows media controls with word-by-word karaoke timing when available.
+- **Synced desktop lyrics** via Windows media controls with word-by-word karaoke timing, **Chorus Mood Shift**, and **Dynamic Palette Flow**.
 - **Multiple lyric sources**: NetEase, LRCLIB, LiriQo, and local `.lrc` / embedded lyric files.
-- **Romanization & translation** for Japanese, Korean, and multi-language lyric lines.
+- **Interlude visuals**: Choose between `Dots`, `Countdown Ring`, `Waveform`, `Spectrum`, and `Spark` during instrumental breaks.
+- **Romanization & translation** for Japanese (`IPADIC`), Korean (`ko-dic`), and multi-language lyric lines.
 - **Dynamic Island Notch** tinted from the active album cover with an audio-reactive waveform.
-- **Screen Saver (`Kashi Rhythm Stage`)** with Solid, Gradient, or blurred Cover backgrounds, seamless title bar, clock, track info, and OLED drift.
-- **Discord Rich Presence** *(optional, off by default)* with progress bar, cover art, song/repo buttons, and per-site hiding.
+- **Screen Saver (`Kashi Rhythm Stage`)** with **Vinyl Mode** (spinning disc with cover art, pause inertia, smooth scrolling, karaoke wipe, and blurred inactive lines), plus Solid, Gradient, and blurred Cover modes.
+- **Discord Rich Presence** *(optional, off by default)* with progress bar, cover art, direct song links for Spotify / YouTube Music / YouTube via Odesli, repo button, and per-site hiding.
 
 ## Lightweight by Design
 
 Kashi Rhythm is built natively in Rust with a small background footprint:
 
 - Uses a lightweight software renderer by default instead of keeping a heavy GPU/DirectX 12 shader compiler loaded in the background.
+- Loads only essential UI and single-per-script CJK fallback fonts, keeps a compact sprite cache, and trims the Windows working set when closing the Stage window.
 - Stays asleep when no music is playing and wakes only when playback, animations, or hotkeys need it.
 - The Settings window runs as a separate process, so closing Settings immediately frees all UI memory.
 - Optional features like **Discord Rich Presence** spawn zero background threads when turned off.
-- The external Japanese dictionary loads via memory mapping only when needed, keeping the executable small.
+- External Japanese (`IPADIC`) and Korean (`ko-dic`) dictionaries load via memory mapping only when needed, keeping the executable small.
 
 ## Safety & Privacy
 
@@ -89,7 +95,7 @@ Kashi Rhythm is built natively in Rust with a small background footprint:
   - Fetching lyrics from NetEase, LRCLIB, or LiriQo.
   - Translating lyrics only if you turn on **Lyrics Translation**.
   - Checking GitHub Releases for updates (can be turned off in **Updates & Logs**).
-  - Looking up album covers or sending status to Discord desktop only if you enable **Discord Rich Presence**.
+  - Looking up album covers, resolving direct song links via **Odesli (`api.song.link`)**, or sending status to Discord desktop only if you enable **Discord Rich Presence**.
 
 ## Keyboard Shortcuts
 
@@ -116,16 +122,16 @@ Your settings and cache are stored in `%APPDATA%\KashiRhythm`:
 - `presets.json`: saved presets
 - `profiles.json`: Game Zones profiles
 - `track_offsets.json`: per-track timing offsets
-- `kashi-rhythm.log`: diagnostic log file
+- `logs/kashi-rhythm.log`: diagnostic log file
 - `cache/`: cached lyrics
-- `dict/`: optional external Japanese IPADIC dictionary
+- `dict/`: optional external Japanese (`IPADIC`) and Korean (`ko-dic`) dictionaries
 
 <details>
 <summary><strong>For Developers (Build & Architecture)</strong></summary>
 
 ### Workspace
 
-- `crates/kr-core`: pure Rust domain logic (config, LRC/YRC/TTML parsing, providers, romanization, Discord IPC framing, presets, profiles, backup, updater).
+- `crates/kr-core`: pure Rust domain logic (config, LRC/YRC/TTML parsing, providers, romanization, Discord IPC framing, Odesli link lookup, presets, profiles, backup, updater).
 - `crates/kr-platform`: OS abstraction traits with Windows backend (SMTC, `UpdateLayeredWindow`, tray host, Screen Saver window, hotkeys, Discord named pipe IPC) and Linux stub.
 - `crates/kr-render`: default software renderer (`tiny-skia` + `cosmic-text`) and optional `gpu-wgpu` DX12 backend.
 - `crates/kr-ui`: standalone `egui`/`eframe` settings panel (`--settings`).
@@ -145,12 +151,13 @@ Your settings and cache are stored in `%APPDATA%\KashiRhythm`:
 
 # Environment overrides
 # KR_DATA_DIR - custom data directory
-# KR_DICT_DIR - custom IPADIC dictionary directory
+# KR_DICT_DIR - custom dictionary directory (IPADIC / ko-dic)
 
 # Verification
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p kr-core --features romaji-ipadic-mmap --all-targets -- -D warnings
+cargo clippy -p kr-core --features ko-dic-mmap --all-targets -- -D warnings
 cargo clippy -p kashi-rhythm --no-default-features --features gpu-wgpu -- -D warnings
 cargo test --workspace
 cargo test -p kr-core --features romaji-ipadic-mmap
