@@ -310,7 +310,8 @@ pub fn responsive_slider_width(ui: &egui::Ui, reserved: f32) -> f32 {
 pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut egui::Ui)) {
     let total_w = ui.available_width();
     let label_w = 152.0_f32.min((total_w * 0.30).max(108.0));
-    let ctrl_w = (total_w - label_w - 12.0).max(140.0);
+    let spacing = ui.spacing().item_spacing.x;
+    let ctrl_w = (total_w - label_w - spacing * 2.0 - 12.0).max(140.0);
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(
             Vec2::new(label_w, 28.0),

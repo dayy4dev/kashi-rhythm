@@ -700,8 +700,8 @@ pub fn run_settings_panel() -> i32 {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Kashi Rhythm Settings")
         .with_decorations(false)
-        .with_inner_size([1020.0, 680.0])
-        .with_min_inner_size([760.0, 520.0]);
+        .with_inner_size([1040.0, 700.0])
+        .with_min_inner_size([980.0, 640.0]);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
