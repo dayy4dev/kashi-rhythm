@@ -144,7 +144,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     visuals.faint_bg_color = elev;
     visuals.window_stroke = Stroke::new(1.0, b_sub);
     visuals.window_corner_radius = CornerRadius::same(10);
-    visuals.selection.bg_fill = strong;
+    visuals.selection.bg_fill = selection_bg();
     visuals.selection.stroke = Stroke::new(1.0, tx_p);
 
     visuals.widgets.noninteractive.bg_fill = card;

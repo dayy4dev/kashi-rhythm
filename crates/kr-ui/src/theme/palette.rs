@@ -128,6 +128,14 @@ pub fn accent_hover() -> Color32 {
     }
 }
 
+pub fn selection_bg() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x3E, 0x52, 0x6E)
+    } else {
+        Color32::from_rgb(0xC7, 0xD6, 0xEA)
+    }
+}
+
 pub fn accent_ink() -> Color32 {
     if is_dark() {
         Color32::from_rgb(0x14, 0x14, 0x14)

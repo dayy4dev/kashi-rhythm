@@ -80,9 +80,10 @@ impl SettingsApp {
                 } else {
                     self.cfg.font.as_str()
                 };
+                let font_w = ui.available_width().clamp(140.0, 260.0);
                 egui::ComboBox::from_id_salt("installed_fonts_combo")
                     .selected_text(current_font)
-                    .width(260.0)
+                    .width(font_w)
                     .height(300.0)
                     .show_ui(ui, |ui| {
                         ui.add(
@@ -149,7 +150,7 @@ impl SettingsApp {
 
             form_row(ui, "Text scale", |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = 210.0;
+                    ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
                     changed |= ui
                         .add(egui::Slider::new(&mut self.cfg.scale, 0.7..=1.6).show_value(false))
                         .changed();
@@ -160,7 +161,8 @@ impl SettingsApp {
 
             form_row(ui, "Timing offset", |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = 210.0;
+                    ui.spacing_mut().slider_width =
+                        crate::theme::responsive_slider_width(ui, 154.0);
                     changed |= ui
                         .add(
                             egui::Slider::new(&mut self.cfg.offset, -5.0..=5.0)
@@ -238,7 +240,8 @@ impl SettingsApp {
             ui.add_enabled_ui(self.cfg.tilt, |ui| {
                 form_row(ui, "Tilt strength", |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = (self.cfg.tilt_strength * 100.0).round();
                         if ui
                             .add(
@@ -258,7 +261,7 @@ impl SettingsApp {
             ui.add_space(8.0);
             form_row(ui, "Tilt rotation", |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = 210.0;
+                    ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
                     let mut pct = (self.cfg.tilt_rotation * 100.0).round();
                     if ui
                         .add(

@@ -284,9 +284,10 @@ impl ZoneEditorState {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
             ui.label("App:");
+            let sel_w = ui.available_width().clamp(130.0, 220.0);
             egui::ComboBox::from_id_salt("zone_profile_select")
                 .selected_text(current_label)
-                .width(220.0)
+                .width(sel_w)
                 .show_ui(ui, |ui| {
                     for (key, label) in &keys {
                         if ui

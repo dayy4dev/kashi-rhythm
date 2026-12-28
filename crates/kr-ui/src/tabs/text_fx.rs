@@ -88,7 +88,7 @@ impl SettingsApp {
                 form_row(ui, "Opacity", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.shadow.opacity * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 0.0..=100.0).show_value(false))
@@ -104,7 +104,7 @@ impl SettingsApp {
                 form_row(ui, "Blur", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.shadow.blur, 0.0..=2.0)
@@ -118,7 +118,7 @@ impl SettingsApp {
                 form_row(ui, "Offset X", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.shadow.offset_x, -16..=16)
@@ -132,7 +132,7 @@ impl SettingsApp {
                 form_row(ui, "Offset Y", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.shadow.offset_y, -16..=16)
@@ -163,7 +163,7 @@ impl SettingsApp {
                 form_row(ui, "Intensity", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.glow.intensity * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 0.0..=200.0).show_value(false))
@@ -192,7 +192,7 @@ impl SettingsApp {
                 form_row(ui, "Width", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.outline.width, 0.5..=4.0)
@@ -223,7 +223,7 @@ impl SettingsApp {
                 form_row(ui, "Layers", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.depth.layers, 1..=8)
@@ -237,7 +237,7 @@ impl SettingsApp {
                 form_row(ui, "Step X", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.depth.offset_x, -4..=4)
@@ -251,7 +251,7 @@ impl SettingsApp {
                 form_row(ui, "Step Y", |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - 80.0).clamp(160.0, 380.0);
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.depth.offset_y, -4..=4)

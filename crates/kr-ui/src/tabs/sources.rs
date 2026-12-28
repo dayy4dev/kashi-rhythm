@@ -145,9 +145,10 @@ impl SettingsApp {
             ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                let input_w = (ui.available_width() - 96.0).clamp(140.0, 260.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_blocked_source)
-                        .desired_width(240.0)
+                        .desired_width(input_w)
                         .margin(egui::Margin::symmetric(8, 5))
                         .hint_text("Add app ID (e.g. chrome.exe)"),
                 );

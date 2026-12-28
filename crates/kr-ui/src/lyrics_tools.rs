@@ -269,7 +269,8 @@ pub(crate) fn render_lyrics_tools(
         |ui| {
             form_row(ui, "Global offset", |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = 210.0;
+                    ui.spacing_mut().slider_width =
+                        crate::theme::responsive_slider_width(ui, 154.0);
                     global_changed |= ui
                         .add(
                             egui::Slider::new(global_offset, -5.0..=5.0)
@@ -316,7 +317,8 @@ pub(crate) fn render_lyrics_tools(
             ui.add_space(6.0);
             form_row(ui, "Track offset", |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = 210.0;
+                    ui.spacing_mut().slider_width =
+                        crate::theme::responsive_slider_width(ui, 154.0);
                     ui.add(
                         egui::Slider::new(
                             &mut state.offset_value,
@@ -478,9 +480,10 @@ pub(crate) fn render_lyrics_tools(
                 };
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                    let combo_w = (ui.available_width() - 122.0).clamp(150.0, 280.0);
                     egui::ComboBox::from_id_salt("sources_sync_line_pick")
                         .selected_text(format!("[{}] {preview}", format_duration(*target_secs)))
-                        .width(260.0)
+                        .width(combo_w)
                         .show_ui(ui, |ui| {
                             for (i, (t, txt)) in info.lines.iter().enumerate() {
                                 let short = if txt.chars().count() > 42 {
@@ -536,9 +539,10 @@ pub(crate) fn render_lyrics_tools(
         |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                let query_w = (ui.available_width() - 170.0).clamp(150.0, 280.0);
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut state.query)
-                        .desired_width(260.0)
+                        .desired_width(query_w)
                         .margin(egui::Margin::symmetric(8, 5))
                         .hint_text("Search song title and artist"),
                 );

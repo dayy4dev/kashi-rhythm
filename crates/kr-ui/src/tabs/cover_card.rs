@@ -77,7 +77,8 @@ impl SettingsApp {
 
                 form_row(ui, "Notch scale", |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.card.scale, 0.6..=1.6)
@@ -92,7 +93,8 @@ impl SettingsApp {
                 form_row(ui, "Blur radius", |ui| {
                     ui.add_enabled_ui(self.cfg.card.blur, |ui| {
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().slider_width = 210.0;
+                            ui.spacing_mut().slider_width =
+                                crate::theme::responsive_slider_width(ui, 76.0);
                             changed |= ui
                                 .add(
                                     egui::Slider::new(&mut self.cfg.card.blur_radius, 0..=32)
@@ -106,7 +108,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, "Card opacity", |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.card.opacity * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 35.0..=100.0).show_value(false))
@@ -121,7 +124,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, "Frost sheen", |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.card.frost * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 0.0..=40.0).show_value(false))
@@ -137,7 +141,8 @@ impl SettingsApp {
                 form_row(ui, "Display duration", |ui| {
                     ui.add_enabled_ui(!self.cfg.card.always_show, |ui| {
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().slider_width = 210.0;
+                            ui.spacing_mut().slider_width =
+                                crate::theme::responsive_slider_width(ui, 76.0);
                             changed |= ui
                                 .add(
                                     egui::Slider::new(&mut self.cfg.card.duration, 2.0..=15.0)

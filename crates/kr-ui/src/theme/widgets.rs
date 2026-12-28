@@ -24,6 +24,7 @@ fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egu
     };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(size).strong().color(fg))
+            .wrap_mode(egui::TextWrapMode::Extend)
             .fill(fill)
             .stroke(stroke)
             .min_size(Vec2::new(0.0, h))
@@ -69,6 +70,7 @@ fn ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egui
     };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(size).color(fg))
+            .wrap_mode(egui::TextWrapMode::Extend)
             .fill(if enabled {
                 surface_elevated()
             } else {
@@ -110,6 +112,7 @@ fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) 
     };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(size).color(fg))
+            .wrap_mode(egui::TextWrapMode::Extend)
             .fill(Color32::TRANSPARENT)
             .stroke(stroke)
             .min_size(Vec2::new(0.0, h))
@@ -153,6 +156,7 @@ pub fn chip_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Respon
     };
     let resp = ui.add(
         egui::Button::new(egui::RichText::new(label).size(11.5).color(fg))
+            .wrap_mode(egui::TextWrapMode::Extend)
             .fill(fill)
             .stroke(stroke)
             .min_size(Vec2::new(0.0, 27.0))
@@ -267,22 +271,31 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
 
 pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Option<&str>) -> bool {
     let mut changed = false;
+    let text_w = (ui.available_width() - 48.0).max(120.0);
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(
-                egui::RichText::new(title)
-                    .size(12.5)
-                    .color(if ui.is_enabled() {
-                        text_primary()
-                    } else {
-                        text_muted()
-                    }),
-            );
-            if let Some(sub) = subtitle {
-                ui.label(egui::RichText::new(sub).size(11.5).color(text_muted()));
-            }
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(text_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add(
+                    egui::Label::new(egui::RichText::new(title).size(12.5).color(
+                        if ui.is_enabled() {
+                            text_primary()
+                        } else {
+                            text_muted()
+                        },
+                    ))
+                    .wrap(),
+                );
+                if let Some(sub) = subtitle {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(sub).size(11.5).color(text_muted()))
+                            .wrap(),
+                    );
+                }
+            },
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             changed = toggle_switch(ui, on, false).changed();
         });
@@ -290,9 +303,15 @@ pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Optio
     changed
 }
 
+pub fn responsive_slider_width(ui: &egui::Ui, reserved: f32) -> f32 {
+    (ui.available_width() - reserved).clamp(80.0, 260.0)
+}
+
 pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut egui::Ui)) {
+    let total_w = ui.available_width();
+    let label_w = 152.0_f32.min((total_w * 0.30).max(108.0));
+    let ctrl_w = (total_w - label_w - 12.0).max(140.0);
     ui.horizontal(|ui| {
-        let label_w = 160.0_f32.min((ui.available_width() * 0.32).max(120.0));
         ui.allocate_ui_with_layout(
             Vec2::new(label_w, 28.0),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -310,9 +329,14 @@ pub fn form_row(ui: &mut egui::Ui, label: &str, add_control: impl FnOnce(&mut eg
             },
         );
         ui.add_space(12.0);
-        ui.vertical(|ui| {
-            add_control(ui);
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(ctrl_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_max_width(ctrl_w);
+                add_control(ui);
+            },
+        );
     });
 }
 
@@ -340,6 +364,7 @@ pub fn segmented_bar<T: Copy + PartialEq>(
                     let resp = ui
                         .add(
                             egui::Button::new(egui::RichText::new(label).size(12.0).color(fg))
+                                .wrap_mode(egui::TextWrapMode::Extend)
                                 .fill(fill)
                                 .stroke(Stroke::NONE)
                                 .min_size(Vec2::new(0.0, 25.0))

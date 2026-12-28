@@ -63,9 +63,10 @@ impl SettingsApp {
                                 .map(|m| m.label.clone())
                                 .unwrap_or_else(|| self.cfg.screensaver.monitor.clone())
                         };
+                        let mon_w = ui.available_width().clamp(140.0, 230.0);
                         egui::ComboBox::from_id_salt("kr_ss_monitor")
                             .selected_text(current_label)
-                            .width(230.0)
+                            .width(mon_w)
                             .show_ui(ui, |ui| {
                                 if ui
                                     .selectable_label(
@@ -91,7 +92,8 @@ impl SettingsApp {
 
                 form_row(ui, "Lyric font scale", |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.screensaver.font_scale, 0.6..=2.2)
@@ -193,7 +195,7 @@ impl SettingsApp {
 
             form_row(ui, "Auto-open when idle", |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = 210.0;
+                    ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
                     let mut mins = self.cfg.screensaver.auto_idle_mins as f32;
                     let resp = ui.add(
                         egui::Slider::new(&mut mins, 0.0..=60.0)

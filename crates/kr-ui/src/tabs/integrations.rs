@@ -110,7 +110,7 @@ impl SettingsApp {
                     form_row(ui, "Custom small icon URL", |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let input_w = (ui.available_width() - 150.0).clamp(160.0, 360.0);
+                            let input_w = (ui.available_width() - 140.0).clamp(110.0, 360.0);
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.discord_icon_draft)
                                     .hint_text("https://example.com/icon.png")
