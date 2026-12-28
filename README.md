@@ -58,7 +58,7 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
 4. **Customize your look** in **Settings** (supports native **`Ctrl+Z` / `Ctrl+Y`** undo/redo while focused):
    - **General**: Presets, JSON backup Export/Import, display mode (`Classic` / `Edit` / `Typewriter`), **Perspective tilt** strength & rotation sliders, interlude style (`Dots` / `Ring` / `Wave` / `Spectrum` / `Spark`), font, timing offset (`0.05s` step, click the number to type manually, click **Reset** twice within 3 seconds), and custom hotkeys with conflict warnings and 2-click reset confirmations.
    - **Text FX**: Live preview for Text Color (`Album colors` / `White` / `Custom`), direct `#RRGGBB` hex editing in every color picker, Shadow, Glow, Outline, and **Text Depth (3D)**.
-   - **Language**: App UI language (7 languages), Japanese/Korean romanization, and lyrics translation.
+   - **Language**: App UI language (7 languages), Japanese/Korean romanization, and lyrics translation with improved order-preserving Google Translate plus optional context-aware LLM translation (`OpenAI`, `Gemini`, `OpenRouter`, `Anthropic`, `DeepSeek`, `Groq`, `OpenCode`, `Ollama`, or `Custom` `/v1` endpoint), searchable **Model** dropdown, **Saved models**, and instant Google preview upgraded automatically when LLM finishes.
    - **Notch**: Dynamic Island card scale, blur, frost, opacity, and duration.
    - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+K`) featuring **Vinyl Mode** (default), Solid, Gradient, and Cover backgrounds, right-click controls, and seamless title bar.
    - **Sources**: Browser site filters, blocked apps, live-synced per-track timing offset (`0.05s` step) with player vs provider duration diff (**Apply**), quick nudges, **Line starts now** sync helper, cache **Re-fetch**, and manual lyrics search/paste.
@@ -73,7 +73,7 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
 - **Synced desktop lyrics** via Windows media controls with word-by-word karaoke timing, **Chorus Mood Shift**, and **Dynamic Palette Flow**.
 - **Multiple lyric sources**: NetEase, LRCLIB, LiriQo, and local `.lrc` / embedded lyric files.
 - **Interlude visuals**: Choose between `Dots`, `Countdown Ring`, `Waveform`, `Spectrum`, and `Spark` during instrumental breaks.
-- **Romanization & translation** for Japanese (`IPADIC`), Korean (`ko-dic`), and multi-language lyric lines.
+- **Romanization & translation** for Japanese (`IPADIC`), Korean (`ko-dic`), and context-aware multi-language lyric translation (order-preserving Google Translate plus optional multi-mode LLM API with **Windows Credential Manager** key storage).
 - **Dynamic Island Notch** tinted from the active album cover with an audio-reactive waveform.
 - **Screen Saver (`Kashi Rhythm Stage`)** with **Vinyl Mode** (spinning disc with cover art, pause inertia, smooth scrolling, karaoke wipe, and blurred inactive lines), plus Solid, Gradient, and blurred Cover modes.
 - **Discord Rich Presence** *(optional)* with progress bar, cover art, direct song links for Spotify / YouTube Music / YouTube via Odesli, repo button, and per-site hiding.
@@ -97,7 +97,7 @@ Kashi Rhythm is built natively in Rust with a small background footprint:
 - **Local settings**: All configuration, presets, caches, and logs stay inside `%APPDATA%\KashiRhythm` on your own computer.
 - **Network access only when needed**:
   - Fetching lyrics from NetEase, LRCLIB, or LiriQo.
-  - Translating lyrics only if you turn on **Lyrics Translation**.
+  - Translating lyrics only if you turn on **Lyrics Translation** (LLM API keys are stored encrypted in **Windows Credential Manager**, never in `config.json`, backups, or presets).
   - Checking GitHub Releases for updates (can be turned off in **Updates & Logs**).
   - Looking up album covers, resolving direct song links via **Odesli (`api.song.link`)**, or sending status to Discord desktop only if you enable **Discord Rich Presence**.
 
@@ -136,7 +136,7 @@ Your settings and cache are stored in `%APPDATA%\KashiRhythm`:
 ### Workspace
 
 - `crates/kr-core`: pure Rust domain logic (config, LRC/YRC/TTML parsing, providers, romanization, Discord IPC framing, Odesli link lookup, presets, profiles, backup, updater).
-- `crates/kr-platform`: OS abstraction traits with Windows backend (SMTC, `UpdateLayeredWindow`, tray host, Screen Saver window, hotkeys, Discord named pipe IPC) and Linux stub.
+- `crates/kr-platform`: OS abstraction traits with Windows backend (SMTC, `UpdateLayeredWindow`, tray host, Screen Saver window, hotkeys, Discord named pipe IPC, Windows Credential Manager secrets) and Linux stub.
 - `crates/kr-render`: default software renderer (`tiny-skia` + `cosmic-text`) and optional `gpu-wgpu` DX12 backend.
 - `crates/kr-ui`: standalone `egui`/`eframe` settings panel (`--settings`).
 - `crates/kr-app`: `kashi-rhythm` binary entrypoint and event loop.
