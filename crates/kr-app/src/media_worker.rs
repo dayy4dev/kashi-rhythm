@@ -7,11 +7,10 @@ use std::time::{Duration, Instant};
 use kr_core::lyrics::model::Line;
 use kr_core::lyrics::providers::{LyricsClient, has_word_timings};
 use kr_core::lyrics::romaji::default_romaji_provider;
-use kr_core::playback::NowPlaying;
 use kr_core::sites::{SiteGuard, is_browser};
 use kr_platform::current_platform;
 
-use crate::media::{SharedMedia, fetch_track_lyrics, spawn_word_sync_upgrade};
+use crate::media::{BgEnrichJob, SharedMedia, fetch_track_lyrics, spawn_background_enrich};
 
 pub(crate) fn spawn_media_worker(
     media_state_bg: Arc<Mutex<SharedMedia>>,
@@ -84,7 +83,7 @@ pub(crate) fn spawn_media_worker(
                 let read_at = Instant::now();
                 let mut rev_bump = false;
                 let mut cover_rev_bump = false;
-                let mut upgrade_target: Option<(NowPlaying, String, bool)> = None;
+                let mut enrich_job: Option<BgEnrichJob> = None;
 
                 if let Some(ref np) = track {
                     let key = np.cache_key();
@@ -109,9 +108,19 @@ pub(crate) fn spawn_media_worker(
                         }
                         let fetched =
                             fetch_track_lyrics(&client, romaji.as_ref(), &cache_dir, np, &bg_cfg);
-                        cached_lines = fetched;
-                        if bg_cfg.liriqo && !has_word_timings(&cached_lines) {
-                            upgrade_target = Some((np.clone(), key, !cached_lines.is_empty()));
+                        cached_lines = fetched.lines;
+                        let want_upgrade = bg_cfg.liriqo && !has_word_timings(&cached_lines);
+                        if want_upgrade || fetched.needs_translation {
+                            enrich_job = Some(BgEnrichJob {
+                                track: np.clone(),
+                                key,
+                                cfg: bg_cfg.clone(),
+                                lines: cached_lines.clone(),
+                                source: fetched.source,
+                                lyrics_duration: fetched.lyrics_duration,
+                                want_upgrade,
+                                want_translation: fetched.needs_translation,
+                            });
                         }
                         rev_bump = true;
                     } else if cached_cover.is_none()
@@ -147,15 +156,12 @@ pub(crate) fn spawn_media_worker(
                         guard.cover_revision += 1;
                     }
                 }
-                if let Some((up_track, up_key, had_lines)) = upgrade_target {
-                    spawn_word_sync_upgrade(
+                if let Some(job) = enrich_job {
+                    spawn_background_enrich(
                         Arc::clone(&media_state_bg),
                         Arc::clone(&media_running_bg),
                         cache_dir.clone(),
-                        up_track,
-                        up_key,
-                        bg_cfg.clone(),
-                        had_lines,
+                        job,
                     );
                 }
                 thread::sleep(Duration::from_millis(1000));
