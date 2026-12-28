@@ -73,6 +73,18 @@ fn main() {
     let dir = default_data_dir();
     let cfg_path = dir.join("config.json");
     let mut cfg = Config::load_from_path(&cfg_path);
+    if !cfg.translation.llm_api_key.trim().is_empty()
+        && platform
+            .set_secret(
+                kr_core::config::LLM_API_KEY_SECRET,
+                &cfg.translation.llm_api_key,
+            )
+            .is_ok()
+    {
+        cfg.translation.llm_api_key.clear();
+        cfg.translation.llm_key_rev = cfg.translation.llm_key_rev.wrapping_add(1);
+        let _ = cfg.save_atomic(&cfg_path);
+    }
     let mut last_cfg_mtime = file_mtime(&cfg_path);
     let mut last_preview_sig = read_preview_signal(&dir);
     let mut last_reload_sig = read_reload_signal(&dir);

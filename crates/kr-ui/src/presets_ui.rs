@@ -70,10 +70,15 @@ impl SettingsApp {
     }
 
     fn apply_preset(&mut self, name: &str) {
-        let Some(loaded) = self.presets.get_config(name) else {
+        let Some(mut loaded) = self.presets.get_config(name) else {
             return;
         };
+        loaded.translation.llm_key_rev = self.cfg.translation.llm_key_rev;
+        if loaded.translation.llm_saved_models.is_empty() {
+            loaded.translation.llm_saved_models = self.cfg.translation.llm_saved_models.clone();
+        }
         self.cfg = loaded;
+        self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
         self.active_preset = Some(name.to_owned());
         self.save_now();
         self.status = format!("Applied preset \"{name}\"");
@@ -144,9 +149,10 @@ impl SettingsApp {
                     Some(name) => name.to_owned(),
                     None => "Custom".to_owned(),
                 };
+                let combo_w = ui.available_width().clamp(130.0, 195.0);
                 egui::ComboBox::from_id_salt("presets_combo")
                     .selected_text(selected_label)
-                    .width(195.0)
+                    .width(combo_w)
                     .show_ui(ui, |ui| {
                         if preset_names.is_empty() {
                             ui.label(
@@ -591,7 +597,12 @@ impl SettingsApp {
                                             });
                                         } else {
                                             self.presets = new_presets;
-                                            self.cfg = new_cfg;
+                                            let mut restored = new_cfg;
+                                            restored.translation.llm_key_rev =
+                                                self.cfg.translation.llm_key_rev;
+                                            self.cfg = restored;
+                                            self.tr_llm_ui
+                                                .sync_from_settings(&self.cfg.translation);
                                             apply_visuals(ui.ctx(), self.cfg.settings_dark);
                                             self.active_preset =
                                                 self.presets.find_matching(&self.cfg);

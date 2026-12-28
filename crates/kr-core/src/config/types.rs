@@ -483,10 +483,98 @@ impl Default for RomajiSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TranslationProvider {
+    #[default]
+    Google,
+    Llm,
+}
+
+impl TranslationProvider {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Llm => "llm",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "llm" => Self::Llm,
+            _ => Self::Google,
+        }
+    }
+}
+
+pub const LLM_API_KEY_SECRET: &str = "llm_api_key";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LlmApiMode {
+    #[default]
+    Auto,
+    ChatCompletions,
+    Responses,
+    AnthropicMessages,
+}
+
+impl LlmApiMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::ChatCompletions => "chat_completions",
+            Self::Responses => "responses",
+            Self::AnthropicMessages => "anthropic_messages",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "chat_completions" => Self::ChatCompletions,
+            "responses" => Self::Responses,
+            "anthropic_messages" => Self::AnthropicMessages,
+            _ => Self::Auto,
+        }
+    }
+}
+
+fn default_llm_mode_str() -> String {
+    "auto".to_owned()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlmSavedModel {
+    #[serde(default)]
+    pub name: String,
+    pub model: String,
+    pub endpoint: String,
+    #[serde(default = "default_llm_mode_str")]
+    pub mode: String,
+}
+
+impl LlmSavedModel {
+    pub fn display_name(&self) -> &str {
+        let trimmed = self.name.trim();
+        if trimmed.is_empty() {
+            self.model.trim()
+        } else {
+            trimmed
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranslationSettings {
     pub enabled: bool,
     pub target: TranslationTarget,
+    pub provider: TranslationProvider,
+    pub llm_endpoint: String,
+    pub llm_mode: LlmApiMode,
+    /// Legacy migration slot only; runtime keys live in the OS credential store.
+    pub llm_api_key: String,
+    pub llm_model: String,
+    /// Incremented whenever the OS-stored API key changes so workers refresh cleanly.
+    pub llm_key_rev: u64,
+    pub llm_saved_models: Vec<LlmSavedModel>,
     pub scale: f32,
     pub gap: i32,
     pub opacity: f32,
@@ -500,6 +588,13 @@ impl Default for TranslationSettings {
         Self {
             enabled: false,
             target: TranslationTarget::Auto,
+            provider: TranslationProvider::Google,
+            llm_endpoint: String::new(),
+            llm_mode: LlmApiMode::Auto,
+            llm_api_key: String::new(),
+            llm_model: String::new(),
+            llm_key_rev: 0,
+            llm_saved_models: Vec::new(),
             scale: 0.5,
             gap: 2,
             opacity: 0.82,

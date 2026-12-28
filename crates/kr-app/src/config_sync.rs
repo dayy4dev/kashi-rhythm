@@ -95,7 +95,20 @@ pub(crate) fn poll_config_and_ipc(
     let cur_mtime = file_mtime(cfg_path);
     if cur_mtime != *last_cfg_mtime {
         *last_cfg_mtime = cur_mtime;
-        let reloaded = Config::load_from_path(cfg_path);
+        let mut reloaded = Config::load_from_path(cfg_path);
+        if !reloaded.translation.llm_api_key.trim().is_empty()
+            && platform
+                .set_secret(
+                    kr_core::config::LLM_API_KEY_SECRET,
+                    &reloaded.translation.llm_api_key,
+                )
+                .is_ok()
+        {
+            reloaded.translation.llm_api_key.clear();
+            reloaded.translation.llm_key_rev = reloaded.translation.llm_key_rev.wrapping_add(1);
+            let _ = reloaded.save_atomic(cfg_path);
+            *last_cfg_mtime = file_mtime(cfg_path);
+        }
         if reloaded != *cfg {
             let worker_changed = reloaded.romaji.enabled != cfg.romaji.enabled
                 || reloaded.romaji.japanese != cfg.romaji.japanese
@@ -103,6 +116,11 @@ pub(crate) fn poll_config_and_ipc(
                 || reloaded.lang != cfg.lang
                 || reloaded.translation.enabled != cfg.translation.enabled
                 || reloaded.translation.target != cfg.translation.target
+                || reloaded.translation.provider != cfg.translation.provider
+                || reloaded.translation.llm_endpoint != cfg.translation.llm_endpoint
+                || reloaded.translation.llm_mode != cfg.translation.llm_mode
+                || reloaded.translation.llm_model != cfg.translation.llm_model
+                || reloaded.translation.llm_key_rev != cfg.translation.llm_key_rev
                 || reloaded.lyrics_source != cfg.lyrics_source
                 || reloaded.liriqo != cfg.liriqo
                 || reloaded.sources_blocked != cfg.sources_blocked

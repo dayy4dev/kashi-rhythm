@@ -37,7 +37,11 @@ impl PresetStore {
         if trimmed.is_empty() {
             return Err("Preset name cannot be empty".to_owned());
         }
-        let json = cfg.to_json_pretty().map_err(|e| e.to_string())?;
+        let mut sanitized = cfg.clone();
+        sanitized.translation.llm_api_key.clear();
+        sanitized.translation.llm_key_rev = 0;
+        sanitized.translation.llm_saved_models.clear();
+        let json = sanitized.to_json_pretty().map_err(|e| e.to_string())?;
         let val: Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
         self.presets.insert(trimmed.to_owned(), val);
         Ok(())
@@ -76,13 +80,20 @@ impl PresetStore {
     /// Normalizes both sides through `Config` so newly added default fields
     /// do not trigger a false dirty state on older presets.
     pub fn matches_config(&self, name: &str, cfg: &Config) -> bool {
-        let Some(stored) = self.get_config(name) else {
+        let Some(mut stored) = self.get_config(name) else {
             return false;
         };
+        let mut current = cfg.clone();
+        stored.translation.llm_api_key.clear();
+        stored.translation.llm_key_rev = 0;
+        stored.translation.llm_saved_models.clear();
+        current.translation.llm_api_key.clear();
+        current.translation.llm_key_rev = 0;
+        current.translation.llm_saved_models.clear();
         let Ok(stored_json) = stored.to_json_pretty() else {
             return false;
         };
-        let Ok(current_json) = cfg.to_json_pretty() else {
+        let Ok(current_json) = current.to_json_pretty() else {
             return false;
         };
         let Ok(stored_val) = serde_json::from_str::<Value>(&stored_json) else {

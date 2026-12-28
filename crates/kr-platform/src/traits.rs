@@ -303,4 +303,13 @@ pub trait Platform {
         None
     }
     fn trim_memory(&self) {}
+    fn get_secret(&self, _name: &str) -> Option<String> {
+        None
+    }
+    fn set_secret(&self, _name: &str, _value: &str) -> Result<(), String> {
+        Err("Secure credential storage is not supported on this platform".to_owned())
+    }
+    fn delete_secret(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
 }

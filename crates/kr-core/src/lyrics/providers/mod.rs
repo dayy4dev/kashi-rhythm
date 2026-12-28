@@ -1,7 +1,8 @@
 mod liriqo;
 mod search;
+mod translate;
+pub mod translate_llm;
 
-use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -31,6 +32,13 @@ static TTML_LINE_RE: LazyLock<Regex> =
 static TTML_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bkey="([^"]*)""#).unwrap());
 static TTML_SPAN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<span\b[^>]*\bbegin=[^>]*>([^<]*)</span>").unwrap());
+
+#[derive(Debug, Clone, Default)]
+pub struct TranslateOutcome {
+    pub src_lang: Option<String>,
+    pub used_llm: bool,
+    pub llm_error: Option<String>,
+}
 
 /// Result of a lyrics fetch indicating whether failures were transient network errors.
 #[derive(Debug, Clone)]
@@ -407,69 +415,39 @@ impl LyricsClient {
         }
     }
 
-    /// Translates lyric lines using Google Translate's `translate_a/single` endpoint.
-    /// Returns the detected source language code if translation succeeded.
     pub fn translate_lines(&self, lines: &mut [Line], target: &str) -> Option<String> {
-        let mut seen = HashSet::new();
-        let mut texts = Vec::new();
-        for line in lines.iter() {
-            if !line.text.is_empty() && seen.insert(line.text.clone()) {
-                texts.push(line.text.clone());
+        translate::translate_lines_google(&self.agent, lines, target)
+    }
+
+    pub fn translate_lines_with_options(
+        &self,
+        lines: &mut [Line],
+        target: &str,
+        title: &str,
+        artist: &str,
+        llm: Option<&translate_llm::LlmTranslateConfig>,
+    ) -> TranslateOutcome {
+        let mut llm_error = None;
+        if let Some(cfg) = llm {
+            match translate_llm::translate_lines_llm(lines, target, title, artist, cfg) {
+                Ok(()) => {
+                    return TranslateOutcome {
+                        src_lang: Some("llm".to_owned()),
+                        used_llm: true,
+                        llm_error: None,
+                    };
+                }
+                Err(err) => {
+                    llm_error = Some(err);
+                }
             }
         }
-        if texts.is_empty() {
-            return None;
+        let src_lang = translate::translate_lines_google(&self.agent, lines, target);
+        TranslateOutcome {
+            src_lang,
+            used_llm: false,
+            llm_error,
         }
-        let url = format!(
-            "{TRANSLATE_API}?client=gtx&sl=auto&tl={}&dt=t",
-            urlencoding::encode(target)
-        );
-        let joined = texts.join("\n");
-        let body = format!("q={}", urlencoding::encode(&joined));
-        let mut resp = self
-            .agent
-            .post(&url)
-            .header("User-Agent", NETEASE_UA)
-            .header(
-                "Content-Type",
-                "application/x-www-form-urlencoded;charset=utf-8",
-            )
-            .send(body)
-            .ok()?;
-        if !resp.status().is_success() {
-            return None;
-        }
-        let data: Value = resp.body_mut().read_json().ok()?;
-        let src = data.get(2).and_then(Value::as_str).map(str::to_owned);
-        if src.as_deref() == Some(target) {
-            return src;
-        }
-        let full: String = data
-            .get(0)
-            .and_then(Value::as_array)?
-            .iter()
-            .filter_map(|seg| seg.get(0).and_then(Value::as_str))
-            .collect();
-        let parts: Vec<&str> = full.split('\n').collect();
-        if parts.len() != texts.len() {
-            return None;
-        }
-        let mapping: HashMap<String, String> = texts
-            .into_iter()
-            .zip(parts)
-            .map(|(k, v)| (k, v.trim().to_owned()))
-            .collect();
-        for line in lines.iter_mut() {
-            if let Some(tr) = mapping.get(&line.text)
-                && !tr.is_empty()
-                && !tr.eq_ignore_ascii_case(&line.text)
-            {
-                line.translation = tr.clone();
-            } else {
-                line.translation.clear();
-            }
-        }
-        src
     }
 }
 
@@ -489,6 +467,11 @@ pub use self::liriqo::parse_liriqo;
 #[cfg(test)]
 use self::search::score_netease_hits;
 use self::search::{encode_query, score_netease_hits_with_dur};
+pub use self::translate_llm::{
+    LlmTranslateConfig, fetch_llm_models, is_insecure_remote_http, is_loopback_endpoint,
+    llm_cache_tag, llm_ready, normalize_llm_endpoint, request_url_for_mode, resolve_api_mode,
+    test_llm_connection,
+};
 
 #[cfg(test)]
 mod tests {

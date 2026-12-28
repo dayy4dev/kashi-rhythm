@@ -160,6 +160,19 @@ impl Config {
         };
         self.screensaver.auto_idle_mins = self.screensaver.auto_idle_mins.min(60);
         self.discord.client_id = self.discord.client_id.trim().to_owned();
+        self.translation.llm_endpoint = self.translation.llm_endpoint.trim().to_owned();
+        self.translation.llm_api_key = self.translation.llm_api_key.trim().to_owned();
+        self.translation.llm_model = self.translation.llm_model.trim().to_owned();
+        self.translation.llm_saved_models.retain_mut(|m| {
+            m.name = m.name.trim().to_owned();
+            m.model = m.model.trim().to_owned();
+            m.endpoint = m.endpoint.trim().to_owned();
+            if m.name.is_empty() {
+                m.name = m.model.clone();
+            }
+            !m.model.is_empty() && !m.endpoint.is_empty()
+        });
+        self.translation.llm_saved_models.truncate(20);
     }
 
     pub fn from_json_lossy(json: &str) -> Self {
@@ -324,5 +337,34 @@ mod tests {
             reparsed.hotkeys.get("toggle").map(String::as_str),
             Some("Ctrl+Shift+L")
         );
+    }
+
+    #[test]
+    fn round_trips_translation_llm_settings() {
+        let mut cfg = Config::default();
+        cfg.translation.provider = TranslationProvider::Llm;
+        cfg.translation.llm_endpoint = "  https://api.openai.com/v1  ".to_owned();
+        cfg.translation.llm_mode = LlmApiMode::Responses;
+        cfg.translation.llm_api_key = "  sk-test-123  ".to_owned();
+        cfg.translation.llm_model = "  gpt-4o-mini  ".to_owned();
+        cfg.translation.llm_key_rev = 3;
+        cfg.clamp();
+
+        let json = cfg.to_json_pretty().expect("serialize");
+        let reparsed = Config::from_json_lossy(&json);
+        assert_eq!(reparsed.translation.provider, TranslationProvider::Llm);
+        assert_eq!(
+            reparsed.translation.llm_endpoint,
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(reparsed.translation.llm_mode, LlmApiMode::Responses);
+        assert_eq!(reparsed.translation.llm_api_key, "sk-test-123");
+        assert_eq!(reparsed.translation.llm_model, "gpt-4o-mini");
+        assert_eq!(reparsed.translation.llm_key_rev, 3);
+
+        let mut clean = cfg;
+        clean.translation.llm_api_key.clear();
+        let clean_json = clean.to_json_pretty().expect("serialize");
+        assert!(!clean_json.contains("translation_llm_api_key"));
     }
 }

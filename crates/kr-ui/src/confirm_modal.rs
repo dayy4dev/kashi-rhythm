@@ -68,7 +68,7 @@ impl ConfirmAction {
             ),
             Self::ResetTranslation => (
                 "Reset translation settings?",
-                "This restores lyrics translation options to defaults.",
+                "This restores lyrics translation options to defaults and clears any saved LLM endpoint, model, and API key.",
                 "Reset",
                 false,
             ),
@@ -118,6 +118,7 @@ impl SettingsApp {
             ConfirmAction::ResetDefaults => {
                 let keep_lang = self.cfg.lang.clone();
                 self.cfg = Config::default();
+                self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
                 self.cfg.lang = keep_lang;
                 self.cfg.settings_dark = kr_platform::current_platform()
                     .system_prefers_dark()
@@ -154,7 +155,12 @@ impl SettingsApp {
                 self.mark_dirty();
             }
             ConfirmAction::ResetTranslation => {
+                let _ = kr_platform::current_platform()
+                    .delete_secret(kr_core::config::LLM_API_KEY_SECRET);
+                let next_rev = self.cfg.translation.llm_key_rev.wrapping_add(1);
                 self.cfg.translation = Default::default();
+                self.cfg.translation.llm_key_rev = next_rev;
+                self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
                 self.mark_dirty();
             }
             ConfirmAction::ResetCoverCard => {

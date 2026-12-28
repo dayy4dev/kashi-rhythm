@@ -12,6 +12,7 @@ pub mod layered;
 pub mod monitors;
 pub mod overlay;
 pub mod screensaver;
+pub mod secrets;
 pub mod smtc;
 pub mod tray_menu;
 pub mod volume;
@@ -137,5 +138,17 @@ impl Platform for WindowsPlatform {
         unsafe {
             let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
+    }
+
+    fn get_secret(&self, name: &str) -> Option<String> {
+        secrets::get_secret(name)
+    }
+
+    fn set_secret(&self, name: &str, value: &str) -> Result<(), String> {
+        secrets::set_secret(name, value)
+    }
+
+    fn delete_secret(&self, name: &str) -> Result<(), String> {
+        secrets::delete_secret(name)
     }
 }

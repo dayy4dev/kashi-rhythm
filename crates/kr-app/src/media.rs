@@ -4,12 +4,15 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use kr_core::config::Config;
+use kr_core::config::{Config, LLM_API_KEY_SECRET, TranslationProvider};
 use kr_core::ipc::{TrackSyncInfo, write_track_sync};
+use kr_core::logs::log_line;
 use kr_core::lyrics::cache::{CacheLookup, cache_load, cache_save, cache_save_meta};
 use kr_core::lyrics::local as local_lyrics;
 use kr_core::lyrics::model::Line;
-use kr_core::lyrics::providers::{LyricsClient, has_word_timings, tidy};
+use kr_core::lyrics::providers::{
+    LlmTranslateConfig, LyricsClient, has_word_timings, llm_cache_tag, llm_ready, tidy,
+};
 use kr_core::lyrics::romaji::{RomajiProvider, default_romaji_provider, fill_romaji_scripts};
 use kr_core::playback::NowPlaying;
 
@@ -55,6 +58,54 @@ fn publish_track_sync(
     );
 }
 
+fn translation_plan(cfg: &Config, target: &str) -> (String, Option<LlmTranslateConfig>) {
+    if cfg.translation.provider == TranslationProvider::Llm {
+        let api_key = kr_platform::current_platform()
+            .get_secret(LLM_API_KEY_SECRET)
+            .unwrap_or_default();
+        let llm = LlmTranslateConfig::from_settings(&cfg.translation, api_key);
+        if llm_ready(&llm).is_ok() {
+            let tag = llm_cache_tag(target, &llm);
+            return (tag, Some(llm));
+        }
+    }
+    (target.to_owned(), None)
+}
+
+fn apply_translation(
+    client: &LyricsClient,
+    cache_dir: &Path,
+    track: &NowPlaying,
+    cfg: &Config,
+    lines: &mut [Line],
+) -> Option<String> {
+    let target = cfg.translation.target.resolve(&cfg.lang);
+    let (desired_tag, llm_cfg) = translation_plan(cfg, target);
+    let res = client.translate_lines_with_options(
+        lines,
+        target,
+        &track.title,
+        &track.artist,
+        llm_cfg.as_ref(),
+    );
+    if let Some(err) = res.llm_error
+        && let Some(data_dir) = cache_dir.parent()
+    {
+        log_line(
+            data_dir,
+            "WARN",
+            &format!("LLM translation fell back to Google Translate: {err}"),
+        );
+    }
+    if res.used_llm {
+        Some(desired_tag)
+    } else if res.src_lang.is_some() {
+        Some(target.to_owned())
+    } else {
+        None
+    }
+}
+
 pub(crate) fn fetch_track_lyrics(
     client: &LyricsClient,
     romaji: &dyn RomajiProvider,
@@ -64,6 +115,7 @@ pub(crate) fn fetch_track_lyrics(
 ) -> Vec<Line> {
     let want_tr = cfg.translation.enabled;
     let tr_target = cfg.translation.target.resolve(&cfg.lang);
+    let (desired_tr_tag, _) = translation_plan(cfg, tr_target);
 
     let (mut lines, mut cacheable, mut cached_tr_lang, source, lyrics_dur) =
         match cache_load(cache_dir, &track.title, &track.artist, track.duration_secs) {
@@ -129,9 +181,9 @@ pub(crate) fn fetch_track_lyrics(
     };
 
     let mut dirty = false;
-    if want_tr && cached_tr_lang != tr_target {
-        if client.translate_lines(found, tr_target).is_some() {
-            cached_tr_lang = tr_target.to_owned();
+    if want_tr && cached_tr_lang != desired_tr_tag {
+        if let Some(applied_tag) = apply_translation(client, cache_dir, track, cfg, found) {
+            cached_tr_lang = applied_tag;
             dirty = true;
         } else {
             cacheable = false;
@@ -195,11 +247,11 @@ pub(crate) fn spawn_word_sync_upgrade(
                 && has_word_timings(&better)
             {
                 let mut tr_lang = String::new();
-                if cfg.translation.enabled {
-                    let target = cfg.translation.target.resolve(&cfg.lang);
-                    if client.translate_lines(&mut better, target).is_some() {
-                        tr_lang = target.to_owned();
-                    }
+                if cfg.translation.enabled
+                    && let Some(applied_tag) =
+                        apply_translation(&client, &cache_dir, &track, &cfg, &mut better)
+                {
+                    tr_lang = applied_tag;
                 }
                 let up_source = outcome.source.as_deref().unwrap_or("LiriQo");
                 let up_dur = outcome.duration_secs.unwrap_or(0.0);

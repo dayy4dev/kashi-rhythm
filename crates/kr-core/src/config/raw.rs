@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnimationStyle, ColorMode, Config, CoverCardSettings, DepthSettings, DiscordSettings,
-    DisplayMode, GlowSettings, HeldStyle, InterludeStyle, LyricSource, OutlineSettings, Position,
-    RgbColor, RomajiSettings, ScreensaverBgMode, ScreensaverSettings, ShadowSettings,
-    TitleDropMode, TranslationSettings, TranslationTarget,
+    DisplayMode, GlowSettings, HeldStyle, InterludeStyle, LlmApiMode, LlmSavedModel, LyricSource,
+    OutlineSettings, Position, RgbColor, RomajiSettings, ScreensaverBgMode, ScreensaverSettings,
+    ShadowSettings, TitleDropMode, TranslationProvider, TranslationSettings, TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -27,6 +27,15 @@ pub(super) struct RawConfig {
     offset: f32,
     translation: bool,
     translation_lang: String,
+    translation_provider: String,
+    translation_llm_endpoint: String,
+    translation_llm_mode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    translation_llm_api_key: String,
+    translation_llm_model: String,
+    translation_llm_key_rev: u64,
+    #[serde(default)]
+    translation_llm_saved_models: Vec<LlmSavedModel>,
     romaji: bool,
     romaji_japanese: bool,
     romaji_korean: bool,
@@ -136,6 +145,13 @@ impl From<&Config> for RawConfig {
             offset: c.offset,
             translation: c.translation.enabled,
             translation_lang: c.translation.target.code().to_owned(),
+            translation_provider: c.translation.provider.as_str().to_owned(),
+            translation_llm_endpoint: c.translation.llm_endpoint.clone(),
+            translation_llm_mode: c.translation.llm_mode.as_str().to_owned(),
+            translation_llm_api_key: c.translation.llm_api_key.clone(),
+            translation_llm_model: c.translation.llm_model.clone(),
+            translation_llm_key_rev: c.translation.llm_key_rev,
+            translation_llm_saved_models: c.translation.llm_saved_models.clone(),
             romaji: c.romaji.enabled,
             romaji_japanese: c.romaji.japanese,
             romaji_korean: c.romaji.korean,
@@ -304,6 +320,13 @@ impl From<RawConfig> for Config {
             translation: TranslationSettings {
                 enabled: r.translation,
                 target: TranslationTarget::from_code(&r.translation_lang),
+                provider: TranslationProvider::from_code(&r.translation_provider),
+                llm_endpoint: r.translation_llm_endpoint,
+                llm_mode: LlmApiMode::from_code(&r.translation_llm_mode),
+                llm_api_key: r.translation_llm_api_key,
+                llm_model: r.translation_llm_model,
+                llm_key_rev: r.translation_llm_key_rev,
+                llm_saved_models: r.translation_llm_saved_models,
                 scale: r.translation_scale,
                 gap: r.translation_gap.round() as i32,
                 opacity: r.translation_opacity,

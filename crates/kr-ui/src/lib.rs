@@ -84,6 +84,7 @@ pub(crate) struct SettingsApp {
     pub(crate) logs_panel: logs_panel::LogsPanelState,
     pub(crate) lyrics_tools: lyrics_tools::LyricsToolsState,
     pub(crate) hotkeys_ui: hotkeys_ui::HotkeysUiState,
+    pub(crate) tr_llm_ui: tabs::language_llm::TranslationLlmUiState,
     pub(crate) discord_icon_draft: String,
     pub(crate) updates: updates::UpdatesState,
     uninstall: uninstall::UninstallState,
@@ -119,6 +120,18 @@ impl SettingsApp {
             .ok()
             .is_some_and(|text| text.contains("\"settings_dark\""));
         let mut cfg = Config::load_from_path(&cfg_path);
+        if !cfg.translation.llm_api_key.trim().is_empty()
+            && platform
+                .set_secret(
+                    kr_core::config::LLM_API_KEY_SECRET,
+                    &cfg.translation.llm_api_key,
+                )
+                .is_ok()
+        {
+            cfg.translation.llm_api_key.clear();
+            cfg.translation.llm_key_rev = cfg.translation.llm_key_rev.wrapping_add(1);
+            let _ = cfg.save_atomic(&cfg_path);
+        }
         if !has_saved_theme {
             cfg.settings_dark = platform.system_prefers_dark().unwrap_or(true);
         }
@@ -132,6 +145,7 @@ impl SettingsApp {
         let mut updates = updates::UpdatesState::default();
         updates.maybe_auto_check(cfg.auto_update_check);
         let discord_icon_draft = cfg.discord.small_image_url.clone();
+        let tr_llm_ui = tabs::language_llm::TranslationLlmUiState::from_settings(&cfg.translation);
         let last_saved_cfg = cfg.clone();
         Self {
             cfg,
@@ -152,6 +166,7 @@ impl SettingsApp {
             logs_panel: logs_panel::LogsPanelState::default(),
             lyrics_tools: lyrics_tools::LyricsToolsState::default(),
             hotkeys_ui: hotkeys_ui::HotkeysUiState::default(),
+            tr_llm_ui,
             discord_icon_draft,
             updates,
             uninstall: uninstall::UninstallState::default(),
@@ -236,6 +251,7 @@ impl SettingsApp {
                 let dark_changed = cur.settings_dark != prev.settings_dark;
                 self.cfg_redo.push(cur);
                 self.cfg = prev;
+                self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
                 if dark_changed {
                     apply_visuals(ui.ctx(), self.cfg.settings_dark);
                 }
@@ -254,6 +270,7 @@ impl SettingsApp {
                 let dark_changed = cur.settings_dark != next.settings_dark;
                 self.cfg_undo.push(cur);
                 self.cfg = next;
+                self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
                 if dark_changed {
                     apply_visuals(ui.ctx(), self.cfg.settings_dark);
                 }
@@ -502,14 +519,17 @@ impl eframe::App for SettingsApp {
                             ui.painter()
                                 .circle_filled(dot_rect.center(), 3.2, dot_color);
                             ui.add_space(2.0);
-                            ui.label(
-                                egui::RichText::new(self.status.as_str())
-                                    .color(if self.status_error {
-                                        danger_text()
-                                    } else {
-                                        text_muted()
-                                    })
-                                    .size(12.0),
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(self.status.as_str())
+                                        .color(if self.status_error {
+                                            danger_text()
+                                        } else {
+                                            text_muted()
+                                        })
+                                        .size(12.0),
+                                )
+                                .truncate(),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -531,7 +551,11 @@ impl eframe::App for SettingsApp {
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let outer_pad = 28.0_f32;
+                    let outer_pad = if ui.available_width() < 640.0 {
+                        16.0_f32
+                    } else {
+                        28.0_f32
+                    };
                     let max_w = 1040.0_f32;
                     let full_w = ui.available_width();
                     ui.set_min_width(full_w);

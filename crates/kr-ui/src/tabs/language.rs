@@ -45,9 +45,10 @@ impl SettingsApp {
 
         section_card(ui, tr.app_language, |ui| {
             form_row(ui, tr.default_language, |ui| {
+                let lang_w = ui.available_width().clamp(140.0, 230.0);
                 egui::ComboBox::from_id_salt("app_lang_combo")
                     .selected_text(app_lang_label(&self.cfg.lang))
-                    .width(230.0)
+                    .width(lang_w)
                     .show_ui(ui, |ui| {
                         for &(code, label) in APP_LANGS {
                             if ui.selectable_label(self.cfg.lang == code, label).clicked() {
@@ -167,7 +168,8 @@ impl SettingsApp {
                 ui.add_space(14.0);
                 form_row(ui, tr.scale, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.romaji.scale * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 20.0..=60.0).show_value(false))
@@ -182,7 +184,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, tr.vertical_gap, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.romaji.gap, -6..=16)
@@ -195,7 +198,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, tr.opacity, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.romaji.opacity * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 20.0..=100.0).show_value(false))
@@ -234,17 +238,15 @@ impl SettingsApp {
         }
 
         ui.add_space(14.0);
-        let (toggled, reset) = section_card_toggle(
-            ui,
-            tr.translation_title,
-            &mut self.cfg.translation.enabled,
-            tr.reset,
-            |ui| {
+        let mut tr_enabled = self.cfg.translation.enabled;
+        let (toggled, reset) =
+            section_card_toggle(ui, tr.translation_title, &mut tr_enabled, tr.reset, |ui| {
                 form_row(ui, tr.target_language, |ui| {
                     let current_label = translation_label(self.cfg.translation.target);
+                    let tr_w = ui.available_width().clamp(140.0, 230.0);
                     egui::ComboBox::from_id_salt("tr_lang_combo")
                         .selected_text(current_label)
-                        .width(230.0)
+                        .width(tr_w)
                         .show_ui(ui, |ui| {
                             for target in [
                                 TranslationTarget::Auto,
@@ -273,7 +275,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, tr.scale, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.translation.scale * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 30.0..=80.0).show_value(false))
@@ -288,7 +291,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, tr.vertical_gap, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         changed |= ui
                             .add(
                                 egui::Slider::new(&mut self.cfg.translation.gap, -4..=24)
@@ -301,7 +305,8 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 form_row(ui, tr.opacity, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width = 210.0;
+                        ui.spacing_mut().slider_width =
+                            crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.translation.opacity * 100.0;
                         if ui
                             .add(egui::Slider::new(&mut pct, 20.0..=100.0).show_value(false))
@@ -331,8 +336,17 @@ impl SettingsApp {
                 form_row(ui, tr.color, |ui| {
                     changed |= color_row(ui, &mut self.cfg.translation.color);
                 });
-            },
-        );
+                let resolved_target = self
+                    .cfg
+                    .translation
+                    .target
+                    .resolve(&self.cfg.lang)
+                    .to_owned();
+                changed |= self
+                    .tr_llm_ui
+                    .render(ui, &mut self.cfg.translation, &resolved_target);
+            });
+        self.cfg.translation.enabled = tr_enabled;
         changed |= toggled;
         if reset {
             self.confirm_action = Some(crate::ConfirmAction::ResetTranslation);

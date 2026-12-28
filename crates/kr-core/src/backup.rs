@@ -21,7 +21,9 @@ pub struct BackupBundle {
 
 impl BackupBundle {
     pub fn export_json(cfg: &Config, presets: &PresetStore) -> Result<String, String> {
-        let cfg_json = cfg.to_json_pretty().map_err(|e| e.to_string())?;
+        let mut sanitized = cfg.clone();
+        sanitized.translation.llm_api_key.clear();
+        let cfg_json = sanitized.to_json_pretty().map_err(|e| e.to_string())?;
         let config: Value = serde_json::from_str(&cfg_json).map_err(|e| e.to_string())?;
         let bundle = Self {
             version: BACKUP_VERSION,
@@ -111,5 +113,13 @@ mod tests {
         assert_eq!(loaded_presets.names(), vec!["Clean".to_owned()]);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_strips_llm_api_key() {
+        let mut cfg = Config::default();
+        cfg.translation.llm_api_key = "sk-secret-key".to_owned();
+        let json = BackupBundle::export_json(&cfg, &PresetStore::default()).expect("export");
+        assert!(!json.contains("sk-secret-key"));
     }
 }

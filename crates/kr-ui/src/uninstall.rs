@@ -128,6 +128,10 @@ impl UninstallState {
         }
         if confirm {
             self.modal_open = false;
+            if self.remove_data {
+                let _ = kr_platform::current_platform()
+                    .delete_secret(kr_core::config::LLM_API_KEY_SECRET);
+            }
             match launch_uninstall(data_dir, self.remove_data) {
                 Ok(()) => {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
