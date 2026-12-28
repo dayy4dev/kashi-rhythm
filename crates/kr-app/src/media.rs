@@ -79,37 +79,145 @@ fn translation_plan(cfg: &Config, target: &str) -> (String, Option<LlmTranslateC
     (target.to_owned(), None)
 }
 
-fn apply_translation(
-    client: &LyricsClient,
-    cache_dir: &Path,
-    track: &NowPlaying,
-    cfg: &Config,
-    lines: &mut [Line],
-) -> Option<String> {
-    let target = cfg.translation.target.resolve(&cfg.lang);
-    let (desired_tag, llm_cfg) = translation_plan(cfg, target);
-    let res = client.translate_lines_with_options(
-        lines,
-        target,
-        &track.title,
-        &track.artist,
-        llm_cfg.as_ref(),
-    );
-    if let Some(err) = res.llm_error
-        && let Some(data_dir) = cache_dir.parent()
-    {
+fn tr_cfg_matches(media_state: &Arc<Mutex<SharedMedia>>, cfg: &Config) -> bool {
+    media_state
+        .lock()
+        .ok()
+        .is_some_and(|g| g.cfg.translation == cfg.translation)
+}
+
+fn log_llm_warning(cache_dir: &Path, err: &str) {
+    if let Some(data_dir) = cache_dir.parent() {
         log_line(
             data_dir,
             "WARN",
             &format!("LLM translation fell back to Google Translate: {err}"),
         );
     }
-    if res.used_llm {
-        Some(desired_tag)
-    } else if res.src_lang.is_some() {
-        Some(target.to_owned())
-    } else {
-        None
+}
+
+fn run_bg_translation(
+    media_state: &Arc<Mutex<SharedMedia>>,
+    running: &Arc<AtomicBool>,
+    client: &LyricsClient,
+    cache_dir: &Path,
+    job: &BgEnrichJob,
+    mut active_lines: Vec<Line>,
+    meta: (&str, f64),
+) {
+    let (active_source, active_dur) = meta;
+    let target = job.cfg.translation.target.resolve(&job.cfg.lang);
+    let (desired_tag, llm_cfg) = translation_plan(&job.cfg, target);
+
+    if let Some(ref llm) = llm_cfg {
+        let has_any_tr = active_lines
+            .iter()
+            .any(|l| !l.translation.trim().is_empty());
+        let mut quick_google_ok = has_any_tr;
+
+        // Show Google Translate immediately for uncached tracks while LLM finishes.
+        if !has_any_tr {
+            let mut quick_lines = active_lines.clone();
+            if client.translate_lines(&mut quick_lines, target).is_some()
+                && is_still_active(media_state, running, &job.key)
+                && tr_cfg_matches(media_state, &job.cfg)
+            {
+                quick_google_ok = true;
+                finish_and_publish(
+                    media_state,
+                    cache_dir,
+                    PublishPayload {
+                        track: &job.track,
+                        key: &job.key,
+                        cfg: &job.cfg,
+                        lines: quick_lines,
+                        tr_lang: target,
+                        source: active_source,
+                        lyrics_dur: active_dur,
+                        clear_upgrading: false,
+                    },
+                );
+            }
+        }
+
+        if !is_still_active(media_state, running, &job.key)
+            || !tr_cfg_matches(media_state, &job.cfg)
+        {
+            return;
+        }
+
+        match client.translate_lines_llm_only(
+            &mut active_lines,
+            target,
+            &job.track.title,
+            &job.track.artist,
+            llm,
+        ) {
+            Ok(()) => {
+                if is_still_active(media_state, running, &job.key)
+                    && tr_cfg_matches(media_state, &job.cfg)
+                {
+                    finish_and_publish(
+                        media_state,
+                        cache_dir,
+                        PublishPayload {
+                            track: &job.track,
+                            key: &job.key,
+                            cfg: &job.cfg,
+                            lines: active_lines,
+                            tr_lang: &desired_tag,
+                            source: active_source,
+                            lyrics_dur: active_dur,
+                            clear_upgrading: false,
+                        },
+                    );
+                }
+            }
+            Err(err) => {
+                log_llm_warning(cache_dir, &err);
+                if !quick_google_ok
+                    && client.translate_lines(&mut active_lines, target).is_some()
+                    && is_still_active(media_state, running, &job.key)
+                    && tr_cfg_matches(media_state, &job.cfg)
+                {
+                    finish_and_publish(
+                        media_state,
+                        cache_dir,
+                        PublishPayload {
+                            track: &job.track,
+                            key: &job.key,
+                            cfg: &job.cfg,
+                            lines: active_lines,
+                            tr_lang: target,
+                            source: active_source,
+                            lyrics_dur: active_dur,
+                            clear_upgrading: false,
+                        },
+                    );
+                }
+            }
+        }
+        return;
+    }
+
+    if client.translate_lines(&mut active_lines, target).is_some()
+        && is_still_active(media_state, running, &job.key)
+        && tr_cfg_matches(media_state, &job.cfg)
+    {
+        finish_and_publish(
+            media_state,
+            cache_dir,
+            PublishPayload {
+                track: &job.track,
+                key: &job.key,
+                cfg: &job.cfg,
+                lines: active_lines,
+                tr_lang: target,
+                source: active_source,
+                lyrics_dur: active_dur,
+                clear_upgrading: false,
+            },
+        );
     }
 }
 
@@ -319,8 +427,8 @@ pub(crate) fn spawn_background_enrich(
         .name("kr-enrich".to_owned())
         .spawn(move || {
             let client = LyricsClient::new();
-            let mut active_lines = job.lines;
-            let mut active_source = job.source;
+            let mut active_lines = job.lines.clone();
+            let mut active_source = job.source.clone();
             let mut active_dur = job.lyrics_duration;
             let had_lines = !active_lines.is_empty();
 
@@ -361,33 +469,16 @@ pub(crate) fn spawn_background_enrich(
                 }
             }
 
-            if job.want_translation
-                && is_still_active(&media_state, &running, &job.key)
-                && let Some(applied_tag) =
-                    apply_translation(&client, &cache_dir, &job.track, &job.cfg, &mut active_lines)
-                && is_still_active(&media_state, &running, &job.key)
-            {
-                let tr_cfg_same = media_state
-                    .lock()
-                    .ok()
-                    .is_some_and(|g| g.cfg.translation == job.cfg.translation);
-                if tr_cfg_same {
-                    finish_and_publish(
-                        &media_state,
-                        &cache_dir,
-                        PublishPayload {
-                            track: &job.track,
-                            key: &job.key,
-                            cfg: &job.cfg,
-                            lines: active_lines,
-                            tr_lang: &applied_tag,
-                            source: &active_source,
-                            lyrics_dur: active_dur,
-                            clear_upgrading: job.want_upgrade,
-                        },
-                    );
-                    return;
-                }
+            if job.want_translation && is_still_active(&media_state, &running, &job.key) {
+                run_bg_translation(
+                    &media_state,
+                    &running,
+                    &client,
+                    &cache_dir,
+                    &job,
+                    active_lines,
+                    (&active_source, active_dur),
+                );
             }
 
             if job.want_upgrade

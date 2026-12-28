@@ -419,6 +419,17 @@ impl LyricsClient {
         translate::translate_lines_google(&self.agent, lines, target)
     }
 
+    pub fn translate_lines_llm_only(
+        &self,
+        lines: &mut [Line],
+        target: &str,
+        title: &str,
+        artist: &str,
+        llm: &translate_llm::LlmTranslateConfig,
+    ) -> Result<(), String> {
+        translate_llm::translate_lines_llm(lines, target, title, artist, llm)
+    }
+
     pub fn translate_lines_with_options(
         &self,
         lines: &mut [Line],
