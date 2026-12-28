@@ -96,6 +96,12 @@ fn log_llm_warning(cache_dir: &Path, err: &str) {
     }
 }
 
+fn log_tr_info(cache_dir: &Path, msg: String) {
+    if let Some(data_dir) = cache_dir.parent() {
+        log_line(data_dir, "INFO", &msg);
+    }
+}
+
 fn run_bg_translation(
     media_state: &Arc<Mutex<SharedMedia>>,
     running: &Arc<AtomicBool>,
@@ -123,6 +129,10 @@ fn run_bg_translation(
                 && tr_cfg_matches(media_state, &job.cfg)
             {
                 quick_google_ok = true;
+                log_tr_info(
+                    cache_dir,
+                    format!("Translation preview (Google): {}", job.track.title),
+                );
                 finish_and_publish(
                     media_state,
                     cache_dir,
@@ -157,6 +167,10 @@ fn run_bg_translation(
                 if is_still_active(media_state, running, &job.key)
                     && tr_cfg_matches(media_state, &job.cfg)
                 {
+                    log_tr_info(
+                        cache_dir,
+                        format!("Translation upgraded (LLM): {}", job.track.title),
+                    );
                     finish_and_publish(
                         media_state,
                         cache_dir,
