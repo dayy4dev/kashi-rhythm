@@ -1,7 +1,8 @@
 use crate::SettingsApp;
 use crate::theme::{
-    CARD_RADIUS, accent_2, border_hover, card_row_sep, card_slider_row_f32, card_slider_row_i32,
-    card_toggle_header, card_toggle_row, group_card, mix_color, section_label,
+    CARD_RADIUS, StageGradKind, border_hover, card_row_sep, card_slider_row_f32,
+    card_slider_row_i32, card_toggle_header, card_toggle_row, group_card, paint_stage_gradient,
+    section_label,
 };
 
 impl SettingsApp {
@@ -39,15 +40,29 @@ impl SettingsApp {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
 
-        let stage_bg = mix_color(egui::Color32::from_rgb(0x10, 0x11, 0x17), accent_2(), 0.36);
-        let stage_resp = egui::Frame::new()
-            .fill(stage_bg)
-            .stroke(egui::Stroke::new(1.0, border_hover()))
+        let stage_h_id = egui::Id::unique("kr_notch_stage_h");
+        let prev_stage_h = ui
+            .ctx()
+            .data(|d| d.get_temp::<f32>(stage_h_id))
+            .unwrap_or(196.0);
+        egui::Frame::new()
             .corner_radius(CARD_RADIUS)
             .inner_margin(egui::Margin::symmetric(20, 14))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(166.0);
+                let inner_w = ui.available_width();
+                ui.set_width(inner_w);
+                ui.set_min_height(168.0);
+                let full_rect = egui::Rect::from_min_size(
+                    ui.cursor().min - egui::vec2(20.0, 14.0),
+                    egui::vec2(inner_w + 40.0, prev_stage_h),
+                );
+                paint_stage_gradient(ui, full_rect, CARD_RADIUS, StageGradKind::Notch);
+                ui.painter().rect_stroke(
+                    full_rect,
+                    CARD_RADIUS,
+                    egui::Stroke::new(1.0, border_hover()),
+                    egui::StrokeKind::Inside,
+                );
                 ui.vertical_centered(|ui| {
                     if let Some((tex, size)) = notch_frame {
                         let scale = (ui.available_width() / size.x).min(1.0);
@@ -61,10 +76,10 @@ impl SettingsApp {
                             .size(11.5)
                             .color(egui::Color32::WHITE),
                     )
-                    .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26))
+                    .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24))
                     .stroke(egui::Stroke::new(
                         1.0,
-                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 56),
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 52),
                     ))
                     .corner_radius(7.0)
                     .min_size(egui::vec2(0.0, 27.0));
@@ -76,8 +91,12 @@ impl SettingsApp {
                         preview_clicked = true;
                     }
                 });
+                let actual_h = ui.min_rect().height() + 28.0;
+                if (actual_h - prev_stage_h).abs() > 1.0 {
+                    ui.ctx().data_mut(|d| d.insert_temp(stage_h_id, actual_h));
+                    ui.ctx().request_repaint();
+                }
             });
-        let _ = stage_resp;
 
         ui.add_space(18.0);
         section_label(ui, "Dynamic Island Notch", None);

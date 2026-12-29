@@ -1,9 +1,9 @@
 use kr_core::config::{Config, Position};
 
 use crate::theme::{
-    INNER_RADIUS, PREVIEW_BOX_FILL, PREVIEW_GRID_LINE, PREVIEW_INK, accent, accent_ink,
-    border_focus, border_hover, border_subtle, ghost_button_sm, stage_dark, surface_elevated,
-    surface_strong, text_muted, text_secondary, warn,
+    INNER_RADIUS, PREVIEW_BOX_FILL, PREVIEW_GRID_LINE, PREVIEW_INK, accent, bold_text,
+    border_focus, border_hover, ghost_button_sm, is_dark, mix_color, stage_dark, surface_elevated,
+    surface_strong, text_primary, text_secondary, warn,
 };
 
 const BAND_H_FRAC: f32 = 0.14;
@@ -12,7 +12,7 @@ const MAX_WIDTH: f32 = 0.90;
 const EDGE_MARGIN: f32 = 0.03;
 const SNAP_THRESHOLD: f32 = 0.022;
 const HANDLE_HIT_PX: f32 = 8.0;
-const GRID_STEP_PX: f32 = 12.0;
+const GRID_STEP_PX: f32 = 28.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DragKind {
@@ -51,12 +51,18 @@ impl PositionEditorState {
     pub fn show(&mut self, ui: &mut egui::Ui, cfg: &mut Config) -> bool {
         let mut changed = false;
 
-        ui.horizontal(|ui| {
-            let canvas_w = (ui.available_width() - 122.0).clamp(240.0, 440.0);
-            let canvas_h = canvas_w * (9.0 / 16.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let anchor_col_w = 100.0_f32;
+            let gap = 16.0_f32;
+            let canvas_w = (ui.available_width() - anchor_col_w - gap).max(260.0);
+            let canvas_h = (canvas_w * 0.48).clamp(200.0, 340.0);
             let (canvas_rect, response) = ui.allocate_exact_size(
                 egui::vec2(canvas_w, canvas_h),
                 egui::Sense::click_and_drag(),
+            );
+            let response = response.on_hover_text(
+                "Drag box to move, drag edges to resize. Hold Shift to disable snap.",
             );
 
             let (mut bx, mut by, mut bw) = Self::effective_box(cfg);
@@ -188,9 +194,9 @@ impl PositionEditorState {
             }
 
             let painter = ui.painter_at(canvas_rect);
-            painter.rect_filled(canvas_rect, 8.0, stage_dark());
+            painter.rect_filled(canvas_rect, 10.0, stage_dark());
 
-            let stroke_grid = egui::Stroke::new(0.8, PREVIEW_GRID_LINE);
+            let stroke_grid = egui::Stroke::new(1.0, PREVIEW_GRID_LINE);
             let mut gx = canvas_rect.left() + GRID_STEP_PX;
             while gx < canvas_rect.right() {
                 painter.line_segment(
@@ -250,201 +256,194 @@ impl PositionEditorState {
                 egui::StrokeKind::Inside,
             );
 
-            for hx in [draw_box.left(), draw_box.right()] {
-                let handle = egui::Rect::from_center_size(
-                    egui::pos2(hx, draw_box.center().y),
-                    egui::vec2(4.0, (draw_box.height() * 0.45).max(8.0)),
-                );
-                painter.rect_filled(handle, 2.0, PREVIEW_INK);
+            if response.hovered() || self.drag.is_some() {
+                for hx in [draw_box.left(), draw_box.right()] {
+                    let handle = egui::Rect::from_center_size(
+                        egui::pos2(hx, draw_box.center().y),
+                        egui::vec2(3.5, (draw_box.height() * 0.42).max(8.0)),
+                    );
+                    painter.rect_filled(handle, 2.0, PREVIEW_INK);
+                }
             }
 
             painter.text(
                 draw_box.center(),
                 egui::Align2::CENTER_CENTER,
                 "Sample lyric line",
-                egui::FontId::proportional(11.0),
+                egui::FontId::proportional(11.5),
                 PREVIEW_INK,
             );
 
             painter.rect_stroke(
                 canvas_rect,
-                8.0,
-                egui::Stroke::new(1.0, border_subtle()),
+                10.0,
+                egui::Stroke::new(1.0, border_hover()),
                 egui::StrokeKind::Inside,
             );
 
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.label(
-                    egui::RichText::new("Quick anchor")
-                        .size(12.0)
-                        .color(text_secondary()),
-                );
-                ui.add_space(4.0);
-                type Anchor = (f32, f32, Position, i8, i8);
-                let anchors: [[Anchor; 3]; 3] = [
-                    [
-                        (EDGE_MARGIN, 0.04, Position::Left, -1, -1),
-                        ((1.0 - bw) * 0.5, 0.04, Position::Center, 0, -1),
-                        (1.0 - EDGE_MARGIN - bw, 0.04, Position::Right, 1, -1),
-                    ],
-                    [
-                        (
-                            EDGE_MARGIN,
-                            (1.0 - BAND_H_FRAC) * 0.5,
-                            Position::Left,
-                            -1,
-                            0,
-                        ),
-                        (
-                            (1.0 - bw) * 0.5,
-                            (1.0 - BAND_H_FRAC) * 0.5,
-                            Position::Center,
-                            0,
-                            0,
-                        ),
-                        (
-                            1.0 - EDGE_MARGIN - bw,
-                            (1.0 - BAND_H_FRAC) * 0.5,
-                            Position::Right,
-                            1,
-                            0,
-                        ),
-                    ],
-                    [
-                        (
-                            EDGE_MARGIN,
-                            1.0 - EDGE_MARGIN - BAND_H_FRAC,
-                            Position::Left,
-                            -1,
-                            1,
-                        ),
-                        (
-                            (1.0 - bw) * 0.5,
-                            1.0 - EDGE_MARGIN - BAND_H_FRAC,
-                            Position::Center,
-                            0,
-                            1,
-                        ),
-                        (
-                            1.0 - EDGE_MARGIN - bw,
-                            1.0 - EDGE_MARGIN - BAND_H_FRAC,
-                            Position::Right,
-                            1,
-                            1,
-                        ),
-                    ],
-                ];
-                for row in anchors {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                        for (ax, ay, pos, ix, iy) in row {
-                            let active = cfg.column_custom
-                                && (bx - ax).abs() < 0.015
-                                && (by - ay).abs() < 0.015;
-                            let (rect, resp) = ui
-                                .allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::click());
-                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let activated = resp.clicked()
-                                || (resp.has_focus()
-                                    && ui.input(|i| {
-                                        i.key_pressed(egui::Key::Enter)
-                                            || i.key_pressed(egui::Key::Space)
-                                    }));
-                            let fill = if active {
-                                accent()
-                            } else if resp.hovered() {
-                                surface_strong()
-                            } else {
-                                surface_elevated()
-                            };
-                            let border = if active { accent() } else { border_hover() };
-                            let dot_col = if active {
-                                accent_ink()
-                            } else {
-                                text_secondary()
-                            };
-                            let p = ui.painter();
-                            p.rect_filled(rect, INNER_RADIUS, fill);
-                            p.rect_stroke(
-                                rect,
-                                INNER_RADIUS,
-                                egui::Stroke::new(1.0, border),
-                                egui::StrokeKind::Inside,
-                            );
-                            if resp.has_focus() {
-                                p.rect_stroke(
-                                    rect.expand(1.5),
-                                    INNER_RADIUS + 1.0,
-                                    egui::Stroke::new(1.5, border_focus()),
-                                    egui::StrokeKind::Outside,
+            ui.add_space(gap);
+            ui.allocate_ui_with_layout(
+                egui::vec2(anchor_col_w, canvas_h),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.set_width(anchor_col_w);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(bold_text("Quick anchor", 12.0, text_primary()));
+                    ui.add_space(8.0);
+                    type Anchor = (f32, f32, Position, i8, i8);
+                    let anchors: [[Anchor; 3]; 3] = [
+                        [
+                            (EDGE_MARGIN, 0.04, Position::Left, -1, -1),
+                            ((1.0 - bw) * 0.5, 0.04, Position::Center, 0, -1),
+                            (1.0 - EDGE_MARGIN - bw, 0.04, Position::Right, 1, -1),
+                        ],
+                        [
+                            (
+                                EDGE_MARGIN,
+                                (1.0 - BAND_H_FRAC) * 0.5,
+                                Position::Left,
+                                -1,
+                                0,
+                            ),
+                            (
+                                (1.0 - bw) * 0.5,
+                                (1.0 - BAND_H_FRAC) * 0.5,
+                                Position::Center,
+                                0,
+                                0,
+                            ),
+                            (
+                                1.0 - EDGE_MARGIN - bw,
+                                (1.0 - BAND_H_FRAC) * 0.5,
+                                Position::Right,
+                                1,
+                                0,
+                            ),
+                        ],
+                        [
+                            (
+                                EDGE_MARGIN,
+                                1.0 - EDGE_MARGIN - BAND_H_FRAC,
+                                Position::Left,
+                                -1,
+                                1,
+                            ),
+                            (
+                                (1.0 - bw) * 0.5,
+                                1.0 - EDGE_MARGIN - BAND_H_FRAC,
+                                Position::Center,
+                                0,
+                                1,
+                            ),
+                            (
+                                1.0 - EDGE_MARGIN - bw,
+                                1.0 - EDGE_MARGIN - BAND_H_FRAC,
+                                Position::Right,
+                                1,
+                                1,
+                            ),
+                        ],
+                    ];
+                    let acc = accent();
+                    let active_bg =
+                        mix_color(surface_elevated(), acc, if is_dark() { 0.22 } else { 0.14 });
+                    for (ri, row) in anchors.iter().enumerate() {
+                        if ri > 0 {
+                            ui.add_space(5.0);
+                        }
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+                            for &(ax, ay, pos, ix, iy) in row {
+                                let active = cfg.column_custom
+                                    && (bx - ax).abs() < 0.015
+                                    && (by - ay).abs() < 0.015;
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    egui::vec2(30.0, 26.0),
+                                    egui::Sense::click(),
                                 );
+                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                let activated = resp.clicked()
+                                    || (resp.has_focus()
+                                        && ui.input(|i| {
+                                            i.key_pressed(egui::Key::Enter)
+                                                || i.key_pressed(egui::Key::Space)
+                                        }));
+                                let fill = if active {
+                                    active_bg
+                                } else if resp.hovered() {
+                                    surface_strong()
+                                } else {
+                                    surface_elevated()
+                                };
+                                let border = if active { acc } else { border_hover() };
+                                let dot_col = if active { acc } else { text_secondary() };
+                                let p = ui.painter();
+                                p.rect_filled(rect, INNER_RADIUS, fill);
+                                p.rect_stroke(
+                                    rect,
+                                    INNER_RADIUS,
+                                    egui::Stroke::new(1.0, border),
+                                    egui::StrokeKind::Inside,
+                                );
+                                if resp.has_focus() {
+                                    p.rect_stroke(
+                                        rect.expand(1.5),
+                                        INNER_RADIUS + 1.0,
+                                        egui::Stroke::new(1.5, border_focus()),
+                                        egui::StrokeKind::Outside,
+                                    );
+                                }
+                                let c = rect.center();
+                                let dx = ix as f32 * 8.0;
+                                let dy = iy as f32 * 6.5;
+                                p.circle_filled(egui::pos2(c.x + dx, c.y + dy), 2.5, dot_col);
+                                if activated {
+                                    cfg.column_custom = true;
+                                    cfg.column_x = ax.clamp(0.0, (1.0 - bw).max(0.0));
+                                    cfg.column_y = ay.clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
+                                    cfg.column_width = bw;
+                                    cfg.position = pos;
+                                    changed = true;
+                                }
                             }
-                            let c = rect.center();
-                            let dx = ix as f32 * 6.5;
-                            let dy = iy as f32 * 5.5;
-                            p.rect_filled(
-                                egui::Rect::from_center_size(
-                                    egui::pos2(c.x + dx, c.y + dy),
-                                    egui::vec2(5.5, 5.5),
-                                ),
-                                1.5,
-                                dot_col,
-                            );
-                            if activated {
-                                cfg.column_custom = true;
-                                cfg.column_x = ax.clamp(0.0, (1.0 - bw).max(0.0));
-                                cfg.column_y = ay.clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
-                                cfg.column_width = bw;
-                                cfg.position = pos;
+                        });
+                    }
+                    ui.add_space(10.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(anchor_col_w, 27.0),
+                        egui::Layout::top_down_justified(egui::Align::Center),
+                        |ui| {
+                            if ghost_button_sm(ui, "Reset").clicked() {
+                                cfg.column_custom = false;
+                                cfg.column_x = 0.02;
+                                cfg.column_y = 0.04;
+                                cfg.column_width = 0.36;
                                 changed = true;
                             }
-                        }
-                    });
-                }
-                ui.add_space(6.0);
-                if ghost_button_sm(ui, "Reset").clicked() {
-                    cfg.column_custom = false;
-                    cfg.column_x = 0.02;
-                    cfg.column_y = 0.04;
-                    cfg.column_width = 0.36;
-                    changed = true;
-                }
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new("Drag edges to resize\nShift disables snap")
-                        .size(10.5)
-                        .color(text_muted()),
-                );
-            });
+                        },
+                    );
+                },
+            );
         });
 
-        ui.add_space(8.0);
+        ui.add_space(12.0);
         let (bx, by, bw) = Self::effective_box(cfg);
         let mut x_pct = bx * 100.0;
         let mut y_pct = by * 100.0;
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let max_x = (1.0 - bw).max(0.0) * 100.0;
             let max_y = (1.0 - BAND_H_FRAC).max(0.0) * 100.0;
-            ui.label(
-                egui::RichText::new("X")
-                    .size(12.0)
-                    .color(crate::theme::text_secondary()),
-            );
-            ui.spacing_mut().slider_width = 120.0;
+            ui.label(egui::RichText::new("X").size(12.0).color(text_secondary()));
+            ui.spacing_mut().slider_width = 150.0;
             if crate::theme::themed_slider_f32(ui, &mut x_pct, 0.0..=max_x, Some(1.0)).changed() {
                 cfg.column_custom = true;
                 cfg.column_x = (x_pct / 100.0).clamp(0.0, (1.0 - bw).max(0.0));
                 changed = true;
             }
             crate::theme::slider_value_badge(ui, &format!("{x_pct:.0}%"));
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new("Y")
-                    .size(12.0)
-                    .color(crate::theme::text_secondary()),
-            );
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("Y").size(12.0).color(text_secondary()));
             if crate::theme::themed_slider_f32(ui, &mut y_pct, 0.0..=max_y, Some(1.0)).changed() {
                 cfg.column_custom = true;
                 cfg.column_y = (y_pct / 100.0).clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));

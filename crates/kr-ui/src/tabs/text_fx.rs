@@ -6,9 +6,9 @@ use kr_core::ipc::{TrackSyncInfo, read_track_sync};
 use crate::SettingsApp;
 use crate::tabs::visual_tiles::load_ss_cover_wash;
 use crate::theme::{
-    CARD_RADIUS, accent, accent_2, bold_text, border_hover, card_row, card_row_sep, card_row_stack,
-    card_slider_row_f32, card_slider_row_i32, card_toggle_header, color_row, ghost_button_sm,
-    group_card, mix_color, segmented_bar, segmented_bar_sm,
+    CARD_RADIUS, StageGradKind, accent, accent_2, bold_text, border_hover, card_row, card_row_sep,
+    card_row_stack, card_slider_row_f32, card_slider_row_i32, card_toggle_header, color_row,
+    ghost_button_sm, group_card, mix_color, paint_stage_gradient, segmented_bar, segmented_bar_sm,
 };
 
 fn cached_track_sync(
@@ -147,22 +147,37 @@ impl SettingsApp {
                     let inner_w = ui.available_width();
                     ui.set_width(inner_w);
                     ui.set_min_height(178.0);
-                    if bg_mode == 0
-                        && let Some(tex) = &cover_wash
-                    {
-                        let hero_h_id = egui::Id::unique("kr_fx_hero_h");
-                        let prev_hero_h = ui
-                            .ctx()
-                            .data(|d| d.get_temp::<f32>(hero_h_id))
-                            .unwrap_or(214.0);
-                        let outer_min = ui.cursor().min - egui::vec2(18.0, 18.0);
-                        let full_rect = egui::Rect::from_min_size(
-                            outer_min,
-                            egui::vec2(inner_w + 36.0, prev_hero_h),
+                    let hero_h_id = egui::Id::unique("kr_fx_hero_h");
+                    let prev_hero_h = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<f32>(hero_h_id))
+                        .unwrap_or(218.0);
+                    let outer_min = ui.cursor().min - egui::vec2(18.0, 18.0);
+                    let full_rect = egui::Rect::from_min_size(
+                        outer_min,
+                        egui::vec2(inner_w + 36.0, prev_hero_h),
+                    );
+                    if bg_mode == 0 {
+                        if let Some(tex) = &cover_wash {
+                            egui::Image::from_texture((tex.id(), full_rect.size()))
+                                .corner_radius(CARD_RADIUS)
+                                .paint_at(ui, full_rect);
+                        } else {
+                            paint_stage_gradient(
+                                ui,
+                                full_rect,
+                                CARD_RADIUS,
+                                StageGradKind::HeroDark,
+                            );
+                        }
+                        ui.painter().rect_stroke(
+                            full_rect,
+                            CARD_RADIUS,
+                            egui::Stroke::new(1.0, border_hover()),
+                            egui::StrokeKind::Inside,
                         );
-                        egui::Image::from_texture((tex.id(), full_rect.size()))
-                            .corner_radius(CARD_RADIUS)
-                            .paint_at(ui, full_rect);
+                    } else if bg_mode == 3 {
+                        paint_stage_gradient(ui, full_rect, CARD_RADIUS, StageGradKind::HeroLight);
                         ui.painter().rect_stroke(
                             full_rect,
                             CARD_RADIUS,
@@ -171,47 +186,16 @@ impl SettingsApp {
                         );
                     }
 
-                    // Keep track meta left and compact 4-option stage switcher on one right-aligned line.
-                    let sw_id = egui::Id::unique("kr_fx_bg_sw_w");
-                    let prev_sw_w = ui
-                        .ctx()
-                        .data(|d| d.get_temp::<f32>(sw_id))
-                        .unwrap_or(184.0)
-                        .clamp(120.0, inner_w * 0.85);
-                    let row_left = ui.cursor().left();
-                    let row_right = row_left + inner_w;
-                    let top = ui.cursor().top();
-                    let row_h = 26.0;
-                    let meta_w = (inner_w - prev_sw_w - 8.0).max(40.0);
-
-                    let meta_max = egui::Rect::from_min_size(
-                        egui::pos2(row_left, top),
-                        egui::vec2(meta_w, row_h),
-                    );
-                    let mut meta_ui = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(meta_max)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    meta_ui.add(
+                    // Keep full track title on its own line with background mode switcher right below it.
+                    ui.add(
                         egui::Label::new(
                             egui::RichText::new(&meta_label).size(11.5).color(meta_col),
                         )
                         .truncate(),
                     );
-
-                    let sw_x = (row_right - prev_sw_w).max(row_left + meta_w + 8.0);
-                    let sw_max = egui::Rect::from_min_max(
-                        egui::pos2(sw_x, top),
-                        egui::pos2(row_right, top + row_h),
-                    );
-                    let mut sw_ui = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(sw_max)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
+                    ui.add_space(8.0);
                     segmented_bar_sm(
-                        &mut sw_ui,
+                        ui,
                         &mut app.fx_stage_bg,
                         &[
                             (0u8, "Album"),
@@ -220,12 +204,6 @@ impl SettingsApp {
                             (3u8, "Light"),
                         ],
                     );
-                    let actual_sw_w = sw_ui.min_rect().width();
-                    if (actual_sw_w - prev_sw_w).abs() > 1.0 {
-                        ui.ctx().data_mut(|d| d.insert_temp(sw_id, actual_sw_w));
-                        ui.ctx().request_repaint();
-                    }
-                    ui.allocate_space(egui::vec2(inner_w, row_h));
 
                     ui.add_space(26.0);
                     ui.vertical_centered(|ui| {
@@ -480,9 +458,13 @@ impl SettingsApp {
                         ui.set_height(body_h);
                         egui::ScrollArea::vertical()
                             .id_salt("kr_text_fx_right")
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                            )
+                            .max_height(body_h)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                ui.set_width((right_w - 10.0).max(160.0));
+                                ui.set_width(right_w);
                                 render_right(ui, self, &mut changed);
                             });
                     },
@@ -491,6 +473,7 @@ impl SettingsApp {
         } else {
             egui::ScrollArea::vertical()
                 .id_salt("kr_text_fx_stack")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     render_left(ui, self, &mut changed);

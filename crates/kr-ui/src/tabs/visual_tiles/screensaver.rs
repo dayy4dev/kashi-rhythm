@@ -3,7 +3,7 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2};
 use kr_core::config::{ScreensaverBgMode, ScreensaverSettings};
 use kr_render::colors::palette_from_rgba;
 
-use super::tile_frame;
+use super::{tile_frame, tile_widths};
 use crate::theme::{
     accent, accent_2, is_dark, mix_color, surface_elevated, text_muted, text_primary,
 };
@@ -171,8 +171,9 @@ pub(crate) fn screensaver_bg_tiles(
     ];
     let gap = 10.0;
     let avail = ui.available_width();
-    let card_w = ((avail - 4.0 - gap * 3.0) / 4.0).floor().max(112.0);
-    let stage_h = ((card_w - 20.0) * 9.0 / 16.0).clamp(56.0, 96.0);
+    let widths = tile_widths(avail, items.len(), gap, 112.0);
+    let min_card_w = widths.iter().copied().fold(f32::INFINITY, f32::min);
+    let stage_h = ((min_card_w - 12.0) * 9.0 / 16.0).clamp(56.0, 96.0);
     let card_h = stage_h + 52.0;
     let mut changed = false;
 
@@ -188,7 +189,7 @@ pub(crate) fn screensaver_bg_tiles(
 
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-        for (mode, label, desc) in items {
+        for ((mode, label, desc), card_w) in items.into_iter().zip(widths) {
             let selected = *current == mode;
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
             tile_frame(ui, rect, selected, resp.hovered(), resp.has_focus());

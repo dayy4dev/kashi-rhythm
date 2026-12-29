@@ -7,9 +7,8 @@ use kr_core::ipc::read_hotkey_conflicts;
 use kr_platform::traits::default_hotkeys;
 
 use crate::theme::{
-    accent_button_sm, card_row_sep, card_row_stack, danger_ghost_button_sm, danger_text,
-    ghost_button_sm, group_card, kbd_badge, section_label, text_muted, text_primary,
-    text_secondary, warn,
+    accent_button_sm, card_row, card_row_sep, card_row_stack, danger_ghost_button_sm, danger_text,
+    ghost_button_sm, group_card, kbd_badge, section_label, text_muted,
 };
 
 const RESET_CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
@@ -260,82 +259,52 @@ pub(crate) fn render_hotkeys_card(
                 .unwrap_or(binding.shortcut.as_str())
                 .to_owned();
             let is_recording = state.recording_id.as_deref() == Some(binding.id.as_str());
+            let has_conflict = conflicts.iter().any(|id| id == &binding.id);
+            let conflict_note = has_conflict.then_some("In use by another app");
 
-            egui::Frame::new()
-                .inner_margin(egui::Margin::symmetric(18, 9))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width().max(100.0));
-                    ui.horizontal(|ui| {
-                        let left_w = (ui.available_width() - 220.0).max(120.0);
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(left_w, 0.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                ui.label(
-                                    egui::RichText::new(hotkey_label(&binding.id))
-                                        .size(13.0)
-                                        .color(if is_custom {
-                                            text_primary()
-                                        } else {
-                                            text_secondary()
-                                        }),
-                                );
-                                if conflicts.iter().any(|id| id == &binding.id) {
-                                    ui.label(
-                                        egui::RichText::new("In use by another app")
-                                            .size(11.0)
-                                            .color(warn()),
-                                    );
-                                }
-                            },
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let confirming_reset = state
-                                .pending_reset_id
-                                .as_ref()
-                                .is_some_and(|(id, _)| id == &binding.id);
-                            let reset_clicked = ui
-                                .add_enabled_ui(is_custom, |ui| {
-                                    if confirming_reset {
-                                        danger_ghost_button_sm(ui, "Confirm?").clicked()
-                                    } else {
-                                        ghost_button_sm(ui, "Reset").clicked()
-                                    }
-                                })
-                                .inner;
-                            if reset_clicked {
-                                if confirming_reset {
-                                    overrides.remove(&binding.id);
-                                    if is_recording {
-                                        state.recording_id = None;
-                                    }
-                                    state.pending_reset_id = None;
-                                    state.error = None;
-                                    changed = true;
-                                } else {
-                                    state.pending_reset_id =
-                                        Some((binding.id.clone(), Instant::now()));
-                                    state.pending_reset_all = None;
-                                    ui.ctx().request_repaint_after(RESET_CONFIRM_TIMEOUT);
-                                }
-                            }
-                            if is_recording {
-                                if accent_button_sm(ui, "Press keys...").clicked() {
-                                    state.recording_id = None;
-                                    state.error = None;
-                                }
-                            } else if ghost_button_sm(ui, "Edit").clicked() {
-                                state.recording_id = Some(binding.id.clone());
-                                state.pending_reset_id = None;
-                                state.pending_reset_all = None;
-                                state.error = None;
-                            }
-                            kbd_badge(ui, &current);
-                        });
-                    });
-                });
+            card_row(ui, hotkey_label(&binding.id), conflict_note, |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                kbd_badge(ui, &current);
+                if is_recording {
+                    if accent_button_sm(ui, "Press keys...").clicked() {
+                        state.recording_id = None;
+                        state.error = None;
+                    }
+                } else if ghost_button_sm(ui, "Edit").clicked() {
+                    state.recording_id = Some(binding.id.clone());
+                    state.pending_reset_id = None;
+                    state.pending_reset_all = None;
+                    state.error = None;
+                }
+                let confirming_reset = state
+                    .pending_reset_id
+                    .as_ref()
+                    .is_some_and(|(id, _)| id == &binding.id);
+                let reset_clicked = ui
+                    .add_enabled_ui(is_custom, |ui| {
+                        if confirming_reset {
+                            danger_ghost_button_sm(ui, "Confirm?").clicked()
+                        } else {
+                            ghost_button_sm(ui, "Reset").clicked()
+                        }
+                    })
+                    .inner;
+                if reset_clicked {
+                    if confirming_reset {
+                        overrides.remove(&binding.id);
+                        if is_recording {
+                            state.recording_id = None;
+                        }
+                        state.pending_reset_id = None;
+                        state.error = None;
+                        changed = true;
+                    } else {
+                        state.pending_reset_id = Some((binding.id.clone(), Instant::now()));
+                        state.pending_reset_all = None;
+                        ui.ctx().request_repaint_after(RESET_CONFIRM_TIMEOUT);
+                    }
+                }
+            });
         }
 
         if !overrides.is_empty() {

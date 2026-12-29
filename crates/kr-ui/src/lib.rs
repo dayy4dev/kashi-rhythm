@@ -398,6 +398,7 @@ impl eframe::App for SettingsApp {
                         bottom: 12,
                     })
                     .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         let brand_resp = ui.horizontal(|ui| {
                             ui.add_space(4.0);
                             draw_app_icon(ui, 28.0);
@@ -427,14 +428,18 @@ impl eframe::App for SettingsApp {
                         let prev_h = ui
                             .ctx()
                             .data(|d| d.get_temp::<f32>(card_h_id))
-                            .unwrap_or(106.0);
+                            .unwrap_or(114.0);
                         let nav_max_h = (ui.available_height() - prev_h - 10.0).max(120.0);
 
                         egui::ScrollArea::vertical()
                             .id_salt("kr_nav_scroll")
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                            )
                             .max_height(nav_max_h)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
                                 let groups: &[(&str, &[Tab])] = &[
                                     (
                                         "Appearance",
@@ -541,7 +546,7 @@ impl eframe::App for SettingsApp {
                             self.status = msg;
                             self.status_error = err;
                         }
-                        let clamped_h = measured_h.clamp(80.0, 155.0);
+                        let clamped_h = measured_h.clamp(80.0, 160.0);
                         if (clamped_h - prev_h).abs() > 0.5 {
                             ui.ctx().data_mut(|d| d.insert_temp(card_h_id, clamped_h));
                             ui.ctx().request_repaint();
@@ -625,6 +630,7 @@ impl eframe::App for SettingsApp {
 
                 if self.tab == Tab::TextFx {
                     let full_w = ui.available_width();
+                    let full_h = ui.available_height().max(240.0);
                     let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
                     let content_w = inner_avail.min(max_w);
                     let pad_x = ((full_w - content_w) * 0.5).max(outer_pad);
@@ -632,10 +638,12 @@ impl eframe::App for SettingsApp {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         ui.add_space(pad_x);
                         ui.allocate_ui_with_layout(
-                            egui::vec2(content_w, ui.available_height().max(200.0)),
+                            egui::vec2(content_w, full_h),
                             egui::Layout::top_down(egui::Align::LEFT),
                             |ui| {
                                 ui.set_width(content_w);
+                                ui.set_height(full_h);
+                                ui.spacing_mut().item_spacing.y = 0.0;
                                 ui.add_space(22.0);
                                 ui.label(bold_text(page_title, 26.0, text_primary()));
                                 ui.add_space(3.0);
@@ -653,7 +661,9 @@ impl eframe::App for SettingsApp {
                     return;
                 }
 
-                egui::ScrollArea::vertical().show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
                     let full_w = ui.available_width();
                     ui.set_min_width(full_w);
                     let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
@@ -867,8 +877,8 @@ pub fn run_settings_panel() -> i32 {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Kashi Rhythm Settings")
         .with_decorations(false)
-        .with_inner_size([1100.0, 700.0])
-        .with_min_inner_size([980.0, 640.0]);
+        .with_inner_size([1100.0, 740.0])
+        .with_min_inner_size([980.0, 700.0]);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }

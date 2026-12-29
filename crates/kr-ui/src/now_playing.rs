@@ -198,6 +198,7 @@ impl NowPlayingCard {
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
                         let (cover_rect, _) =
                             ui.allocate_exact_size(Vec2::splat(42.0), egui::Sense::hover());
                         if let Some(tex) = &self.cover_tex {
@@ -216,7 +217,6 @@ impl NowPlayingCard {
                             Stroke::new(1.0, border_subtle()),
                             egui::StrokeKind::Inside,
                         );
-                        ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             let title = self.title.as_deref().unwrap_or("Nothing playing");

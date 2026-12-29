@@ -18,7 +18,7 @@ pub const CARD_RADIUS: f32 = 12.0;
 pub const CONTROL_RADIUS: f32 = 8.0;
 pub const INNER_RADIUS: f32 = 6.0;
 pub const PREVIEW_INK: Color32 = Color32::from_rgb(0xED, 0xED, 0xED);
-pub const PREVIEW_GRID_LINE: Color32 = Color32::from_rgba_premultiplied(18, 18, 18, 18);
+pub const PREVIEW_GRID_LINE: Color32 = Color32::from_rgba_premultiplied(11, 11, 11, 11);
 pub const PREVIEW_BOX_FILL: Color32 = Color32::from_rgba_premultiplied(54, 54, 54, 96);
 
 fn pack_rgb(rgb: [u8; 3]) -> u32 {

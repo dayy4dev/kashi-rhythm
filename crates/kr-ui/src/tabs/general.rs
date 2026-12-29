@@ -308,7 +308,7 @@ impl SettingsApp {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new("Interlude style")
-                            .size(13.0)
+                            .size(13.5)
                             .color(crate::theme::text_primary()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

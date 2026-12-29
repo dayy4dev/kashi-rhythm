@@ -2,9 +2,9 @@ use kr_core::config::TranslationTarget;
 
 use crate::SettingsApp;
 use crate::theme::{
-    accent_2, bold_text, border_subtle, card_row, card_row_sep, card_row_stack,
+    StageGradKind, bold_text, border_hover, card_row, card_row_sep, card_row_stack,
     card_slider_row_f32, card_slider_row_i32, card_toggle_header, chip_button, color_row,
-    ghost_button_sm, group_card, mix_color, section_label, text_muted, toggle_switch,
+    ghost_button_sm, group_card, paint_stage_gradient, section_label, text_muted, toggle_switch,
 };
 
 const APP_LANGS: &[(&str, &str)] = &[
@@ -113,24 +113,39 @@ impl SettingsApp {
                         + 0.7152 * (rom.color.g as f32 / 255.0)
                         + 0.0722 * (rom.color.b as f32 / 255.0);
                     let dark_text = lum < 0.32;
-                    let (stage_bg, main_fg) = if dark_text {
+                    let (grad_kind, main_fg) = if dark_text {
                         (
-                            egui::Color32::from_rgb(0xEC, 0xEC, 0xF2),
+                            StageGradKind::HeroLight,
                             egui::Color32::from_rgb(0x16, 0x16, 0x1A),
                         )
                     } else {
                         (
-                            mix_color(egui::Color32::from_rgb(0x0F, 0x0F, 0x14), accent_2(), 0.45),
+                            StageGradKind::HeroDark,
                             egui::Color32::from_rgb(0xF5, 0xF5, 0xF8),
                         )
                     };
+                    let grad_h_id = egui::Id::unique("kr_romaji_grad_h");
+                    let prev_grad_h = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<f32>(grad_h_id))
+                        .unwrap_or(76.0);
                     egui::Frame::new()
-                        .fill(stage_bg)
-                        .stroke(egui::Stroke::new(1.0, border_subtle()))
                         .corner_radius(10.0)
                         .inner_margin(egui::Margin::symmetric(20, 15))
                         .show(ui, |ui| {
-                            ui.set_width((ui.available_width() - 2.0).max(120.0));
+                            let inner_w = ui.available_width().max(120.0);
+                            ui.set_width(inner_w);
+                            let full_rect = egui::Rect::from_min_size(
+                                ui.cursor().min - egui::vec2(20.0, 15.0),
+                                egui::vec2(inner_w + 40.0, prev_grad_h),
+                            );
+                            paint_stage_gradient(ui, full_rect, 10.0, grad_kind);
+                            ui.painter().rect_stroke(
+                                full_rect,
+                                10.0,
+                                egui::Stroke::new(1.0, border_hover()),
+                                egui::StrokeKind::Inside,
+                            );
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = egui::vec2(34.0, 10.0);
                                 if rom.japanese {
@@ -165,6 +180,11 @@ impl SettingsApp {
                                     );
                                 }
                             });
+                            let actual_h = ui.min_rect().height() + 30.0;
+                            if (actual_h - prev_grad_h).abs() > 1.0 {
+                                ui.ctx().data_mut(|d| d.insert_temp(grad_h_id, actual_h));
+                                ui.ctx().request_repaint();
+                            }
                         });
                 });
                 card_row_sep(ui);

@@ -97,6 +97,116 @@ pub fn paint_hgrad_bar(painter: &Painter, rect: Rect, left: Color32, right: Colo
     paint_rounded_grad(painter, rect, rect.height() * 0.5, left, right, false);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StageGradKind {
+    HeroDark,
+    HeroLight,
+    Notch,
+}
+
+#[derive(Clone)]
+struct CachedStageGrad {
+    key: (u32, u32, u8),
+    tex: egui::TextureHandle,
+}
+
+fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn blend_radial(rgb: &mut [f32; 3], col: Color32, alpha: f32) {
+    let a = alpha.clamp(0.0, 1.0);
+    rgb[0] = lerp_f32(rgb[0], col.r() as f32, a);
+    rgb[1] = lerp_f32(rgb[1], col.g() as f32, a);
+    rgb[2] = lerp_f32(rgb[2], col.b() as f32, a);
+}
+
+pub fn paint_stage_gradient(ui: &egui::Ui, rect: Rect, radius: f32, kind: StageGradKind) {
+    let acc = super::accent();
+    let acc2 = super::accent_2();
+    let acc_key = ((acc.r() as u32) << 16) | ((acc.g() as u32) << 8) | (acc.b() as u32);
+    let acc2_key = ((acc2.r() as u32) << 16) | ((acc2.g() as u32) << 8) | (acc2.b() as u32);
+    let kind_id = match kind {
+        StageGradKind::HeroDark => 0u8,
+        StageGradKind::HeroLight => 1u8,
+        StageGradKind::Notch => 2u8,
+    };
+    let key = (acc_key, acc2_key, kind_id);
+    let cache_id = egui::Id::unique(("kr_stage_grad_tex", kind_id));
+
+    let tex = if let Some(existing) = ui.ctx().data(|d| d.get_temp::<CachedStageGrad>(cache_id))
+        && existing.key == key
+    {
+        existing.tex
+    } else {
+        let w = 96usize;
+        let h = 48usize;
+        let aspect = (rect.width() / rect.height().max(1.0)).clamp(1.2, 6.0);
+        let mut pixels = vec![0u8; w * h * 4];
+        for y in 0..h {
+            let v = (y as f32 + 0.5) / h as f32;
+            for x in 0..w {
+                let u = (x as f32 + 0.5) / w as f32;
+                let mut rgb = match kind {
+                    StageGradKind::HeroDark => [0x0C as f32, 0x0C as f32, 0x10 as f32],
+                    StageGradKind::HeroLight => [0xF2 as f32, 0xF2 as f32, 0xF7 as f32],
+                    StageGradKind::Notch => [
+                        lerp_f32(0x18 as f32, 0x0C as f32, v),
+                        lerp_f32(0x1A as f32, 0x0D as f32, v),
+                        lerp_f32(0x24 as f32, 0x12 as f32, v),
+                    ],
+                };
+                match kind {
+                    StageGradKind::HeroDark => {
+                        let d1 = (((u - 0.18) * aspect * 0.55).powi(2) + (v - 0.20).powi(2)).sqrt();
+                        let t1 = (1.0 - d1 / 0.85).clamp(0.0, 1.0);
+                        blend_radial(&mut rgb, acc, 0.44 * t1 * t1);
+
+                        let d2 = (((u - 0.86) * aspect * 0.55).powi(2) + (v - 0.82).powi(2)).sqrt();
+                        let t2 = (1.0 - d2 / 0.90).clamp(0.0, 1.0);
+                        blend_radial(&mut rgb, acc2, 0.55 * t2 * t2);
+                    }
+                    StageGradKind::HeroLight => {
+                        let d1 = (((u - 0.18) * aspect * 0.55).powi(2) + (v - 0.20).powi(2)).sqrt();
+                        let t1 = (1.0 - d1 / 0.85).clamp(0.0, 1.0);
+                        blend_radial(&mut rgb, acc, 0.20 * t1 * t1);
+                    }
+                    StageGradKind::Notch => {
+                        let d1 = (((u - 0.50) * aspect * 0.58).powi(2) + (v * 0.95).powi(2)).sqrt();
+                        let t1 = (1.0 - d1 / 0.90).clamp(0.0, 1.0);
+                        blend_radial(&mut rgb, acc, 0.34 * t1 * t1);
+                    }
+                }
+                let idx = (y * w + x) * 4;
+                pixels[idx] = rgb[0].round().clamp(0.0, 255.0) as u8;
+                pixels[idx + 1] = rgb[1].round().clamp(0.0, 255.0) as u8;
+                pixels[idx + 2] = rgb[2].round().clamp(0.0, 255.0) as u8;
+                pixels[idx + 3] = 255;
+            }
+        }
+        let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &pixels);
+        let handle = ui.ctx().load_texture(
+            format!("kr_stage_grad_{kind_id}"),
+            img,
+            egui::TextureOptions::LINEAR,
+        );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                cache_id,
+                CachedStageGrad {
+                    key,
+                    tex: handle.clone(),
+                },
+            );
+        });
+        handle
+    };
+
+    egui::Image::from_texture((tex.id(), rect.size()))
+        .corner_radius(radius)
+        .paint_at(ui, rect);
+}
+
 pub fn active_tint_gradient() -> (Color32, Color32, Color32) {
     let acc = accent();
     if is_dark() {
