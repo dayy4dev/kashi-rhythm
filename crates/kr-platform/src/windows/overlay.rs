@@ -210,12 +210,14 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
+fn dispatch_tray_action(act: TrayAction) {
+    push_event(PlatformEvent::Tray(act));
+}
+
 fn show_tray_menu(hwnd: HWND) {
     let is_visible = TRAY_VISIBLE_LABEL.with(|c| *c.borrow());
     let ss_open = TRAY_SCREENSAVER_OPEN.with(|c| *c.borrow());
-    if let Some(act) = tray_menu::show_styled_tray_menu(hwnd, is_visible, ss_open) {
-        push_event(PlatformEvent::Tray(act));
-    }
+    tray_menu::show_styled_tray_menu(hwnd, is_visible, ss_open, dispatch_tray_action);
 }
 
 pub struct Win32OverlayWindow {
@@ -537,6 +539,7 @@ impl OverlayWindow for Win32OverlayWindow {
 
 impl Drop for Win32OverlayWindow {
     fn drop(&mut self) {
+        tray_menu::close_open_popup();
         unsafe {
             if self.tray_attached {
                 let data = NOTIFYICONDATAW {

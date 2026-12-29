@@ -189,6 +189,18 @@ pub(super) fn compute_layout(items: &[MenuItemSpec], scale: f32) -> (i32, i32, V
     (width, y + pad, rects)
 }
 
+pub(super) fn flip_toggle_item(item: &mut MenuItemSpec) {
+    item.checked = !item.checked;
+    item.active_icon = item.checked;
+    if item.id == MENU_SYNC_PAUSE {
+        item.label = if item.checked {
+            "Lyric sync paused".to_owned()
+        } else {
+            "Pause Lyric Sync".to_owned()
+        };
+    }
+}
+
 pub(super) fn action_for_id(id: usize) -> Option<TrayAction> {
     match id {
         MENU_TOGGLE => Some(TrayAction::ToggleOverlay),

@@ -3,8 +3,8 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CLEARTYPE_QUALITY, CreateCompatibleDC,
     CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CENTER,
     DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-    FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FW_MEDIUM, FW_NORMAL, FW_SEMIBOLD,
-    GetTextExtentPoint32W, HDC, HFONT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FW_NORMAL, FW_SEMIBOLD, GetTextExtentPoint32W, HDC,
+    HFONT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
@@ -94,8 +94,14 @@ impl Palette {
     }
 }
 
-fn make_font(height_px: i32, weight: u32) -> HFONT {
-    let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
+// Use explicit Segoe UI Semibold face so GDI matches kr-ui's seguisb.ttf instead of bold 700.
+fn make_font(height_px: i32, semibold: bool) -> HFONT {
+    let face: Vec<u16> = if semibold {
+        "Segoe UI Semibold\0".encode_utf16().collect()
+    } else {
+        "Segoe UI\0".encode_utf16().collect()
+    };
+    let weight = if semibold { FW_SEMIBOLD.0 } else { FW_NORMAL.0 };
     unsafe {
         CreateFontW(
             -height_px,
@@ -196,12 +202,12 @@ fn paint_popup_inner(hdc: HDC, bits: &mut [u8], st: &PopupState) {
         pal.border_strong_a,
     );
 
-    let title_font = make_font((13.0 * scale).round() as i32, FW_SEMIBOLD.0);
-    let sub_font = make_font((11.5 * scale).round() as i32, FW_NORMAL.0);
-    let update_font = make_font((12.0 * scale).round() as i32, FW_SEMIBOLD.0);
-    let tag_font = make_font((11.0 * scale).round() as i32, FW_SEMIBOLD.0);
-    let item_font = make_font((12.5 * scale).round() as i32, FW_MEDIUM.0);
-    let kbd_font = make_font((10.5 * scale).round() as i32, FW_MEDIUM.0);
+    let title_font = make_font((13.0 * scale).round() as i32, true);
+    let sub_font = make_font((11.5 * scale).round() as i32, false);
+    let update_font = make_font((12.0 * scale).round() as i32, true);
+    let tag_font = make_font((11.0 * scale).round() as i32, true);
+    let item_font = make_font((12.5 * scale).round() as i32, false);
+    let kbd_font = make_font((10.5 * scale).round() as i32, false);
 
     struct PillLayout {
         idx: usize,
@@ -278,8 +284,7 @@ fn paint_popup_inner(hdc: HDC, bits: &mut [u8], st: &PopupState) {
 
         if item.is_header {
             let r = 10.0 * scale;
-            let base = if st.dark { pal.field_bg } else { pal.elev_bg };
-            canvas.fill_header_card(x0, y0, x1, y1, r, st.dark, base, st.accent, st.accent_2);
+            canvas.fill_header_card(x0, y0, x1, y1, r, st.dark, st.accent, st.accent_2);
             canvas.stroke_rounded_rect(x0, y0, x1, y1, r, scale.max(1.0), pal.border, pal.border_a);
 
             let cov_s = 38.0 * scale;

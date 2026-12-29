@@ -281,7 +281,6 @@ impl<'a> Canvas<'a> {
         y1: f32,
         r: f32,
         dark: bool,
-        base: [u8; 3],
         accent: [u8; 3],
         accent_2: [u8; 3],
     ) {
@@ -291,13 +290,20 @@ impl<'a> Canvas<'a> {
         let cy = (y0 + y1) * 0.5;
         let hw = cw * 0.5;
         let hh = ch * 0.5;
-        let g1_x = x0 + cw * 0.12;
-        let g1_y = y0 + ch * 0.18;
-        let g1_rad = cw.max(ch) * 0.64;
-        let g2_x = x0 + cw * 0.90;
-        let g2_y = y0 + ch * 0.90;
-        let g2_rad = cw.max(ch) * 0.66;
-        let g1_alpha = if dark { 0.26 } else { 0.14 };
+        // Match `StageGradKind::HeroDark`/`HeroLight` from `kr-ui/src/theme/paint.rs`.
+        let aspect = (cw / ch).clamp(1.2, 6.0);
+        let base = if dark {
+            [12.0_f32, 12.0_f32, 16.0_f32]
+        } else {
+            [242.0_f32, 242.0_f32, 247.0_f32]
+        };
+        let g1_alpha = if dark { 0.44 } else { 0.20 };
+        let lerp_rgb = |rgb: &mut [f32; 3], col: [u8; 3], a: f32| {
+            let a = a.clamp(0.0, 1.0);
+            rgb[0] += (col[0] as f32 - rgb[0]) * a;
+            rgb[1] += (col[1] as f32 - rgb[1]) * a;
+            rgb[2] += (col[2] as f32 - rgb[2]) * a;
+        };
 
         let sx = (x0.floor() as i32 - 1).max(0);
         let sy = (y0.floor() as i32 - 1).max(0);
@@ -305,6 +311,7 @@ impl<'a> Canvas<'a> {
         let ey = (y1.ceil() as i32 + 1).min(self.h);
         for y in sy..ey {
             let py = y as f32 + 0.5;
+            let v = (py - y0) / ch;
             for x in sx..ex {
                 let px = x as f32 + 0.5;
                 let d = sd_rounded_box(px - cx, py - cy, hw, hh, r);
@@ -312,19 +319,21 @@ impl<'a> Canvas<'a> {
                 if cov <= 0.0 {
                     continue;
                 }
-                let mut col = base;
-                let d1 = ((px - g1_x).hypot(py - g1_y) / g1_rad).clamp(0.0, 1.0);
-                let w1 = (1.0 - d1) * g1_alpha;
-                if w1 > 0.0 {
-                    col = mix_rgb(col, accent, w1);
-                }
+                let u = (px - x0) / cw;
+                let mut rgb = base;
+                let d1 = (((u - 0.18) * aspect * 0.55).powi(2) + (v - 0.20).powi(2)).sqrt();
+                let t1 = (1.0 - d1 / 0.85).clamp(0.0, 1.0);
+                lerp_rgb(&mut rgb, accent, g1_alpha * t1 * t1);
                 if dark {
-                    let d2 = ((px - g2_x).hypot(py - g2_y) / g2_rad).clamp(0.0, 1.0);
-                    let w2 = (1.0 - d2) * 0.34;
-                    if w2 > 0.0 {
-                        col = mix_rgb(col, accent_2, w2);
-                    }
+                    let d2 = (((u - 0.86) * aspect * 0.55).powi(2) + (v - 0.82).powi(2)).sqrt();
+                    let t2 = (1.0 - d2 / 0.90).clamp(0.0, 1.0);
+                    lerp_rgb(&mut rgb, accent_2, 0.55 * t2 * t2);
                 }
+                let col = [
+                    rgb[0].round().clamp(0.0, 255.0) as u8,
+                    rgb[1].round().clamp(0.0, 255.0) as u8,
+                    rgb[2].round().clamp(0.0, 255.0) as u8,
+                ];
                 self.blend_px(x, y, col, cov);
             }
         }

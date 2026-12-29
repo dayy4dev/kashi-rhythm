@@ -64,6 +64,7 @@ fn main() {
     let demo_translation = arg_value(&args, "--demo-translation");
     let demo_romaji = args.iter().any(|arg| arg == "--demo-romaji");
     let preview_notch = args.iter().any(|arg| arg == "--preview-notch");
+    let preview_update = arg_value(&args, "--preview-update");
     let platform = current_platform();
 
     let Some(_instance_guard) = platform.try_single_instance("KashiRhythm") else {
@@ -136,6 +137,9 @@ fn main() {
         eprintln!("Tray icon warning: {err}");
     }
     overlay.set_tray_dark(cfg.settings_dark);
+    if let Some(tag) = preview_update.as_deref() {
+        overlay.set_tray_update(Some(tag));
+    }
     if let Some((iw, ih, irgba)) =
         kr_render::cover::decode_thumbnail_rgba(include_bytes!("../../../assets/icon_64.png"), 64)
     {

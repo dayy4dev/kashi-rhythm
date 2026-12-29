@@ -23,19 +23,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW,
-    HWND_TOPMOST, IDC_ARROW, IDC_HAND, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW,
-    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
-    WA_INACTIVE, WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HWND_TOPMOST, IDC_ARROW,
+    IDC_HAND, LoadCursorW, RegisterClassW, SW_SHOW, SWP_SHOWWINDOW, SetCursor, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR};
 
 use crate::traits::TrayAction;
 use crate::windows::overlay::{is_auto_start_enabled, system_prefers_dark};
 
-use self::items::{MenuItemSpec, action_for_id, build_items, compute_layout};
+use self::items::{MenuItemSpec, action_for_id, build_items, compute_layout, flip_toggle_item};
 use self::paint::paint_popup;
 
 const WM_MOUSELEAVE_ID: u32 = 0x02A3;
@@ -60,13 +59,14 @@ struct PopupState {
     items: Vec<MenuItemSpec>,
     rects: Vec<RECT>,
     hover_idx: Option<usize>,
-    selected_id: Option<usize>,
     tracking_leave: bool,
     closed: bool,
 }
 
 thread_local! {
     static POPUP: RefCell<Option<PopupState>> = const { RefCell::new(None) };
+    static POPUP_HWND: RefCell<Option<HWND>> = const { RefCell::new(None) };
+    static ON_ACTION: RefCell<Option<fn(TrayAction)>> = const { RefCell::new(None) };
     static TRAY_TRACK: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
     static TRAY_SYNC_PAUSED: RefCell<bool> = const { RefCell::new(false) };
     static TRAY_UPDATE_TAG: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -81,8 +81,41 @@ thread_local! {
     static CLASS_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
 }
 
+fn invalidate_open_popup() {
+    let hwnd = POPUP_HWND.with(|c| *c.borrow());
+    if let Some(h) = hwnd {
+        unsafe {
+            let _ = InvalidateRect(Some(h), None, false);
+        }
+    }
+}
+
 pub fn set_tray_track(title: &str, artist: &str) {
     TRAY_TRACK.with(|c| *c.borrow_mut() = (title.to_owned(), artist.to_owned()));
+    POPUP.with(|cell| {
+        if let Some(st) = cell.borrow_mut().as_mut()
+            && let Some(h) = st.items.first_mut()
+            && h.is_header
+        {
+            let h_title = if title.trim().is_empty() {
+                "Kashi Rhythm".to_owned()
+            } else {
+                title.to_owned()
+            };
+            let h_sub = if artist.trim().is_empty() {
+                if h_title == "Kashi Rhythm" {
+                    "Idle".to_owned()
+                } else {
+                    "Now playing".to_owned()
+                }
+            } else {
+                artist.to_owned()
+            };
+            h.label = h_title;
+            h.subtext = h_sub;
+        }
+    });
+    invalidate_open_popup();
 }
 
 pub fn set_tray_sync_paused(paused: bool) {
@@ -95,6 +128,12 @@ pub fn set_tray_update(tag: Option<&str>) {
 
 pub fn set_tray_dark(dark: bool) {
     TRAY_DARK.with(|c| *c.borrow_mut() = Some(dark));
+    POPUP.with(|cell| {
+        if let Some(st) = cell.borrow_mut().as_mut() {
+            st.dark = dark;
+        }
+    });
+    invalidate_open_popup();
 }
 
 pub fn set_tray_app_icon(width: u32, height: u32, rgba: Vec<u8>) {
@@ -102,17 +141,38 @@ pub fn set_tray_app_icon(width: u32, height: u32, rgba: Vec<u8>) {
 }
 
 pub fn set_tray_cover(cover: Option<(u32, u32, Vec<u8>)>) {
+    POPUP.with(|cell| {
+        if let Some(st) = cell.borrow_mut().as_mut() {
+            st.cover = cover.clone();
+        }
+    });
     TRAY_COVER.with(|c| *c.borrow_mut() = cover);
+    invalidate_open_popup();
 }
 
 pub fn set_tray_accent(accent: [u8; 3], accent_btn: [u8; 3], accent_2: [u8; 3]) {
     TRAY_ACCENT.with(|c| *c.borrow_mut() = (accent, accent_btn, accent_2));
+    POPUP.with(|cell| {
+        if let Some(st) = cell.borrow_mut().as_mut() {
+            st.accent = accent;
+            st.accent_btn = accent_btn;
+            st.accent_2 = accent_2;
+        }
+    });
+    invalidate_open_popup();
 }
 
 pub fn set_tray_playback(progress_frac: f32, playing: bool) {
     let frac = progress_frac.clamp(0.0, 1.0);
     TRAY_PROGRESS.with(|c| *c.borrow_mut() = frac);
     TRAY_PLAYING.with(|c| *c.borrow_mut() = playing);
+    POPUP.with(|cell| {
+        if let Some(st) = cell.borrow_mut().as_mut() {
+            st.progress = frac;
+            st.playing = playing;
+        }
+    });
+    invalidate_open_popup();
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -169,9 +229,58 @@ fn move_hover(st: &mut PopupState, dir: i32) {
 }
 
 fn close_popup(hwnd: HWND) {
+    POPUP_HWND.with(|c| {
+        if *c.borrow() == Some(hwnd) {
+            *c.borrow_mut() = None;
+        }
+    });
+    POPUP.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
     unsafe {
         let _ = DestroyWindow(hwnd);
-        PostQuitMessage(0);
+    }
+}
+
+pub fn close_open_popup() {
+    let existing = POPUP_HWND.with(|c| c.borrow_mut().take());
+    if let Some(hwnd) = existing {
+        POPUP.with(|cell| {
+            *cell.borrow_mut() = None;
+        });
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}
+
+fn dispatch_item_click(hwnd: HWND, idx: usize) {
+    let mut keep_open = false;
+    let mut act = None;
+    POPUP.with(|cell| {
+        if let Some(st) = cell.borrow_mut().as_mut()
+            && let Some(item) = st.items.get_mut(idx)
+        {
+            act = action_for_id(item.id);
+            if item.has_switch {
+                flip_toggle_item(item);
+                keep_open = true;
+            } else {
+                st.closed = true;
+            }
+        }
+    });
+    if keep_open {
+        unsafe {
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+    } else {
+        close_popup(hwnd);
+    }
+    if let Some(action) = act
+        && let Some(cb) = ON_ACTION.with(|c| *c.borrow())
+    {
+        cb(action);
     }
 }
 
@@ -265,18 +374,9 @@ unsafe extern "system" fn popup_wnd_proc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let mut close = false;
-            POPUP.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut()
-                    && let Some(idx) = hit_test(st, x, y)
-                {
-                    st.selected_id = Some(st.items[idx].id);
-                    st.closed = true;
-                    close = true;
-                }
-            });
-            if close {
-                close_popup(hwnd);
+            let hit = POPUP.with(|cell| cell.borrow().as_ref().and_then(|st| hit_test(st, x, y)));
+            if let Some(idx) = hit {
+                dispatch_item_click(hwnd, idx);
             }
             LRESULT(0)
         }
@@ -284,6 +384,7 @@ unsafe extern "system" fn popup_wnd_proc(
             let vk = wparam.0 as u16;
             let mut close = false;
             let mut repaint = false;
+            let mut activate_idx = None;
             POPUP.with(|cell| {
                 if let Some(st) = cell.borrow_mut().as_mut() {
                     if vk == VK_ESCAPE.0 {
@@ -291,10 +392,11 @@ unsafe extern "system" fn popup_wnd_proc(
                         close = true;
                     } else if vk == VK_RETURN.0 {
                         if let Some(idx) = st.hover_idx {
-                            st.selected_id = Some(st.items[idx].id);
+                            activate_idx = Some(idx);
+                        } else {
+                            st.closed = true;
+                            close = true;
                         }
-                        st.closed = true;
-                        close = true;
                     } else if vk == VK_DOWN.0 {
                         move_hover(st, 1);
                         repaint = true;
@@ -304,7 +406,9 @@ unsafe extern "system" fn popup_wnd_proc(
                     }
                 }
             });
-            if close {
+            if let Some(idx) = activate_idx {
+                dispatch_item_click(hwnd, idx);
+            } else if close {
                 close_popup(hwnd);
             } else if repaint {
                 unsafe {
@@ -354,7 +458,11 @@ pub fn show_styled_tray_menu(
     owner: HWND,
     overlay_visible: bool,
     screensaver_open: bool,
-) -> Option<TrayAction> {
+    on_action: fn(TrayAction),
+) {
+    // Re-opening replaces any existing popup cleanly without a nested modal message loop.
+    close_open_popup();
+    ON_ACTION.with(|c| *c.borrow_mut() = Some(on_action));
     let dark = TRAY_DARK
         .with(|c| *c.borrow())
         .or_else(system_prefers_dark)
@@ -440,7 +548,6 @@ pub fn show_styled_tray_menu(
                 items,
                 rects,
                 hover_idx: None,
-                selected_id: None,
                 tracking_leave: false,
                 closed: false,
             });
@@ -460,8 +567,10 @@ pub fn show_styled_tray_menu(
             Some(hinstance),
             None,
         ) else {
-            return None;
+            POPUP.with(|cell| *cell.borrow_mut() = None);
+            return;
         };
+        POPUP_HWND.with(|c| *c.borrow_mut() = Some(hwnd));
 
         let pref = DWM_WINDOW_CORNER_PREFERENCE(DWMWCP_ROUND.0);
         let dwm_ok = DwmSetWindowAttribute(
@@ -488,15 +597,6 @@ pub fn show_styled_tray_menu(
         );
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
-
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-
-        let selected = POPUP.with(|cell| cell.borrow_mut().take().and_then(|st| st.selected_id));
-        action_for_id(selected?)
     }
 }
 
