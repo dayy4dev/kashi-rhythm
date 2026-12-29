@@ -121,15 +121,25 @@ impl TranslationLlmUiState {
                 if let Some(idx) = picked_idx
                     && let Some(saved) = settings.llm_saved_models.get(idx).cloned()
                 {
-                    self.endpoint_draft = saved.endpoint.clone();
-                    self.mode_draft = LlmApiMode::from_code(&saved.mode);
-                    self.model_draft = saved.model.clone();
-                    self.custom_mode = find_preset(&saved.endpoint).is_none();
+                    let ep = normalize_llm_endpoint(&saved.endpoint)
+                        .unwrap_or_else(|_| saved.endpoint.trim().to_owned());
+                    let mode = LlmApiMode::from_code(&saved.mode);
+                    let model = saved.model.trim().to_owned();
+                    self.endpoint_draft = ep.clone();
+                    self.mode_draft = mode;
+                    self.model_draft = model.clone();
+                    self.custom_mode = find_preset(&ep).is_none();
                     self.active_saved_idx = Some(idx);
                     self.model_menu_open = false;
                     self.fetched_models.clear();
                     self.models_status = ModelsStatus::Idle;
                     self.test_status = TestStatus::Idle;
+                    if normalize_llm_endpoint(&ep).is_ok() && !model.is_empty() {
+                        settings.llm_endpoint = ep;
+                        settings.llm_mode = mode;
+                        settings.llm_model = model;
+                        changed = true;
+                    }
                 }
 
                 if ui

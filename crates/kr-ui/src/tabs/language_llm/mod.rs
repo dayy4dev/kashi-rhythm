@@ -809,13 +809,19 @@ impl TranslationLlmUiState {
         };
         let saved_cfg = LlmTranslateConfig::from_settings(settings, saved_marker);
         if llm_ready(&saved_cfg).is_err() {
+            let msg = if ready_check.is_ok() {
+                "Unsaved LLM changes. Click Apply LLM Settings to activate."
+            } else {
+                "Not configured yet. Using Google Translate until endpoint, model, and key (if remote) are applied."
+            };
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(msg).size(11.5).color(warn()));
+        } else if differs {
             ui.add_space(6.0);
             ui.label(
-                egui::RichText::new(
-                    "Not configured yet. Using Google Translate until endpoint, model, and key (if remote) are applied.",
-                )
-                .size(11.5)
-                .color(warn()),
+                egui::RichText::new("Unapplied changes. Click Apply LLM Settings to activate.")
+                    .size(11.5)
+                    .color(warn()),
             );
         }
 

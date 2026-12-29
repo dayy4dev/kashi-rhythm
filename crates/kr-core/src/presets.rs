@@ -6,7 +6,16 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::config::{Config, write_atomic};
+use crate::config::{Config, LlmApiMode, write_atomic};
+
+fn strip_llm_connection(cfg: &mut Config) {
+    cfg.translation.llm_endpoint.clear();
+    cfg.translation.llm_mode = LlmApiMode::Auto;
+    cfg.translation.llm_model.clear();
+    cfg.translation.llm_api_key.clear();
+    cfg.translation.llm_key_rev = 0;
+    cfg.translation.llm_saved_models.clear();
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PresetStore {
@@ -38,9 +47,7 @@ impl PresetStore {
             return Err("Preset name cannot be empty".to_owned());
         }
         let mut sanitized = cfg.clone();
-        sanitized.translation.llm_api_key.clear();
-        sanitized.translation.llm_key_rev = 0;
-        sanitized.translation.llm_saved_models.clear();
+        strip_llm_connection(&mut sanitized);
         let json = sanitized.to_json_pretty().map_err(|e| e.to_string())?;
         let val: Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
         self.presets.insert(trimmed.to_owned(), val);
@@ -84,12 +91,8 @@ impl PresetStore {
             return false;
         };
         let mut current = cfg.clone();
-        stored.translation.llm_api_key.clear();
-        stored.translation.llm_key_rev = 0;
-        stored.translation.llm_saved_models.clear();
-        current.translation.llm_api_key.clear();
-        current.translation.llm_key_rev = 0;
-        current.translation.llm_saved_models.clear();
+        strip_llm_connection(&mut stored);
+        strip_llm_connection(&mut current);
         let Ok(stored_json) = stored.to_json_pretty() else {
             return false;
         };
@@ -174,5 +177,26 @@ mod tests {
         assert_eq!(store.rename("Alpha", "Gamma").unwrap(), "Gamma");
         assert!(store.matches_config("Gamma", &cfg));
         assert!(!store.presets.contains_key("Alpha"));
+    }
+
+    #[test]
+    fn presets_ignore_llm_connection_fields() {
+        let mut store = PresetStore::default();
+        let mut cfg = Config::default();
+        cfg.translation.llm_endpoint = "https://example.com/v1".to_owned();
+        cfg.translation.llm_mode = LlmApiMode::Responses;
+        cfg.translation.llm_model = "my-model".to_owned();
+        cfg.translation.llm_key_rev = 4;
+        store.save_preset("Main", &cfg).unwrap();
+
+        let loaded = store.get_config("Main").unwrap();
+        assert!(loaded.translation.llm_endpoint.is_empty());
+        assert_eq!(loaded.translation.llm_mode, LlmApiMode::Auto);
+        assert!(loaded.translation.llm_model.is_empty());
+
+        let mut other = cfg.clone();
+        other.translation.llm_endpoint = "https://other.example/v1".to_owned();
+        other.translation.llm_model = "other-model".to_owned();
+        assert!(store.matches_config("Main", &other));
     }
 }

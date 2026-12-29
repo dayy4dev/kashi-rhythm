@@ -73,10 +73,11 @@ impl SettingsApp {
         let Some(mut loaded) = self.presets.get_config(name) else {
             return;
         };
+        loaded.translation.llm_endpoint = self.cfg.translation.llm_endpoint.clone();
+        loaded.translation.llm_mode = self.cfg.translation.llm_mode;
+        loaded.translation.llm_model = self.cfg.translation.llm_model.clone();
         loaded.translation.llm_key_rev = self.cfg.translation.llm_key_rev;
-        if loaded.translation.llm_saved_models.is_empty() {
-            loaded.translation.llm_saved_models = self.cfg.translation.llm_saved_models.clone();
-        }
+        loaded.translation.llm_saved_models = self.cfg.translation.llm_saved_models.clone();
         self.cfg = loaded;
         self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
         self.active_preset = Some(name.to_owned());
