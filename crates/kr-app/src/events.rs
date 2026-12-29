@@ -12,7 +12,7 @@ use kr_core::profiles::{GameProfile, ProfileStore, capture_path};
 use kr_core::stage::{RectF, Stage};
 use kr_platform::{ForegroundMonitor, OverlayWindow, Platform, TrayAction, WindowRect};
 
-use crate::actions::{file_mtime, handle_hotkey, spawn_settings_process};
+use crate::actions::{file_mtime, handle_hotkey, spawn_settings_tab};
 use crate::backend::RenderBackend;
 use crate::screensaver::ScreensaverHost;
 
@@ -218,7 +218,8 @@ pub(crate) fn handle_tray_action(
             }
             *needs_redraw = true;
         }
-        TrayAction::OpenUpdate | TrayAction::OpenSettings => spawn_settings_process(settings_child),
+        TrayAction::OpenUpdate => spawn_settings_tab(settings_child, Some(dir), Some("updates")),
+        TrayAction::OpenSettings => spawn_settings_tab(settings_child, Some(dir), None),
         TrayAction::ToggleScreensaver => {
             screensaver.toggle(platform, overlay, cfg);
             renderer.set_visible(*overlay_visible && !screensaver.open);

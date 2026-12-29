@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use kr_core::config::Config;
-use kr_core::ipc::{default_data_dir, send_preview_signal};
+use kr_core::ipc::{default_data_dir, send_preview_signal, take_settings_tab};
 use kr_core::presets::PresetStore;
 
 use crate::theme::{
@@ -51,6 +51,21 @@ enum Tab {
 }
 
 impl Tab {
+    fn from_arg(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "general" => Some(Tab::General),
+            "textfx" | "text-fx" => Some(Tab::TextFx),
+            "language" => Some(Tab::Language),
+            "notch" | "cover-card" => Some(Tab::CoverCard),
+            "screensaver" | "screen-saver" => Some(Tab::ScreenSaver),
+            "sources" => Some(Tab::Sources),
+            "integrations" => Some(Tab::Integrations),
+            "zones" | "game-zones" => Some(Tab::Zones),
+            "updates" | "logs" | "updates-logs" => Some(Tab::CyberLogs),
+            _ => None,
+        }
+    }
+
     fn group(self) -> &'static str {
         match self {
             Tab::General | Tab::TextFx | Tab::Language | Tab::CoverCard => "Appearance",
@@ -117,6 +132,7 @@ pub(crate) struct SettingsApp {
     pub(crate) fx_stage_bg: u8,
     pub(crate) confirm_action: Option<ConfirmAction>,
     pub(crate) tab: Tab,
+    last_tab_poll: Instant,
     pub(crate) dirty_since: Option<Instant>,
     last_saved_cfg: Config,
     cfg_undo: Vec<Config>,
@@ -133,8 +149,9 @@ pub(crate) fn fetch_media_sources() -> Vec<String> {
 }
 
 impl SettingsApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, initial_tab: Option<&str>) -> Self {
         let data_dir = default_data_dir();
+        let _ = take_settings_tab(&data_dir);
         let cfg_path = data_dir.join("config.json");
         let profiles_path = data_dir.join("profiles.json");
         let presets_path = data_dir.join("presets.json");
@@ -199,7 +216,8 @@ impl SettingsApp {
             text_fx_preview: preview::LiveTextFxPreview::new(),
             fx_stage_bg: 0,
             confirm_action: None,
-            tab: Tab::General,
+            tab: initial_tab.and_then(Tab::from_arg).unwrap_or(Tab::General),
+            last_tab_poll: Instant::now(),
             dirty_since: None,
             last_saved_cfg,
             cfg_undo: Vec::new(),
@@ -352,6 +370,17 @@ impl eframe::App for SettingsApp {
         self.handle_undo_redo(ui);
         crate::theme::sync_keyboard_nav(ui.ctx());
 
+        if self.last_tab_poll.elapsed() >= Duration::from_millis(350) {
+            self.last_tab_poll = Instant::now();
+            if let Some(name) = take_settings_tab(&self.data_dir)
+                && let Some(target) = Tab::from_arg(&name)
+            {
+                self.tab = target;
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
         if let Some((msg, err)) = self.updates.poll() {
             self.status = msg;
             self.status_error = err;
@@ -858,6 +887,11 @@ fn load_app_icon() -> Option<egui::IconData> {
 }
 
 pub fn run_settings_panel() -> i32 {
+    run_settings_panel_tab(None)
+}
+
+pub fn run_settings_panel_tab(initial_tab: Option<&str>) -> i32 {
+    let initial_tab = initial_tab.map(str::to_owned);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Kashi Rhythm Settings")
         .with_decorations(false)
@@ -873,7 +907,7 @@ pub fn run_settings_panel() -> i32 {
     match eframe::run_native(
         "Kashi Rhythm Settings",
         options,
-        Box::new(|cc| Ok(Box::new(SettingsApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(SettingsApp::new(cc, initial_tab.as_deref())))),
     ) {
         Ok(()) => 0,
         Err(err) => {

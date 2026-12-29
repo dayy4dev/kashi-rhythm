@@ -15,6 +15,7 @@ pub const RELOAD_SIGNAL_FILE: &str = "ipc-reload.stamp";
 pub const DISCORD_STATE_FILE: &str = "ipc-discord.state";
 pub const HOTKEY_CONFLICTS_FILE: &str = "ipc-hotkeys.state";
 pub const TRACK_SYNC_FILE: &str = "ipc-track-sync.json";
+pub const SETTINGS_TAB_FILE: &str = "ipc-settings-tab.state";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackSyncInfo {
@@ -158,4 +159,20 @@ pub fn write_track_sync(data_dir: &Path, info: &TrackSyncInfo) -> io::Result<()>
 pub fn read_track_sync(data_dir: &Path) -> Option<TrackSyncInfo> {
     let text = fs::read_to_string(track_sync_path(data_dir)).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+pub fn settings_tab_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(SETTINGS_TAB_FILE)
+}
+
+pub fn send_settings_tab(data_dir: &Path, tab: &str) -> io::Result<()> {
+    write_atomic(&settings_tab_path(data_dir), tab.as_bytes())
+}
+
+pub fn take_settings_tab(data_dir: &Path) -> Option<String> {
+    let path = settings_tab_path(data_dir);
+    let text = fs::read_to_string(&path).ok()?;
+    let _ = fs::remove_file(&path);
+    let name = text.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }

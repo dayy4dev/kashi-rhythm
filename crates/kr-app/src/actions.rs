@@ -4,6 +4,7 @@ use std::process::{Child, Command};
 use std::time::SystemTime;
 
 use kr_core::config::{AnimationStyle, ColorMode, Config, DisplayMode};
+use kr_core::ipc::send_settings_tab;
 use kr_core::stage::{RectF, Stage};
 use kr_platform::{OverlayWindow, Platform};
 
@@ -24,16 +25,34 @@ pub(crate) fn arg_value(args: &[String], flag: &str) -> Option<String> {
 }
 
 pub(crate) fn spawn_settings_process(slot: &mut Option<Child>) {
+    spawn_settings_tab(slot, None, None);
+}
+
+pub(crate) fn spawn_settings_tab(
+    slot: &mut Option<Child>,
+    data_dir: Option<&Path>,
+    tab: Option<&str>,
+) {
     if let Some(child) = slot.as_mut() {
         match child.try_wait() {
-            Ok(None) => return,
+            Ok(None) => {
+                if let (Some(dir), Some(name)) = (data_dir, tab) {
+                    let _ = send_settings_tab(dir, name);
+                }
+                return;
+            }
             Ok(Some(_)) | Err(_) => *slot = None,
         }
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Ok(child) = Command::new(exe).arg("--settings").spawn()
-    {
-        *slot = Some(child);
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cmd = Command::new(exe);
+        cmd.arg("--settings");
+        if let Some(name) = tab {
+            cmd.args(["--tab", name]);
+        }
+        if let Ok(child) = cmd.spawn() {
+            *slot = Some(child);
+        }
     }
 }
 

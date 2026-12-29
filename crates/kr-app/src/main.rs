@@ -54,7 +54,8 @@ const PREVIEW_START_POS_SECS: f64 = 23.0;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--settings") {
-        let code = kr_ui::run_settings_panel();
+        let initial_tab = arg_value(&args, "--tab");
+        let code = kr_ui::run_settings_panel_tab(initial_tab.as_deref());
         std::process::exit(code);
     }
 
