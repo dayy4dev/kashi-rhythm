@@ -2,9 +2,9 @@ use kr_core::config::TranslationTarget;
 
 use crate::SettingsApp;
 use crate::theme::{
-    accent_2, border_subtle, card_row, card_row_sep, card_row_stack, card_slider_row_f32,
-    card_slider_row_i32, card_toggle_header, chip_button, color_row, ghost_button_sm, group_card,
-    mix_color, section_label, text_muted, toggle_switch,
+    accent_2, bold_text, border_subtle, card_row, card_row_sep, card_row_stack,
+    card_slider_row_f32, card_slider_row_i32, card_toggle_header, chip_button, color_row,
+    ghost_button_sm, group_card, mix_color, section_label, text_muted, toggle_switch,
 };
 
 const APP_LANGS: &[(&str, &str)] = &[
@@ -69,18 +69,18 @@ impl SettingsApp {
                 "Show pronunciation guide below non-Latin lyrics",
                 Some("IPADIC (Japanese) and ko-dic (Korean)"),
                 |ui| {
-                    if toggle_switch(ui, &mut self.cfg.romaji.enabled, false).changed() {
+                    if chip_button(ui, tr.romaji_japanese, self.cfg.romaji.japanese).clicked() {
+                        self.cfg.romaji.japanese = !self.cfg.romaji.japanese;
                         changed = true;
-                    }
-                    if ghost_button_sm(ui, tr.reset).clicked() {
-                        reset_rom = true;
                     }
                     if chip_button(ui, tr.romaji_korean, self.cfg.romaji.korean).clicked() {
                         self.cfg.romaji.korean = !self.cfg.romaji.korean;
                         changed = true;
                     }
-                    if chip_button(ui, tr.romaji_japanese, self.cfg.romaji.japanese).clicked() {
-                        self.cfg.romaji.japanese = !self.cfg.romaji.japanese;
+                    if ghost_button_sm(ui, tr.reset).clicked() {
+                        reset_rom = true;
+                    }
+                    if toggle_switch(ui, &mut self.cfg.romaji.enabled, false).changed() {
                         changed = true;
                     }
                 },
@@ -135,12 +135,7 @@ impl SettingsApp {
                                 ui.spacing_mut().item_spacing = egui::vec2(34.0, 10.0);
                                 if rom.japanese {
                                     ui.vertical(|ui| {
-                                        ui.label(
-                                            egui::RichText::new("君の名は")
-                                                .size(20.0)
-                                                .strong()
-                                                .color(main_fg),
-                                        );
+                                        ui.label(bold_text("君の名は", 20.0, main_fg));
                                         ui.add_space(rom.gap.max(0) as f32 * 0.5);
                                         let mut rt = egui::RichText::new("kimi no na wa")
                                             .size((20.0 * rom.scale).max(9.0))
@@ -153,12 +148,7 @@ impl SettingsApp {
                                 }
                                 if rom.korean {
                                     ui.vertical(|ui| {
-                                        ui.label(
-                                            egui::RichText::new("사랑해요")
-                                                .size(20.0)
-                                                .strong()
-                                                .color(main_fg),
-                                        );
+                                        ui.label(bold_text("사랑해요", 20.0, main_fg));
                                         ui.add_space(rom.gap.max(0) as f32 * 0.5);
                                         let mut rt = egui::RichText::new("saranghaeyo")
                                             .size((20.0 * rom.scale).max(9.0))
@@ -205,12 +195,12 @@ impl SettingsApp {
                 }
                 card_row_sep(ui);
                 card_row(ui, tr.style, None, |ui| {
-                    if chip_button(ui, tr.shadow, self.cfg.romaji.shadow).clicked() {
-                        self.cfg.romaji.shadow = !self.cfg.romaji.shadow;
-                        changed = true;
-                    }
                     if chip_button(ui, tr.italic, self.cfg.romaji.italic).clicked() {
                         self.cfg.romaji.italic = !self.cfg.romaji.italic;
+                        changed = true;
+                    }
+                    if chip_button(ui, tr.shadow, self.cfg.romaji.shadow).clicked() {
+                        self.cfg.romaji.shadow = !self.cfg.romaji.shadow;
                         changed = true;
                     }
                 });
@@ -296,12 +286,12 @@ impl SettingsApp {
                 }
                 card_row_sep(ui);
                 card_row(ui, tr.style, None, |ui| {
-                    if chip_button(ui, tr.shadow, self.cfg.translation.shadow).clicked() {
-                        self.cfg.translation.shadow = !self.cfg.translation.shadow;
-                        changed = true;
-                    }
                     if chip_button(ui, tr.italic, self.cfg.translation.italic).clicked() {
                         self.cfg.translation.italic = !self.cfg.translation.italic;
+                        changed = true;
+                    }
+                    if chip_button(ui, tr.shadow, self.cfg.translation.shadow).clicked() {
+                        self.cfg.translation.shadow = !self.cfg.translation.shadow;
                         changed = true;
                     }
                 });

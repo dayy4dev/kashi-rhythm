@@ -6,7 +6,10 @@ use kr_core::updater::{
     download_and_install_with_progress, open_url, releases_page_url,
 };
 
-use crate::theme::{accent_button_sm, danger_text, ghost_button_sm, text_muted, toggle_row};
+use crate::theme::{
+    accent_button_sm, bold_text, card_row, card_row_sep, card_row_stack, danger_text,
+    ghost_button_sm, text_muted, toggle_switch,
+};
 
 const CURRENT_RELEASE_NOTES: &str = include_str!("../../../RELEASE_NOTES.md");
 
@@ -225,152 +228,159 @@ impl UpdatesState {
         } else {
             Some(self.status_text.as_str())
         };
-        let cfg_changed = toggle_row(
+        let mut cfg_changed = false;
+        card_row(
             ui,
-            auto_check,
             "Automatically check for updates on startup",
             sub,
+            |ui| {
+                cfg_changed = toggle_switch(ui, auto_check, false).changed();
+            },
         );
         if self.status_error {
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(&self.status_text)
-                    .color(danger_text())
-                    .size(12.0),
-            );
+            card_row_sep(ui);
+            card_row_stack(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(&self.status_text)
+                        .color(danger_text())
+                        .size(12.0),
+                );
+            });
         }
 
         if self.installing
             && let Some((downloaded, total)) = self.install_progress
         {
-            ui.add_space(8.0);
-            if let Some(t) = total.filter(|&n| n > 0) {
-                let frac = (downloaded as f32 / t as f32).clamp(0.0, 1.0);
-                let pct = (frac * 100.0).round() as u32;
-                draw_download_progress_bar(ui, frac, &format!("{pct}%"));
-            } else {
-                let mb = downloaded as f64 / (1024.0 * 1024.0);
-                ui.add(
-                    egui::ProgressBar::new(0.0)
-                        .animate(true)
-                        .desired_height(20.0)
-                        .text(format!("{mb:.1} MB")),
-                );
-            }
-            ui.add_space(2.0);
+            card_row_sep(ui);
+            card_row_stack(ui, |ui| {
+                if let Some(t) = total.filter(|&n| n > 0) {
+                    let frac = (downloaded as f32 / t as f32).clamp(0.0, 1.0);
+                    let pct = (frac * 100.0).round() as u32;
+                    draw_download_progress_bar(ui, frac, &format!("{pct}%"));
+                } else {
+                    let mb = downloaded as f64 / (1024.0 * 1024.0);
+                    ui.add(
+                        egui::ProgressBar::new(0.0)
+                            .animate(true)
+                            .desired_height(20.0)
+                            .text(format!("{mb:.1} MB")),
+                    );
+                }
+            });
         }
 
-        if let Some(info) = &self.available {
-            ui.add_space(10.0);
-            let info_clone = info.clone();
-            let html_url = info_clone.html_url.clone();
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if info_clone.asset_url.is_some()
-                    && ui
-                        .add_enabled_ui(!self.installing, |ui| {
+        card_row_sep(ui);
+        card_row_stack(ui, |ui| {
+            if let Some(info) = &self.available {
+                let info_clone = info.clone();
+                let html_url = info_clone.html_url.clone();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                    if info_clone.asset_url.is_some()
+                        && ui
+                            .add_enabled_ui(!self.installing, |ui| {
+                                accent_button_sm(
+                                    ui,
+                                    if self.installing {
+                                        "Downloading..."
+                                    } else {
+                                        "Update & Restart"
+                                    },
+                                )
+                            })
+                            .inner
+                            .clicked()
+                    {
+                        self.start_install(info_clone);
+                    }
+                    if ghost_button_sm(ui, "View Changelog").clicked() {
+                        self.show_changelog = true;
+                    }
+                    if ghost_button_sm(ui, "Open Release Page").clicked()
+                        && let Err(err) = open_url(&html_url)
+                    {
+                        feedback = Some((err, true));
+                    }
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                    if ui
+                        .add_enabled_ui(!self.checking, |ui| {
                             accent_button_sm(
                                 ui,
-                                if self.installing {
-                                    "Downloading..."
+                                if self.checking {
+                                    "Checking..."
                                 } else {
-                                    "Update & Restart"
+                                    "Check for Updates"
                                 },
                             )
                         })
                         .inner
                         .clicked()
-                {
-                    self.start_install(info_clone);
-                }
-                if ghost_button_sm(ui, "View Changelog").clicked() {
-                    self.show_changelog = true;
-                }
-                if ghost_button_sm(ui, "Open Release Page").clicked()
-                    && let Err(err) = open_url(&html_url)
-                {
-                    feedback = Some((err, true));
-                }
-            });
-        } else {
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if ui
-                    .add_enabled_ui(!self.checking, |ui| {
-                        accent_button_sm(
-                            ui,
-                            if self.checking {
-                                "Checking..."
-                            } else {
-                                "Check for Updates"
-                            },
-                        )
-                    })
-                    .inner
-                    .clicked()
-                {
-                    self.start_check();
-                }
-                if ghost_button_sm(ui, "View Changelog").clicked() {
-                    self.show_changelog = true;
-                }
-                if ghost_button_sm(ui, "Open Releases").clicked()
-                    && let Err(err) = open_url(&releases_page_url())
-                {
-                    feedback = Some((err, true));
-                }
-            });
-        }
+                    {
+                        self.start_check();
+                    }
+                    if ghost_button_sm(ui, "View Changelog").clicked() {
+                        self.show_changelog = true;
+                    }
+                    if ghost_button_sm(ui, "Open Releases").clicked()
+                        && let Err(err) = open_url(&releases_page_url())
+                    {
+                        feedback = Some((err, true));
+                    }
+                });
+            }
+        });
 
         #[cfg(debug_assertions)]
         {
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
-                ui.label(
-                    egui::RichText::new("Debug preview:")
-                        .size(11.5)
-                        .color(text_muted()),
-                );
-                if ghost_button_sm(ui, "Mock Update").clicked() {
-                    self.available = Some(mock_release());
-                    self.installing = false;
-                    self.install_progress = None;
-                    self.update_prompt_dismissed = false;
-                    self.show_update_prompt = true;
-                    self.status_text = "Update available: v0.9.9-preview".to_owned();
-                    self.status_error = false;
-                }
-                if ghost_button_sm(ui, "Mock 45%").clicked() {
-                    if self.available.is_none() {
+            card_row_sep(ui);
+            card_row_stack(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                    ui.label(
+                        egui::RichText::new("Preview states (debug):")
+                            .size(11.5)
+                            .color(text_muted()),
+                    );
+                    if ghost_button_sm(ui, "Mock Update").clicked() {
                         self.available = Some(mock_release());
+                        self.installing = false;
+                        self.install_progress = None;
+                        self.update_prompt_dismissed = false;
+                        self.show_update_prompt = true;
+                        self.status_text = "Update available: v0.9.9-preview".to_owned();
+                        self.status_error = false;
                     }
-                    self.installing = true;
-                    let dl = 5_662_310u64;
-                    let tot = 12_582_912u64;
-                    self.install_progress = Some((dl, Some(tot)));
-                    self.status_text = format_download_status("v0.9.9-preview", dl, Some(tot));
-                    self.status_error = false;
-                }
-                if ghost_button_sm(ui, "Open Changelog").clicked() {
-                    if self.available.is_none() {
-                        self.available = Some(mock_release());
+                    if ghost_button_sm(ui, "Mock 45%").clicked() {
+                        if self.available.is_none() {
+                            self.available = Some(mock_release());
+                        }
+                        self.installing = true;
+                        let dl = 5_662_310u64;
+                        let tot = 12_582_912u64;
+                        self.install_progress = Some((dl, Some(tot)));
+                        self.status_text = format_download_status("v0.9.9-preview", dl, Some(tot));
+                        self.status_error = false;
                     }
-                    self.show_changelog = true;
-                }
-                if ghost_button_sm(ui, "Mock Error").clicked() {
-                    self.installing = false;
-                    self.install_progress = None;
-                    self.status_text =
-                        "Download failed: sample error state for UI audit".to_owned();
-                    self.status_error = true;
-                }
-                if ghost_button_sm(ui, "Reset").clicked() {
-                    *self = Self::default();
-                }
+                    if ghost_button_sm(ui, "Open Changelog").clicked() {
+                        if self.available.is_none() {
+                            self.available = Some(mock_release());
+                        }
+                        self.show_changelog = true;
+                    }
+                    if ghost_button_sm(ui, "Mock Error").clicked() {
+                        self.installing = false;
+                        self.install_progress = None;
+                        self.status_text =
+                            "Download failed: sample error state for UI audit".to_owned();
+                        self.status_error = true;
+                    }
+                    if ghost_button_sm(ui, "Reset").clicked() {
+                        *self = Self::default();
+                    }
+                });
             });
         }
 
@@ -495,11 +505,11 @@ fn render_update_prompt_modal(
                 .show(ui, |ui| {
                     ui.set_width(modal_w);
                     ui.set_max_width(modal_w);
-                    ui.label(
-                        egui::RichText::new(format!("Update available ({})", info.tag))
-                            .size(15.5)
-                            .color(crate::theme::text_primary()),
-                    );
+                    ui.label(bold_text(
+                        format!("Update available ({})", info.tag),
+                        15.5,
+                        crate::theme::text_primary(),
+                    ));
                     ui.add_space(6.0);
                     ui.label(
                         egui::RichText::new(format!(
@@ -579,11 +589,11 @@ fn render_changelog_modal(ui: &mut egui::Ui, tag: &str, notes: &str, open: &mut 
                         egui::vec2(modal_w, 26.0),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
-                            ui.label(
-                                egui::RichText::new(format!("Changelog ({tag})"))
-                                    .size(15.5)
-                                    .color(crate::theme::text_primary()),
-                            );
+                            ui.label(bold_text(
+                                format!("Changelog ({tag})"),
+                                15.5,
+                                crate::theme::text_primary(),
+                            ));
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {

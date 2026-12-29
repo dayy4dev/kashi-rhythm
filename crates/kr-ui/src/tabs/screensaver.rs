@@ -3,10 +3,91 @@ use kr_core::config::{RgbColor, ScreensaverBgMode};
 use crate::SettingsApp;
 use crate::tabs::visual_tiles::screensaver_bg_tiles;
 use crate::theme::{
-    card_row, card_row_sep, card_row_stack, card_slider_row_f32, card_toggle_row, chip_button,
-    color_row, group_card, note_bg, section_label, slider_value_badge, text_muted,
-    themed_slider_u32,
+    CONTROL_RADIUS, active_tint_gradient, border_focus, border_hover, border_subtle, card_row,
+    card_row_sep, card_row_stack, card_slider_row_f32, card_toggle_row, color_row, field_bg,
+    group_card, note_bg, paint_rounded_vgrad, section_label, slider_value_badge, surface_elevated,
+    text_muted, text_primary, themed_slider_u32,
 };
+
+fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) -> egui::Response {
+    let font = egui::FontId::proportional(11.5);
+    let fg = if active { text_primary() } else { text_muted() };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, fg);
+    let pad_x = 10.0;
+    let swatch = 10.0;
+    let gap = 6.0;
+    let desired = egui::vec2(galley.size().x + pad_x * 2.0 + swatch + gap, 27.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+    let hovered = resp.hovered();
+    if active {
+        let (top, bot, border) = active_tint_gradient();
+        paint_rounded_vgrad(ui.painter(), rect, CONTROL_RADIUS, top, bot);
+        ui.painter().rect_stroke(
+            rect,
+            CONTROL_RADIUS,
+            egui::Stroke::new(1.0, if hovered { border_hover() } else { border }),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        ui.painter().rect_filled(
+            rect,
+            CONTROL_RADIUS,
+            if hovered {
+                surface_elevated()
+            } else {
+                field_bg()
+            },
+        );
+        ui.painter().rect_stroke(
+            rect,
+            CONTROL_RADIUS,
+            egui::Stroke::new(
+                1.0,
+                if hovered {
+                    border_hover()
+                } else {
+                    border_subtle()
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let sw_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + pad_x, rect.center().y - swatch * 0.5),
+        egui::vec2(swatch, swatch),
+    );
+    ui.painter().rect_filled(
+        sw_rect,
+        3.0,
+        egui::Color32::from_rgb(color.r, color.g, color.b),
+    );
+    ui.painter().rect_stroke(
+        sw_rect,
+        3.0,
+        egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 64),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        egui::pos2(
+            sw_rect.right() + gap,
+            rect.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        fg,
+    );
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(1.5),
+            CONTROL_RADIUS + 1.0,
+            egui::Stroke::new(1.5, border_focus()),
+            egui::StrokeKind::Outside,
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
 
 const BG_SWATCHES: [(&str, RgbColor); 4] = [
     (
@@ -122,7 +203,7 @@ impl SettingsApp {
                     for (label, color) in BG_SWATCHES.iter().rev() {
                         let active = self.cfg.screensaver.bg_mode == ScreensaverBgMode::Solid
                             && self.cfg.screensaver.bg_color == *color;
-                        if chip_button(ui, label, active).clicked() {
+                        if swatch_chip(ui, label, *color, active).clicked() {
                             self.cfg.screensaver.bg_color = *color;
                             self.cfg.screensaver.bg_mode = ScreensaverBgMode::Solid;
                             changed = true;
@@ -195,11 +276,11 @@ impl SettingsApp {
                     } else {
                         format!("{} min", self.cfg.screensaver.auto_idle_mins)
                     };
-                    slider_value_badge(ui, &label);
-                    ui.spacing_mut().slider_width = 152.0;
+                    ui.spacing_mut().slider_width = 150.0;
                     changed |=
                         themed_slider_u32(ui, &mut self.cfg.screensaver.auto_idle_mins, 0..=60)
                             .changed();
+                    slider_value_badge(ui, &label);
                 },
             );
             card_row_sep(ui);

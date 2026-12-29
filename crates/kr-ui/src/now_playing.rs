@@ -7,7 +7,7 @@ use egui::{Margin, Stroke, TextureHandle, Vec2};
 use kr_core::ipc::{read_overlay_enabled, send_overlay_enabled};
 
 use crate::theme::{
-    CARD_RADIUS, accent, border_subtle, draw_app_icon, set_album_accent, surface_card,
+    CARD_RADIUS, accent, bold_text, border_subtle, draw_app_icon, set_album_accent, surface_card,
     surface_strong, text_muted, text_primary, toggle_switch,
 };
 
@@ -192,22 +192,22 @@ impl NowPlayingCard {
             .fill(surface_card())
             .stroke(Stroke::new(1.0, border_subtle()))
             .corner_radius(CARD_RADIUS)
-            .inner_margin(Margin::same(11))
+            .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.horizontal(|ui| {
                         let (cover_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
+                            ui.allocate_exact_size(Vec2::splat(42.0), egui::Sense::hover());
                         if let Some(tex) = &self.cover_tex {
-                            let img = egui::Image::from_texture((tex.id(), Vec2::splat(40.0)))
+                            let img = egui::Image::from_texture((tex.id(), Vec2::splat(42.0)))
                                 .corner_radius(8.0);
                             img.paint_at(ui, cover_rect);
                         } else {
                             let icon_ui_rect = cover_rect;
                             ui.scope_builder(egui::UiBuilder::new().max_rect(icon_ui_rect), |ui| {
-                                draw_app_icon(ui, 40.0);
+                                draw_app_icon(ui, 42.0);
                             });
                         }
                         ui.painter().rect_stroke(
@@ -226,15 +226,15 @@ impl NowPlayingCard {
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or("Idle");
                             ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title).size(12.5).strong().color(
-                                        if self.title.is_some() {
-                                            text_primary()
-                                        } else {
-                                            text_muted()
-                                        },
-                                    ),
-                                )
+                                egui::Label::new(bold_text(
+                                    title,
+                                    12.5,
+                                    if self.title.is_some() {
+                                        text_primary()
+                                    } else {
+                                        text_muted()
+                                    },
+                                ))
                                 .truncate(),
                             );
                             ui.add(
@@ -246,7 +246,7 @@ impl NowPlayingCard {
                         });
                     });
 
-                    ui.add_space(9.0);
+                    ui.add_space(10.0);
                     let prog_rect = ui.allocate_space(Vec2::new(ui.available_width(), 3.0)).1;
                     ui.painter().rect_filled(prog_rect, 1.5, surface_strong());
                     if self.duration_secs > 0.5 && self.title.is_some() {
@@ -259,7 +259,7 @@ impl NowPlayingCard {
                         );
                         ui.painter().rect_filled(fill, 1.5, accent());
                     }
-                    ui.add_space(9.0);
+                    ui.add_space(10.0);
 
                     ui.horizontal(|ui| {
                         let status_label = if self.overlay_enabled {

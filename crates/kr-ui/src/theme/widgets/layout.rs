@@ -9,12 +9,7 @@ use super::{
 pub fn section_label(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
     ui.horizontal(|ui| {
         ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new(title)
-                .size(13.5)
-                .strong()
-                .color(text_primary()),
-        );
+        ui.label(bold_text(title, 13.5, text_primary()));
         if let Some(h) = hint {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(2.0);
@@ -28,12 +23,7 @@ pub fn section_label(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
 pub fn section_label_with(ui: &mut egui::Ui, title: &str, add_right: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new(title)
-                .size(13.5)
-                .strong()
-                .color(text_primary()),
-        );
+        ui.label(bold_text(title, 13.5, text_primary()));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(2.0);
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -73,71 +63,118 @@ pub fn card_row_sep(ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, border_subtle());
 }
 
+fn card_row_impl(
+    ui: &mut egui::Ui,
+    salt: &str,
+    default_rw: f32,
+    min_left_w: f32,
+    add_left: impl FnOnce(&mut egui::Ui),
+    add_right: impl FnOnce(&mut egui::Ui),
+) {
+    let row_id = ui
+        .scope_id()
+        .with(("kr_card_row_sz", salt, ui.next_auto_id()));
+    let (prev_rw, prev_lh, prev_rh) = ui
+        .ctx()
+        .data(|d| d.get_temp::<(f32, f32, f32)>(row_id))
+        .unwrap_or((default_rw, 20.0, 26.0));
+    egui::Frame::new()
+        .inner_margin(Margin::symmetric(18, 12))
+        .show(ui, |ui| {
+            let full_w = ui.available_width().max(160.0);
+            ui.set_width(full_w);
+            let gap = 16.0;
+            let max_rw = (full_w - min_left_w - gap).max(24.0);
+            let clamped_prev_rw = prev_rw.clamp(24.0, max_rw);
+            let left_w =
+                (full_w - clamped_prev_rw - gap).clamp(min_left_w, (full_w - 40.0).max(min_left_w));
+            let row_left = ui.cursor().left();
+            let row_right = row_left + full_w;
+            let top = ui.cursor().top();
+            let row_h = prev_lh.max(prev_rh).max(26.0);
+
+            let left_y = top + ((row_h - prev_lh) * 0.5).max(0.0);
+            let left_max =
+                egui::Rect::from_min_size(egui::pos2(row_left, left_y), Vec2::new(left_w, 1000.0));
+            let mut left_child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(left_max)
+                    .layout(Layout::top_down(Align::LEFT)),
+            );
+            left_child.set_max_width(left_w);
+            left_child.spacing_mut().item_spacing.y = 2.0;
+            add_left(&mut left_child);
+            let actual_lh = left_child.min_rect().height();
+
+            let rx = (row_right - clamped_prev_rw).max(row_left + left_w + gap);
+            let right_max =
+                egui::Rect::from_min_max(egui::pos2(rx, top), egui::pos2(row_right, top + row_h));
+            let mut right_child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(right_max)
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            right_child.spacing_mut().item_spacing.x = 8.0;
+            add_right(&mut right_child);
+            let actual_rw = right_child.min_rect().width().clamp(24.0, max_rw);
+            let actual_rh = right_child.min_rect().height();
+
+            let final_h = actual_lh.max(actual_rh).max(26.0);
+            ui.allocate_space(Vec2::new(full_w, final_h));
+
+            if (actual_rw - prev_rw).abs() > 1.0
+                || (actual_lh - prev_lh).abs() > 1.0
+                || (actual_rh - prev_rh).abs() > 1.0
+            {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(row_id, (actual_rw, actual_lh, actual_rh)));
+                ui.ctx().request_repaint();
+            }
+        });
+}
+
+fn card_row_titled(
+    ui: &mut egui::Ui,
+    title: &str,
+    desc: Option<&str>,
+    title_bold: bool,
+    add_right: impl FnOnce(&mut egui::Ui),
+) {
+    let enabled = ui.is_enabled();
+    let title_color = if enabled {
+        text_primary()
+    } else {
+        text_muted()
+    };
+    card_row_impl(
+        ui,
+        title,
+        160.0,
+        100.0,
+        |ui| {
+            let rt = if title_bold {
+                bold_text(title, 13.5, title_color)
+            } else {
+                egui::RichText::new(title).size(13.5).color(title_color)
+            };
+            ui.add(egui::Label::new(rt).wrap());
+            if let Some(d) = desc {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(d).size(12.0).color(text_muted())).wrap(),
+                );
+            }
+        },
+        add_right,
+    );
+}
+
 pub fn card_row(
     ui: &mut egui::Ui,
     title: &str,
     desc: Option<&str>,
     add_right: impl FnOnce(&mut egui::Ui),
 ) {
-    let enabled = ui.is_enabled();
-    let row_id = egui::Id::unique(("kr_card_row_rw", title));
-    let prev_rw = ui
-        .ctx()
-        .data(|d| d.get_temp::<f32>(row_id))
-        .unwrap_or(200.0);
-    egui::Frame::new()
-        .inner_margin(Margin::symmetric(18, 10))
-        .show(ui, |ui| {
-            let full_w = ui.available_width().max(160.0);
-            ui.set_width(full_w);
-            ui.set_min_height(26.0);
-            let left_w = (full_w - prev_rw - 18.0).clamp(110.0, (full_w - 60.0).max(110.0));
-            let mut measured_rw = prev_rw;
-            ui.horizontal(|ui| {
-                let left_resp = ui.allocate_ui_with_layout(
-                    Vec2::new(left_w, 0.0),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_max_width(left_w);
-                        ui.spacing_mut().item_spacing.y = 1.5;
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(title).size(13.0).color(
-                                if enabled {
-                                    text_primary()
-                                } else {
-                                    text_muted()
-                                },
-                            ))
-                            .wrap(),
-                        );
-                        if let Some(d) = desc {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(d).size(11.5).color(text_muted()),
-                                )
-                                .wrap(),
-                            );
-                        }
-                    },
-                );
-                ui.add_space(10.0);
-                let mut right_max = ui.available_rect_before_wrap();
-                right_max.set_height(left_resp.response.rect.height().max(26.0));
-                let mut child = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(right_max)
-                        .layout(Layout::right_to_left(Align::Center)),
-                );
-                child.spacing_mut().item_spacing.x = 8.0;
-                add_right(&mut child);
-                measured_rw = child.min_rect().width().clamp(32.0, full_w * 0.72);
-                ui.advance_cursor_after_rect(child.min_rect());
-            });
-            if (measured_rw - prev_rw).abs() > 1.5 {
-                ui.ctx().data_mut(|d| d.insert_temp(row_id, measured_rw));
-                ui.ctx().request_repaint();
-            }
-        });
+    card_row_titled(ui, title, desc, false, add_right);
 }
 
 pub fn card_row_custom_left(
@@ -145,47 +182,7 @@ pub fn card_row_custom_left(
     add_left: impl FnOnce(&mut egui::Ui),
     add_right: impl FnOnce(&mut egui::Ui),
 ) {
-    let row_id = ui.scope_id().with("kr_card_row_custom_rw");
-    let prev_rw = ui
-        .ctx()
-        .data(|d| d.get_temp::<f32>(row_id))
-        .unwrap_or(320.0);
-    egui::Frame::new()
-        .inner_margin(Margin::symmetric(18, 10))
-        .show(ui, |ui| {
-            let full_w = ui.available_width().max(160.0);
-            ui.set_width(full_w);
-            ui.set_min_height(26.0);
-            let left_w = (full_w - prev_rw - 18.0).clamp(140.0, (full_w - 80.0).max(140.0));
-            let mut measured_rw = prev_rw;
-            ui.horizontal(|ui| {
-                let left_resp = ui.allocate_ui_with_layout(
-                    Vec2::new(left_w, 0.0),
-                    Layout::top_down(Align::LEFT),
-                    |ui| {
-                        ui.set_max_width(left_w);
-                        ui.spacing_mut().item_spacing.y = 1.5;
-                        add_left(ui);
-                    },
-                );
-                ui.add_space(10.0);
-                let mut right_max = ui.available_rect_before_wrap();
-                right_max.set_height(left_resp.response.rect.height().max(26.0));
-                let mut child = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(right_max)
-                        .layout(Layout::right_to_left(Align::Center)),
-                );
-                child.spacing_mut().item_spacing.x = 8.0;
-                add_right(&mut child);
-                measured_rw = child.min_rect().width().clamp(40.0, full_w * 0.72);
-                ui.advance_cursor_after_rect(child.min_rect());
-            });
-            if (measured_rw - prev_rw).abs() > 1.5 {
-                ui.ctx().data_mut(|d| d.insert_temp(row_id, measured_rw));
-                ui.ctx().request_repaint();
-            }
-        });
+    card_row_impl(ui, "custom_left", 300.0, 140.0, add_left, add_right);
 }
 
 pub fn card_row_stack(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
@@ -217,9 +214,9 @@ pub fn card_slider_row_f32(
     let badge = fmt(*val);
     let mut changed = false;
     card_row(ui, title, desc, |ui| {
-        slider_value_badge(ui, &badge);
-        ui.spacing_mut().slider_width = 152.0;
+        ui.spacing_mut().slider_width = 150.0;
         changed = themed_slider_f32(ui, val, range, step).changed();
+        slider_value_badge(ui, &badge);
     });
     changed
 }
@@ -235,9 +232,9 @@ pub fn card_slider_row_i32(
     let badge = fmt(*val);
     let mut changed = false;
     card_row(ui, title, desc, |ui| {
-        slider_value_badge(ui, &badge);
-        ui.spacing_mut().slider_width = 152.0;
+        ui.spacing_mut().slider_width = 150.0;
         changed = themed_slider_i32(ui, val, range).changed();
+        slider_value_badge(ui, &badge);
     });
     changed
 }
@@ -251,11 +248,11 @@ pub fn card_toggle_header(
 ) -> (bool, bool) {
     let mut toggled = false;
     let mut reset = false;
-    card_row(ui, title, desc, |ui| {
-        toggled = toggle_switch(ui, enabled, false).changed();
+    card_row_titled(ui, title, desc, true, |ui| {
         if ghost_button_sm(ui, reset_label).clicked() {
             reset = true;
         }
+        toggled = toggle_switch(ui, enabled, false).changed();
     });
     (toggled, reset)
 }
@@ -271,12 +268,7 @@ pub fn section_card_with_desc(
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
     card_frame(ui, |ui| {
-        ui.label(
-            egui::RichText::new(title)
-                .size(13.5)
-                .strong()
-                .color(text_primary()),
-        );
+        ui.label(bold_text(title, 13.5, text_primary()));
         if let Some(d) = desc {
             ui.add_space(2.0);
             ui.label(egui::RichText::new(d).size(12.0).color(text_muted()));
@@ -298,12 +290,7 @@ pub fn section_card_toggle(
     let mut reset = false;
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .size(13.5)
-                    .strong()
-                    .color(text_primary()),
-            );
+            ui.label(bold_text(title, 13.5, text_primary()));
             ui.add_space(6.0);
             toggled = toggle_switch(ui, enabled, false).changed();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -382,10 +369,11 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut draft)
                         .frame(egui::Frame::NONE)
-                        .desired_width(66.0)
-                        .min_size(egui::vec2(66.0, 20.0))
+                        .desired_width(68.0)
+                        .min_size(egui::vec2(68.0, 20.0))
                         .align(egui::Align2::CENTER_CENTER)
                         .font(egui::FontId::proportional(11.5))
+                        .text_color(text_primary())
                         .margin(Margin::ZERO),
                 );
                 if resp.changed() {
@@ -417,7 +405,7 @@ pub fn slider_value_badge(ui: &mut egui::Ui, text: &str) {
         .inner_margin(Margin::symmetric(6, 3))
         .show(ui, |ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new(42.0, 16.0),
+                Vec2::new(44.0, 16.0),
                 Layout::centered_and_justified(egui::Direction::LeftToRight),
                 |ui| {
                     ui.label(egui::RichText::new(text).size(11.5).color(text_secondary()));

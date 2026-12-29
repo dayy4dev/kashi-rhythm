@@ -44,7 +44,62 @@ pub fn draw_app_icon(ui: &mut egui::Ui, size: f32) -> Rect {
     rect
 }
 
+pub fn bold_text(text: impl Into<String>, size: f32, color: Color32) -> egui::RichText {
+    egui::RichText::new(text)
+        .font(egui::FontId::new(
+            size,
+            egui::FontFamily::Name("bold".into()),
+        ))
+        .color(color)
+}
+
 fn load_cjk_fallbacks(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    let regular_candidates: &[&str] = if cfg!(windows) {
+        &[
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+        ]
+    } else {
+        &["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+    };
+    let mut loaded_reg = false;
+    for path in regular_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert(
+                "ui_regular".to_owned(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+                fam.insert(0, "ui_regular".to_owned());
+            }
+            loaded_reg = true;
+            break;
+        }
+    }
+
+    let bold_candidates: &[&str] = if cfg!(windows) {
+        &[
+            r"C:\Windows\Fonts\seguisb.ttf",
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+        ]
+    } else {
+        &["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+    };
+    let mut bold_chain = Vec::new();
+    for path in bold_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert(
+                "ui_bold".to_owned(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            bold_chain.push("ui_bold".to_owned());
+            break;
+        }
+    }
+
     let candidates: &[(&str, &str)] = if cfg!(windows) {
         &[
             ("cjk_zh", r"C:\Windows\Fonts\msyh.ttc"),
@@ -67,8 +122,6 @@ fn load_cjk_fallbacks(ctx: &egui::Context) {
             ),
         ]
     };
-
-    let mut fonts = egui::FontDefinitions::default();
     let mut added = Vec::new();
     for &(name, path) in candidates {
         let Ok(bytes) = std::fs::read(path) else {
@@ -80,42 +133,21 @@ fn load_cjk_fallbacks(ctx: &egui::Context) {
         );
         added.push(name.to_owned());
     }
-    if added.is_empty() {
-        return;
-    }
     if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
         fam.extend(added.iter().cloned());
     }
     if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
         fam.extend(added.iter().cloned());
     }
-    let bold_candidates: &[&str] = if cfg!(windows) {
-        &[
-            r"C:\Windows\Fonts\seguisb.ttf",
-            r"C:\Windows\Fonts\segoeuib.ttf",
-            r"C:\Windows\Fonts\arialbd.ttf",
-        ]
-    } else {
-        &["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
-    };
-    let mut bold_chain = Vec::new();
-    for path in bold_candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                "ui_bold".to_owned(),
-                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            bold_chain.push("ui_bold".to_owned());
-            break;
-        }
-    }
     if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional).cloned() {
         bold_chain.extend(prop);
     }
-    fonts
-        .families
-        .insert(egui::FontFamily::Name("bold".into()), bold_chain);
-    ctx.set_fonts(fonts);
+    if loaded_reg || !added.is_empty() || !bold_chain.is_empty() {
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("bold".into()), bold_chain);
+        ctx.set_fonts(fonts);
+    }
 }
 
 pub fn apply_theme(ctx: &egui::Context, dark: bool) {

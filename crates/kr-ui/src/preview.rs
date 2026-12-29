@@ -109,12 +109,12 @@ pub(crate) struct LiveTextFxPreview {
 impl LiveTextFxPreview {
     pub(crate) fn new() -> Self {
         Self {
-            renderer: SoftwareRenderer::new(680, 140, 1.0),
+            renderer: SoftwareRenderer::new(460, 160, 1.0),
             stage: Stage::default(),
             last_key: String::new(),
             last_cover_rev: u64::MAX,
             tex: None,
-            tex_size: egui::vec2(680.0, 140.0),
+            tex_size: egui::vec2(460.0, 160.0),
         }
     }
 
@@ -165,11 +165,11 @@ impl LiveTextFxPreview {
         pcfg.mode = DisplayMode::Classic;
         pcfg.position = Position::Center;
         pcfg.style = AnimationStyle::Simple;
-        pcfg.scale = cfg.scale.clamp(0.75, 1.15);
+        pcfg.scale = (cfg.scale * 1.15).clamp(0.85, 1.15);
         pcfg.column_custom = true;
-        pcfg.column_x = 0.05;
-        pcfg.column_y = 0.16;
-        pcfg.column_width = 0.90;
+        pcfg.column_x = 0.04;
+        pcfg.column_y = 0.14;
+        pcfg.column_width = 0.92;
         pcfg.romaji.enabled = false;
         pcfg.translation.enabled = false;
         pcfg.particles = false;
@@ -184,8 +184,8 @@ impl LiveTextFxPreview {
             &lines,
             Some(0),
             0.0,
-            680.0,
-            140.0,
+            460.0,
+            160.0,
             1.0,
             44.0,
             &pcfg,

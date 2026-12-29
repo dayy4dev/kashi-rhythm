@@ -37,9 +37,6 @@ impl SettingsApp {
             card_row_sep(ui);
 
             card_row(ui, "Color palette", None, |ui| {
-                if self.cfg.color == ColorMode::Custom {
-                    changed |= color_row(ui, &mut self.cfg.text_color);
-                }
                 changed |= segmented_bar(
                     ui,
                     &mut self.cfg.color,
@@ -49,6 +46,9 @@ impl SettingsApp {
                         (ColorMode::Custom, "Custom"),
                     ],
                 );
+                if self.cfg.color == ColorMode::Custom {
+                    changed |= color_row(ui, &mut self.cfg.text_color);
+                }
             });
             card_row_sep(ui);
 
@@ -160,6 +160,9 @@ impl SettingsApp {
                 "Timing offset",
                 Some("+ shifts lyrics earlier, - delays lyrics"),
                 |ui| {
+                    ui.spacing_mut().slider_width = 150.0;
+                    changed |= themed_slider_f32(ui, &mut self.cfg.offset, -5.0..=5.0, Some(0.05))
+                        .changed();
                     let (ed_changed, _) = offset_value_editor(
                         ui,
                         "general_timing_offset",
@@ -169,9 +172,6 @@ impl SettingsApp {
                         2,
                     );
                     changed |= ed_changed;
-                    ui.spacing_mut().slider_width = 148.0;
-                    changed |= themed_slider_f32(ui, &mut self.cfg.offset, -5.0..=5.0, Some(0.05))
-                        .changed();
                 },
             );
 
@@ -179,22 +179,22 @@ impl SettingsApp {
                 card_row_sep(ui);
                 card_row(ui, "Display monitor", None, |ui| {
                     if self.monitors.len() == 1 && self.cfg.screen.is_empty() {
+                        pill_tag(ui, "Primary");
                         ui.label(
                             egui::RichText::new(&self.monitors[0].label)
                                 .size(12.0)
                                 .color(text_muted()),
                         );
-                        pill_tag(ui, "Primary");
                     } else {
-                        for m in self.monitors.iter().rev() {
+                        if chip_button(ui, "Primary", self.cfg.screen.is_empty()).clicked() {
+                            self.cfg.screen.clear();
+                            changed = true;
+                        }
+                        for m in &self.monitors {
                             if chip_button(ui, &m.label, self.cfg.screen == m.key).clicked() {
                                 self.cfg.screen = m.key.clone();
                                 changed = true;
                             }
-                        }
-                        if chip_button(ui, "Primary", self.cfg.screen.is_empty()).clicked() {
-                            self.cfg.screen.clear();
-                            changed = true;
                         }
                     }
                 });

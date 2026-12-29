@@ -68,10 +68,10 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
     ];
     let gap = 10.0;
     let avail = ui.available_width();
-    let card_w = ((avail - gap * 2.0) / 3.0).max(150.0);
+    let card_w = ((avail - 2.0 - gap * 2.0) / 3.0).floor().max(120.0);
     let mut changed = false;
 
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
         for (mode, title, desc) in items {
             let selected = *current == mode;
@@ -219,11 +219,10 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
     ];
     let gap = 8.0;
     let avail = ui.available_width();
-    let cols = if avail >= 480.0 { 5 } else { 3 };
-    let card_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(88.0);
+    let card_w = ((avail - 4.0 - gap * 4.0) / 5.0).floor().max(64.0);
     let mut changed = false;
 
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
         for (style, label, desc) in items {
             let selected = *current == style;

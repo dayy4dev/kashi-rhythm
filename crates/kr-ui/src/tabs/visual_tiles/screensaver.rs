@@ -169,12 +169,11 @@ pub(crate) fn screensaver_bg_tiles(
         ),
         (ScreensaverBgMode::Vinyl, "Vinyl", "Spinning disc stage"),
     ];
-    let gap = 8.0;
+    let gap = 10.0;
     let avail = ui.available_width();
-    let cols = if avail >= 520.0 { 4 } else { 2 };
-    let card_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(120.0);
-    let stage_h = ((card_w - 12.0) * 9.0 / 16.0).clamp(56.0, 92.0);
-    let card_h = stage_h + 44.0;
+    let card_w = ((avail - 4.0 - gap * 3.0) / 4.0).floor().max(112.0);
+    let stage_h = ((card_w - 20.0) * 9.0 / 16.0).clamp(56.0, 96.0);
+    let card_h = stage_h + 52.0;
     let mut changed = false;
 
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
@@ -187,7 +186,7 @@ pub(crate) fn screensaver_bg_tiles(
         _ => "Now Playing".to_owned(),
     };
 
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
         for (mode, label, desc) in items {
             let selected = *current == mode;

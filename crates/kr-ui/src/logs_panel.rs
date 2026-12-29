@@ -34,7 +34,8 @@ impl LogsPanelState {
 
         egui::Grid::new("grid_diag")
             .num_columns(2)
-            .spacing([18.0, 6.0])
+            .min_col_width(120.0)
+            .spacing([14.0, 6.0])
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("Data folder")

@@ -1,7 +1,9 @@
 use kr_core::config::Config;
 
 use crate::SettingsApp;
-use crate::theme::{accent_button, apply_visuals, ghost_button, text_primary, text_secondary};
+use crate::theme::{
+    accent_button, apply_visuals, bold_text, ghost_button, text_primary, text_secondary,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfirmAction {
@@ -249,12 +251,7 @@ impl SettingsApp {
                     .inner_margin(egui::Margin::symmetric(22, 18))
                     .show(ui, |ui| {
                         ui.set_width(360.0);
-                        ui.label(
-                            egui::RichText::new(title)
-                                .size(15.0)
-                                .strong()
-                                .color(text_primary()),
-                        );
+                        ui.label(bold_text(title, 15.0, text_primary()));
                         ui.add_space(6.0);
                         ui.label(egui::RichText::new(body).size(12.5).color(text_secondary()));
                         ui.add_space(16.0);

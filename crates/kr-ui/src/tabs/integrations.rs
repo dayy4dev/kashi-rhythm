@@ -4,10 +4,10 @@ use kr_core::sites::SITES;
 
 use crate::SettingsApp;
 use crate::theme::{
-    INNER_RADIUS, accent_button_sm, border_subtle, card_row, card_row_sep, card_row_stack,
-    card_toggle_row, chip_button_hide, danger_ghost_button_sm, danger_text, group_card,
-    group_card_pad, note_bg, section_label, status_badge_dot, status_err_dot, status_ok_dot,
-    status_warn_dot, text_muted, text_secondary, toggle_switch,
+    INNER_RADIUS, accent_button_sm, bold_text, border_subtle, card_row, card_row_sep,
+    card_row_stack, card_toggle_row, chip_button_hide, danger_ghost_button_sm, danger_text,
+    group_card, group_card_pad, note_bg, section_label, status_badge_dot, status_err_dot,
+    status_ok_dot, status_warn_dot, text_muted, text_secondary, toggle_switch,
 };
 
 fn status_badge_view(enabled: bool, raw_state: Option<&str>) -> (&'static str, egui::Color32) {
@@ -42,10 +42,10 @@ impl SettingsApp {
         };
         group_card(ui, |ui| {
             card_row(ui, "Discord Rich Presence", Some(desc), |ui| {
+                status_badge_dot(ui, status_label, status_color);
                 if toggle_switch(ui, &mut self.cfg.discord.enabled, false).changed() {
                     changed = true;
                 }
-                status_badge_dot(ui, status_label, status_color);
             });
         });
 
@@ -129,12 +129,11 @@ impl SettingsApp {
                             .show(ui, |ui| {
                                 ui.set_width((ui.available_width()).max(160.0));
                                 ui.spacing_mut().item_spacing.y = 3.0;
-                                ui.label(
-                                    egui::RichText::new("Image guidelines for Discord")
-                                        .size(11.5)
-                                        .strong()
-                                        .color(text_secondary()),
-                                );
+                                ui.label(bold_text(
+                                    "Image guidelines for Discord",
+                                    11.5,
+                                    text_secondary(),
+                                ));
                                 for note in [
                                     "Use a direct public https:// image link (not a webpage URL).",
                                     "Supported formats: PNG, JPG, JPEG, WebP, or GIF.",

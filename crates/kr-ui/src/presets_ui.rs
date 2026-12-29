@@ -4,7 +4,7 @@ use kr_core::backup::{BackupBundle, DEFAULT_BACKUP_FILE};
 
 use crate::SettingsApp;
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, accent_button_sm, apply_visuals, border_subtle,
+    CONTROL_RADIUS, accent_button, accent_button_sm, apply_visuals, bold_text, border_subtle,
     card_row_custom_left, card_row_sep, card_row_stack, danger_ghost_button,
     danger_ghost_button_sm, danger_text, ghost_button, ghost_button_sm, group_card, note_bg,
     status_badge, text_muted, text_primary,
@@ -119,12 +119,7 @@ impl SettingsApp {
                 |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(
-                            egui::RichText::new(tr.presets)
-                                .size(13.0)
-                                .strong()
-                                .color(text_primary()),
-                        );
+                        ui.label(bold_text(tr.presets, 13.5, text_primary()));
                         if is_dirty {
                             status_badge(ui, "Modified");
                         }
@@ -143,25 +138,6 @@ impl SettingsApp {
                         .join(DEFAULT_BACKUP_FILE)
                         .display()
                         .to_string();
-                    if ghost_button_sm(ui, "Import").clicked() {
-                        self.preset_dialog = PresetDialog::ImportBackup {
-                            path: default_backup.clone(),
-                            error: None,
-                        };
-                    }
-                    if ghost_button_sm(ui, "Export").clicked() {
-                        self.preset_dialog = PresetDialog::ExportBackup {
-                            path: default_backup,
-                            error: None,
-                        };
-                    }
-                    if ghost_button_sm(ui, "Save As...").clicked() {
-                        self.preset_dialog = PresetDialog::SaveAs {
-                            name: String::new(),
-                            error: None,
-                            switch_after: None,
-                        };
-                    }
                     let selected_label = match self.active_preset.as_deref() {
                         Some(name) if is_dirty => format!("{name} *"),
                         Some(name) => name.to_owned(),
@@ -200,6 +176,25 @@ impl SettingsApp {
                                 }
                             }
                         });
+                    if ghost_button_sm(ui, "Save As...").clicked() {
+                        self.preset_dialog = PresetDialog::SaveAs {
+                            name: String::new(),
+                            error: None,
+                            switch_after: None,
+                        };
+                    }
+                    if ghost_button_sm(ui, "Export").clicked() {
+                        self.preset_dialog = PresetDialog::ExportBackup {
+                            path: default_backup.clone(),
+                            error: None,
+                        };
+                    }
+                    if ghost_button_sm(ui, "Import").clicked() {
+                        self.preset_dialog = PresetDialog::ImportBackup {
+                            path: default_backup,
+                            error: None,
+                        };
+                    }
                 },
             );
 

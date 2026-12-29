@@ -349,6 +349,25 @@ pub fn segmented_bar<T: Copy + PartialEq>(
     current: &mut T,
     options: &[(T, &str)],
 ) -> bool {
+    segmented_bar_inner(ui, current, options, 12.0, 20.0, 25.0)
+}
+
+pub fn segmented_bar_sm<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    current: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    segmented_bar_inner(ui, current, options, 11.0, 12.0, 22.0)
+}
+
+fn segmented_bar_inner<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    current: &mut T,
+    options: &[(T, &str)],
+    font_size: f32,
+    pad_x: f32,
+    pill_h: f32,
+) -> bool {
     let mut changed = false;
     let tray = mix_color(surface_elevated(), field_bg(), 0.35);
     egui::Frame::new()
@@ -357,8 +376,8 @@ pub fn segmented_bar<T: Copy + PartialEq>(
         .corner_radius(CONTROL_RADIUS)
         .inner_margin(Margin::same(2))
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
                 for &(value, label) in options {
                     let active = *current == value;
                     let fg = if active {
@@ -366,9 +385,13 @@ pub fn segmented_bar<T: Copy + PartialEq>(
                     } else {
                         text_secondary()
                     };
-                    let font = egui::FontId::proportional(12.0);
+                    let font = if active {
+                        egui::FontId::new(font_size, egui::FontFamily::Name("bold".into()))
+                    } else {
+                        egui::FontId::proportional(font_size)
+                    };
                     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, fg);
-                    let desired = Vec2::new(galley.size().x + 20.0, 25.0);
+                    let desired = Vec2::new(galley.size().x + pad_x, pill_h);
                     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
                     if active {
                         let (top, bot, border) = active_tint_gradient();

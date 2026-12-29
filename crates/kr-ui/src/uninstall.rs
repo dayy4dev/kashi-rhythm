@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::theme::{
-    accent_button, card_row, danger_ghost_button, ghost_button, group_card, section_label,
-    text_muted, text_primary, text_secondary, themed_checkbox,
+    accent_button, bold_text, card_row, danger_ghost_button_sm, ghost_button, group_card,
+    section_label, text_muted, text_primary, text_secondary, themed_checkbox,
 };
 
 #[cfg(windows)]
@@ -30,7 +30,7 @@ impl UninstallState {
                 "Remove Kashi Rhythm from this computer",
                 Some(hint),
                 |ui| {
-                    if danger_ghost_button(ui, "Uninstall Kashi Rhythm").clicked() {
+                    if danger_ghost_button_sm(ui, "Uninstall Kashi Rhythm").clicked() {
                         self.remove_data = false;
                         self.modal_open = true;
                     }
@@ -80,11 +80,7 @@ impl UninstallState {
                     .inner_margin(egui::Margin::symmetric(22, 18))
                     .show(ui, |ui| {
                         ui.set_width(390.0);
-                        ui.label(
-                            egui::RichText::new("Uninstall Kashi Rhythm?")
-                                .size(15.5)
-                                .color(text_primary()),
-                        );
+                        ui.label(bold_text("Uninstall Kashi Rhythm?", 15.5, text_primary()));
                         ui.add_space(6.0);
                         ui.label(
                             egui::RichText::new(

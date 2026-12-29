@@ -23,10 +23,10 @@ use kr_core::presets::PresetStore;
 
 use crate::theme::{
     SIDEBAR_WIDTH, accent, accent_btn, accent_button, apply_theme, apply_visuals, bg_base,
-    border_focus, border_subtle, card_row, danger_ghost_button, danger_text, draw_app_icon,
-    draw_nav_icon, ghost_button, group_card, group_card_pad, hairline, is_dark, nav_active_bg,
-    nav_hover, section_card, section_label, section_label_with, status_err_dot, status_ok_dot,
-    status_warn_dot, surface_sidebar, text_muted, text_primary, text_secondary,
+    bold_text, border_focus, border_subtle, card_row, danger_ghost_button_sm, danger_text,
+    draw_app_icon, draw_nav_icon, ghost_button, group_card, group_card_pad, hairline, is_dark,
+    nav_active_bg, nav_hover, section_card, section_label, section_label_with, status_err_dot,
+    status_ok_dot, status_warn_dot, surface_sidebar, text_muted, text_primary, text_secondary,
 };
 
 pub(crate) use confirm_modal::ConfirmAction;
@@ -378,173 +378,175 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(surface_sidebar())
+                    .inner_margin(egui::Margin::ZERO),
+            )
+            .show(ui, |ui| {
+                let panel_rect = ui.max_rect();
+                let side_right = panel_rect.right() - 0.5;
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(side_right, panel_rect.top()),
+                        egui::pos2(side_right, panel_rect.bottom()),
+                    ],
+                    egui::Stroke::new(1.0, border_subtle()),
+                );
+                egui::Frame::new()
                     .inner_margin(egui::Margin {
                         left: 12,
                         right: 12,
                         top: 14,
                         bottom: 12,
-                    }),
-            )
-            .show(ui, |ui| {
-                let content_rect = ui.ctx().content_rect();
-                let side_right = ui.max_rect().right() + 12.0 - 0.5;
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(side_right, content_rect.top()),
-                        egui::pos2(side_right, content_rect.bottom()),
-                    ],
-                    egui::Stroke::new(1.0, border_subtle()),
-                );
-
-                let brand_resp = ui.horizontal(|ui| {
-                    ui.add_space(4.0);
-                    draw_app_icon(ui, 28.0);
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(
-                            egui::RichText::new("Kashi Rhythm")
-                                .size(13.5)
-                                .strong()
-                                .color(text_primary()),
-                        );
-                        ui.label(
-                            egui::RichText::new("Settings")
-                                .size(11.0)
-                                .color(text_muted()),
-                        );
-                    });
-                });
-                let drag = ui.interact(
-                    brand_resp.response.rect,
-                    egui::Id::unique("kr_sidebar_drag"),
-                    egui::Sense::drag(),
-                );
-                if drag.drag_started_by(egui::PointerButton::Primary) {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-
-                ui.add_space(12.0);
-
-                let card_h_id = egui::Id::unique("kr_np_card_height");
-                let prev_h = ui
-                    .ctx()
-                    .data(|d| d.get_temp::<f32>(card_h_id))
-                    .unwrap_or(106.0);
-                let nav_max_h = (ui.available_height() - prev_h - 10.0).max(120.0);
-
-                egui::ScrollArea::vertical()
-                    .id_salt("kr_nav_scroll")
-                    .max_height(nav_max_h)
-                    .auto_shrink([false, false])
+                    })
                     .show(ui, |ui| {
-                        let groups: &[(&str, &[Tab])] = &[
-                            (
-                                "Appearance",
-                                &[Tab::General, Tab::TextFx, Tab::Language, Tab::CoverCard],
-                            ),
-                            (
-                                "Playback",
-                                &[Tab::ScreenSaver, Tab::Sources, Tab::Integrations],
-                            ),
-                            ("System", &[Tab::Zones, Tab::CyberLogs]),
-                        ];
-                        for &(group_name, group_tabs) in groups {
-                            ui.horizontal(|ui| {
-                                ui.add_space(10.0);
+                        let brand_resp = ui.horizontal(|ui| {
+                            ui.add_space(4.0);
+                            draw_app_icon(ui, 28.0);
+                            ui.add_space(4.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.label(bold_text("Kashi Rhythm", 13.5, text_primary()));
                                 ui.label(
-                                    egui::RichText::new(group_name)
+                                    egui::RichText::new("Settings")
                                         .size(11.0)
-                                        .strong()
                                         .color(text_muted()),
                                 );
                             });
-                            ui.add_space(3.0);
-                            for &tab in group_tabs {
-                                let active = self.tab == tab;
-                                let label = self.tab_title(tab);
-                                let desired = egui::vec2(ui.available_width(), 32.0);
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(desired, egui::Sense::click());
-                                let activated = resp.clicked()
-                                    || (resp.has_focus()
-                                        && ui.input(|i| {
-                                            i.key_pressed(egui::Key::Enter)
-                                                || i.key_pressed(egui::Key::Space)
-                                        }));
-                                let p = ui.painter();
-                                if active {
-                                    p.rect_filled(rect, 9.0, nav_active_bg());
-                                } else if resp.hovered() {
-                                    p.rect_filled(rect, 9.0, nav_hover());
-                                }
-                                if resp.has_focus() {
-                                    p.rect_stroke(
-                                        rect,
-                                        9.0,
-                                        egui::Stroke::new(1.5, border_focus()),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                }
-                                let icon_rect = egui::Rect::from_center_size(
-                                    egui::pos2(rect.left() + 19.0, rect.center().y),
-                                    egui::vec2(24.0, 24.0),
-                                );
-                                let (icon_bg, icon_fg) = if active {
-                                    let a = if is_dark() { accent() } else { accent_btn() };
-                                    let bg = egui::Color32::from_rgba_unmultiplied(
-                                        a.r(),
-                                        a.g(),
-                                        a.b(),
-                                        if is_dark() { 42 } else { 30 },
-                                    );
-                                    (bg, a)
-                                } else if resp.hovered() {
-                                    (nav_active_bg(), text_primary())
-                                } else {
-                                    (egui::Color32::TRANSPARENT, text_muted())
-                                };
-                                p.rect_filled(icon_rect, 7.0, icon_bg);
-                                draw_nav_icon(p, icon_rect.center(), tab.icon_idx(), icon_fg);
+                        });
+                        let drag = ui.interact(
+                            brand_resp.response.rect,
+                            egui::Id::unique("kr_sidebar_drag"),
+                            egui::Sense::drag(),
+                        );
+                        if drag.drag_started_by(egui::PointerButton::Primary) {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
 
-                                let fg = if active || resp.hovered() {
-                                    text_primary()
-                                } else {
-                                    text_secondary()
-                                };
-                                let font = if active {
-                                    egui::FontId::new(13.0, egui::FontFamily::Name("bold".into()))
-                                } else {
-                                    egui::FontId::proportional(13.0)
-                                };
-                                p.text(
-                                    egui::pos2(rect.left() + 39.0, rect.center().y),
-                                    egui::Align2::LEFT_CENTER,
-                                    label,
-                                    font,
-                                    fg,
-                                );
-                                let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if activated {
-                                    self.tab = tab;
+                        ui.add_space(12.0);
+
+                        let card_h_id = egui::Id::unique("kr_np_card_height");
+                        let prev_h = ui
+                            .ctx()
+                            .data(|d| d.get_temp::<f32>(card_h_id))
+                            .unwrap_or(106.0);
+                        let nav_max_h = (ui.available_height() - prev_h - 10.0).max(120.0);
+
+                        egui::ScrollArea::vertical()
+                            .id_salt("kr_nav_scroll")
+                            .max_height(nav_max_h)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                let groups: &[(&str, &[Tab])] = &[
+                                    (
+                                        "Appearance",
+                                        &[Tab::General, Tab::TextFx, Tab::Language, Tab::CoverCard],
+                                    ),
+                                    (
+                                        "Playback",
+                                        &[Tab::ScreenSaver, Tab::Sources, Tab::Integrations],
+                                    ),
+                                    ("System", &[Tab::Zones, Tab::CyberLogs]),
+                                ];
+                                for &(group_name, group_tabs) in groups {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(10.0);
+                                        ui.label(bold_text(group_name, 11.0, text_muted()));
+                                    });
+                                    ui.add_space(3.0);
+                                    for &tab in group_tabs {
+                                        let active = self.tab == tab;
+                                        let label = self.tab_title(tab);
+                                        let desired = egui::vec2(ui.available_width(), 32.0);
+                                        let (rect, resp) =
+                                            ui.allocate_exact_size(desired, egui::Sense::click());
+                                        let activated = resp.clicked()
+                                            || (resp.has_focus()
+                                                && ui.input(|i| {
+                                                    i.key_pressed(egui::Key::Enter)
+                                                        || i.key_pressed(egui::Key::Space)
+                                                }));
+                                        let p = ui.painter();
+                                        if active {
+                                            p.rect_filled(rect, 9.0, nav_active_bg());
+                                        } else if resp.hovered() {
+                                            p.rect_filled(rect, 9.0, nav_hover());
+                                        }
+                                        if resp.has_focus() {
+                                            p.rect_stroke(
+                                                rect,
+                                                9.0,
+                                                egui::Stroke::new(1.5, border_focus()),
+                                                egui::StrokeKind::Inside,
+                                            );
+                                        }
+                                        let icon_rect = egui::Rect::from_center_size(
+                                            egui::pos2(rect.left() + 19.0, rect.center().y),
+                                            egui::vec2(24.0, 24.0),
+                                        );
+                                        let (icon_bg, icon_fg) = if active {
+                                            let a = if is_dark() { accent() } else { accent_btn() };
+                                            let bg = egui::Color32::from_rgba_unmultiplied(
+                                                a.r(),
+                                                a.g(),
+                                                a.b(),
+                                                if is_dark() { 42 } else { 30 },
+                                            );
+                                            (bg, a)
+                                        } else if resp.hovered() {
+                                            (nav_active_bg(), text_primary())
+                                        } else {
+                                            (egui::Color32::TRANSPARENT, text_muted())
+                                        };
+                                        p.rect_filled(icon_rect, 7.0, icon_bg);
+                                        draw_nav_icon(
+                                            p,
+                                            icon_rect.center(),
+                                            tab.icon_idx(),
+                                            icon_fg,
+                                        );
+
+                                        let fg = if active || resp.hovered() {
+                                            text_primary()
+                                        } else {
+                                            text_secondary()
+                                        };
+                                        let font = if active {
+                                            egui::FontId::new(
+                                                13.0,
+                                                egui::FontFamily::Name("bold".into()),
+                                            )
+                                        } else {
+                                            egui::FontId::proportional(13.0)
+                                        };
+                                        p.text(
+                                            egui::pos2(rect.left() + 39.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            label,
+                                            font,
+                                            fg,
+                                        );
+                                        let _ =
+                                            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                        if activated {
+                                            self.tab = tab;
+                                        }
+                                        ui.add_space(2.0);
+                                    }
+                                    ui.add_space(8.0);
                                 }
-                                ui.add_space(2.0);
-                            }
-                            ui.add_space(8.0);
+                            });
+
+                        ui.add_space(10.0);
+                        let (np_fb, measured_h) = self.now_playing.show(ui, &self.data_dir);
+                        if let Some((msg, err)) = np_fb {
+                            self.status = msg;
+                            self.status_error = err;
+                        }
+                        let clamped_h = measured_h.clamp(80.0, 155.0);
+                        if (clamped_h - prev_h).abs() > 0.5 {
+                            ui.ctx().data_mut(|d| d.insert_temp(card_h_id, clamped_h));
+                            ui.ctx().request_repaint();
                         }
                     });
-
-                ui.add_space(10.0);
-                let (np_fb, measured_h) = self.now_playing.show(ui, &self.data_dir);
-                if let Some((msg, err)) = np_fb {
-                    self.status = msg;
-                    self.status_error = err;
-                }
-                let clamped_h = measured_h.clamp(80.0, 140.0);
-                if (clamped_h - prev_h).abs() > 0.5 {
-                    ui.ctx().data_mut(|d| d.insert_temp(card_h_id, clamped_h));
-                    ui.ctx().request_repaint();
-                }
             });
 
         egui::Panel::top("kr_window_strip")
@@ -612,13 +614,46 @@ impl eframe::App for SettingsApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
+                let outer_pad = if ui.available_width() < 640.0 {
+                    16.0_f32
+                } else {
+                    28.0_f32
+                };
+                let max_w = 920.0_f32;
+                let page_title = self.tab_title(self.tab);
+                let page_subtitle = self.tab.subtitle();
+
+                if self.tab == Tab::TextFx {
+                    let full_w = ui.available_width();
+                    let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
+                    let content_w = inner_avail.min(max_w);
+                    let pad_x = ((full_w - content_w) * 0.5).max(outer_pad);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(pad_x);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(content_w, ui.available_height().max(200.0)),
+                            egui::Layout::top_down(egui::Align::LEFT),
+                            |ui| {
+                                ui.set_width(content_w);
+                                ui.add_space(22.0);
+                                ui.label(bold_text(page_title, 26.0, text_primary()));
+                                ui.add_space(3.0);
+                                ui.label(
+                                    egui::RichText::new(page_subtitle)
+                                        .size(13.0)
+                                        .color(text_muted()),
+                                );
+                                ui.add_space(18.0);
+                                self.render_text_fx(ui);
+                            },
+                        );
+                        ui.add_space(pad_x);
+                    });
+                    return;
+                }
+
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let outer_pad = if ui.available_width() < 640.0 {
-                        16.0_f32
-                    } else {
-                        28.0_f32
-                    };
-                    let max_w = 920.0_f32;
                     let full_w = ui.available_width();
                     ui.set_min_width(full_w);
                     let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
@@ -633,15 +668,10 @@ impl eframe::App for SettingsApp {
                             |ui| {
                                 ui.set_width(content_w);
                                 ui.add_space(22.0);
-                                ui.label(
-                                    egui::RichText::new(self.tab_title(self.tab))
-                                        .size(26.0)
-                                        .strong()
-                                        .color(text_primary()),
-                                );
+                                ui.label(bold_text(page_title, 26.0, text_primary()));
                                 ui.add_space(3.0);
                                 ui.label(
-                                    egui::RichText::new(self.tab.subtitle())
+                                    egui::RichText::new(page_subtitle)
                                         .size(13.0)
                                         .color(text_muted()),
                                 );
@@ -685,7 +715,7 @@ impl eframe::App for SettingsApp {
                                         let mut changed = false;
                                         let mut feedback = None;
                                         section_label(ui, "Updates", None);
-                                        group_card_pad(ui, |ui| {
+                                        group_card(ui, |ui| {
                                             let res = self
                                                 .updates
                                                 .show(ui, &mut self.cfg.auto_update_check);
@@ -772,7 +802,7 @@ impl eframe::App for SettingsApp {
                                                 |ui| {
                                                     if ui
                                                         .add_enabled_ui(cached_count > 0, |ui| {
-                                                            danger_ghost_button(
+                                                            danger_ghost_button_sm(
                                                                 ui,
                                                                 "Clear Lyrics Cache",
                                                             )
