@@ -14,7 +14,7 @@ pub(super) use disc::apply_vinyl_vignette;
 use disc::{build_shadow_pixmap, build_sheen_pixmap, build_vinyl_disc};
 use text::{
     CachedVinylLine, CachedVinylSub, apply_multiline_wipe_mask, composite_mask_bgra,
-    composite_rgba_bgra, line_wipe_progress, rasterize_vinyl_line, rasterize_vinyl_sub,
+    composite_rgba_bgra, line_wipe_progress, rasterize_vinyl_line, rasterize_vinyl_text,
 };
 
 const TARGET_SPIN_RAD_PER_SEC: f32 = 0.85;
@@ -32,12 +32,10 @@ struct LineCacheKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SubCacheKey {
-    romaji: String,
-    translation: String,
+struct SubTextKey {
+    text: String,
     px_x10: u32,
     max_w: u32,
-    between_gap: u32,
 }
 
 #[derive(Default)]
@@ -49,7 +47,8 @@ pub(super) struct VinylCache {
     sheen_pixmap: Option<Pixmap>,
     work_pixmap: Option<Pixmap>,
     line_cache: HashMap<LineCacheKey, CachedVinylLine>,
-    sub_cache: Option<(SubCacheKey, CachedVinylSub)>,
+    romaji_cache: Option<(SubTextKey, CachedVinylSub)>,
+    tr_cache: Option<(SubTextKey, CachedVinylSub)>,
     wipe_scratch: Vec<u8>,
     angle_rad: f32,
     velocity: f32,
@@ -238,47 +237,47 @@ impl VinylCache {
 
         let active_half_h: f32;
         let cur_line = &lines[cur];
-        let sub_top_gap = (3.0 * s).round() as i32;
-        let sub_between_gap = (2.0 * s).round().max(0.0) as u32;
+        let romaji_gap = (2.0 * s).round() as i32;
+        let tr_gap = (3.0 * s).round() as i32;
         let sub_px = (17.0 * s).max(11.0);
-        let romaji_text = if cfg.romaji.enabled {
+        let sub_px_x10 = (sub_px * 10.0).round() as u32;
+        let line_has_text = !cur_line.text.trim().is_empty();
+        let romaji_text = if line_has_text && cfg.romaji.enabled {
             cur_line.romaji.trim()
         } else {
             ""
         };
-        let tr_text = if cfg.translation.enabled {
+        let tr_text = if line_has_text && cfg.translation.enabled {
             cur_line.translation.trim()
         } else {
             ""
         };
-        let has_sub =
-            (!romaji_text.is_empty() || !tr_text.is_empty()) && !cur_line.text.trim().is_empty();
-        let sub_h = if has_sub {
-            let sub_key = SubCacheKey {
-                romaji: romaji_text.to_owned(),
-                translation: tr_text.to_owned(),
-                px_x10: (sub_px * 10.0).round() as u32,
-                max_w: max_w_u32,
-                between_gap: sub_between_gap,
-            };
-            let needs_build = self.sub_cache.as_ref().is_none_or(|(k, _)| *k != sub_key);
-            if needs_build {
-                let built = rasterize_vinyl_sub(
-                    font_system,
-                    swash_cache,
-                    romaji_text,
-                    tr_text,
-                    sub_px,
-                    max_w,
-                    sub_between_gap as i32,
-                );
-                self.sub_cache = Some((sub_key, built));
-            }
-            sub_top_gap as f32 + self.sub_cache.as_ref().map_or(0.0, |(_, b)| b.h as f32)
-        } else {
-            self.sub_cache = None;
-            0.0
-        };
+        let romaji_h = update_sub_cache(
+            &mut self.romaji_cache,
+            font_system,
+            swash_cache,
+            romaji_text,
+            sub_px,
+            sub_px_x10,
+            max_w,
+            max_w_u32,
+            [215, 220, 232],
+            0.76,
+            romaji_gap,
+        );
+        let tr_h = update_sub_cache(
+            &mut self.tr_cache,
+            font_system,
+            swash_cache,
+            tr_text,
+            sub_px,
+            sub_px_x10,
+            max_w,
+            max_w_u32,
+            [210, 214, 224],
+            0.68,
+            tr_gap,
+        );
 
         if cur_line.text.trim().is_empty() {
             let iw = (140.0 * s).ceil() as u32;
@@ -373,21 +372,34 @@ impl VinylCache {
                 1.0,
             );
 
-            if let Some((_, ref sub)) = self.sub_cache {
+            if let Some((_, ref r)) = self.romaji_cache {
                 composite_rgba_bgra(
                     bgra,
                     frame_w,
                     frame_h,
-                    &sub.rgba,
-                    sub.w,
-                    sub.h,
+                    &r.rgba,
+                    r.w,
+                    r.h,
                     col_x,
-                    y0 + cached.main_h.round() as i32 + sub_top_gap,
+                    y0 - romaji_gap - r.h as i32,
+                    1.0,
+                );
+            }
+            if let Some((_, ref tr)) = self.tr_cache {
+                composite_rgba_bgra(
+                    bgra,
+                    frame_w,
+                    frame_h,
+                    &tr.rgba,
+                    tr.w,
+                    tr.h,
+                    col_x,
+                    y0 + cached.main_h.round() as i32 + tr_gap,
                     1.0,
                 );
             }
         }
-        let mut top_edge = center_y - active_half_h - gap_active;
+        let mut top_edge = center_y - active_half_h - romaji_h - gap_active;
         for step in 1usize..=3 {
             let Some(idx) = cur.checked_sub(step) else {
                 break;
@@ -437,7 +449,7 @@ impl VinylCache {
             top_edge -= cached.main_h + gap_normal;
         }
 
-        let mut bottom_edge = center_y + active_half_h + sub_h + gap_active;
+        let mut bottom_edge = center_y + active_half_h + tr_h + gap_active;
         for step in 1usize..=3 {
             let idx = cur + step;
             let Some(line) = lines.get(idx) else {
@@ -485,4 +497,37 @@ impl VinylCache {
             bottom_edge += cached.main_h + gap_normal;
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_sub_cache(
+    slot: &mut Option<(SubTextKey, CachedVinylSub)>,
+    font_system: &mut FontSystem,
+    swash_cache: &mut SwashCache,
+    text: &str,
+    px: f32,
+    px_x10: u32,
+    max_w: f32,
+    max_w_u32: u32,
+    rgb: [u8; 3],
+    opacity: f32,
+    gap: i32,
+) -> f32 {
+    if text.is_empty() {
+        *slot = None;
+        return 0.0;
+    }
+    let needs_build = slot
+        .as_ref()
+        .is_none_or(|(k, _)| k.text != text || k.px_x10 != px_x10 || k.max_w != max_w_u32);
+    if needs_build {
+        let key = SubTextKey {
+            text: text.to_owned(),
+            px_x10,
+            max_w: max_w_u32,
+        };
+        let built = rasterize_vinyl_text(font_system, swash_cache, text, px, max_w, rgb, opacity);
+        *slot = Some((key, built));
+    }
+    slot.as_ref().map_or(0.0, |(_, b)| b.h as f32 + gap as f32)
 }

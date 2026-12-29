@@ -243,78 +243,35 @@ fn sub_block_height(rows: usize, lh: f32) -> i32 {
     (rows as f32 * lh).ceil() as i32
 }
 
-pub(super) fn rasterize_vinyl_sub(
+pub(super) fn rasterize_vinyl_text(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
-    romaji: &str,
-    translation: &str,
+    text: &str,
     px: f32,
     max_w: f32,
-    between_gap: i32,
+    rgb: [u8; 3],
+    opacity: f32,
 ) -> CachedVinylSub {
     let lh = px * 1.25;
     let tail_pad = (px * 0.28).ceil() as usize;
     let max_rw = max_w.ceil().max(1.0) as usize + 8;
-
-    let r_part = (!romaji.is_empty()).then(|| shape_sub_buffer(font_system, romaji, px, lh, max_w));
-    let t_part = (!translation.is_empty())
-        .then(|| shape_sub_buffer(font_system, translation, px, lh, max_w));
-
-    let mut content_w = 0.0_f32;
-    let mut total_h = 0usize;
-    let mut tr_y = 0i32;
-
-    if let Some((_, rows, lw)) = r_part.as_ref() {
-        content_w = content_w.max(*lw);
-        let rh = sub_block_height(*rows, lh).max(0);
-        total_h += rh as usize;
-        tr_y = rh;
-    }
-    if r_part.is_some() && t_part.is_some() {
-        let gap = between_gap.max(0);
-        total_h += gap as usize;
-        tr_y += gap;
-    }
-    if let Some((_, rows, lw)) = t_part.as_ref() {
-        content_w = content_w.max(*lw);
-        total_h += sub_block_height(*rows, lh).max(0) as usize;
-    }
-
+    let (buf, rows, content_w) = shape_sub_buffer(font_system, text, px, lh, max_w);
     let rw = (content_w.ceil() as usize + 8).clamp(1, max_rw);
-    let rh = (total_h + tail_pad).max(1);
+    let rh = (sub_block_height(rows, lh).max(0) as usize + tail_pad).max(1);
     let mut rgba = vec![0u8; rw * rh * 4];
-
-    if let Some((ref rbuf, _, _)) = r_part {
-        stamp_buffer(
-            font_system,
-            swash_cache,
-            rbuf,
-            0,
-            0,
-            rw,
-            rh,
-            [215, 220, 232],
-            0.76,
-            None,
-            &mut rgba,
-        );
-    }
-    if let Some((ref tbuf, _, _)) = t_part {
-        stamp_buffer(
-            font_system,
-            swash_cache,
-            tbuf,
-            0,
-            tr_y,
-            rw,
-            rh,
-            [210, 214, 224],
-            0.68,
-            None,
-            &mut rgba,
-        );
-    }
-
+    stamp_buffer(
+        font_system,
+        swash_cache,
+        &buf,
+        0,
+        0,
+        rw,
+        rh,
+        rgb,
+        opacity,
+        None,
+        &mut rgba,
+    );
     CachedVinylSub { rgba, w: rw, h: rh }
 }
 
@@ -426,36 +383,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sub_block_keeps_multiline_translation_and_stacks_with_romaji() {
+    fn vinyl_text_keeps_multiline_translation_without_clipping() {
         let mut fs = FontSystem::new();
         let mut swash = SwashCache::new();
         let px = 17.0_f32;
         let lh = px * 1.25;
         let long_tr = "Dan aku tahu saat aku membutuhkannya, aku bisa mengandalkanmu seperti empat, tiga, dua";
 
-        let single = rasterize_vinyl_sub(
+        let single = rasterize_vinyl_text(
             &mut fs,
             &mut swash,
             "go toubun ja iya da kara",
-            "",
             px,
             420.0,
-            2,
+            [215, 220, 232],
+            0.76,
         );
-        let two_line = rasterize_vinyl_sub(&mut fs, &mut swash, "", long_tr, px, 360.0, 2);
-        let both = rasterize_vinyl_sub(
+        let two_line = rasterize_vinyl_text(
             &mut fs,
             &mut swash,
-            "go toubun ja iya da kara",
             long_tr,
             px,
             360.0,
-            2,
+            [210, 214, 224],
+            0.68,
         );
 
-        assert!(two_line.h > (lh * 1.8).ceil() as usize);
-        assert!(both.h >= single.h + (lh * 1.8).ceil() as usize);
         assert!(single.w < 360);
+        assert!(two_line.h > (lh * 1.8).ceil() as usize);
 
         let bottom_band_start = (lh * 1.15).floor() as usize * two_line.w * 4;
         assert!(
