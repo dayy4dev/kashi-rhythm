@@ -629,6 +629,21 @@ impl eframe::App for SettingsApp {
                 let page_title = self.tab_title(self.tab);
                 let page_subtitle = self.tab.subtitle();
 
+                let page_header = |ui: &mut egui::Ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add_space(16.0);
+                        ui.label(bold_text(page_title, 26.0, text_primary()));
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new(page_subtitle)
+                                .size(13.0)
+                                .color(text_muted()),
+                        );
+                        ui.add_space(16.0);
+                    });
+                };
+
                 if self.tab == Tab::TextFx {
                     let full_w = ui.available_width();
                     let full_h = ui.available_height().max(240.0);
@@ -645,15 +660,8 @@ impl eframe::App for SettingsApp {
                                 ui.set_width(content_w);
                                 ui.set_height(full_h);
                                 ui.spacing_mut().item_spacing.y = 0.0;
-                                ui.add_space(22.0);
-                                ui.label(bold_text(page_title, 26.0, text_primary()));
-                                ui.add_space(3.0);
-                                ui.label(
-                                    egui::RichText::new(page_subtitle)
-                                        .size(13.0)
-                                        .color(text_muted()),
-                                );
-                                ui.add_space(18.0);
+                                page_header(ui);
+                                ui.spacing_mut().item_spacing.y = 8.0;
                                 self.render_text_fx(ui);
                             },
                         );
@@ -678,15 +686,9 @@ impl eframe::App for SettingsApp {
                             egui::Layout::top_down(egui::Align::LEFT),
                             |ui| {
                                 ui.set_width(content_w);
-                                ui.add_space(22.0);
-                                ui.label(bold_text(page_title, 26.0, text_primary()));
-                                ui.add_space(3.0);
-                                ui.label(
-                                    egui::RichText::new(page_subtitle)
-                                        .size(13.0)
-                                        .color(text_muted()),
-                                );
-                                ui.add_space(18.0);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                page_header(ui);
+                                ui.spacing_mut().item_spacing.y = 8.0;
 
                                 match self.tab {
                                     Tab::General => self.render_general(ui),

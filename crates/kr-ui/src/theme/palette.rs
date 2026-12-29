@@ -5,9 +5,9 @@ use kr_render::colors::{lch_to_rgb, rgb_to_lch};
 
 pub(super) static DARK_MODE: AtomicBool = AtomicBool::new(true);
 
-const DEFAULT_ACCENT: u32 = 0xE2_5C_73;
-const DEFAULT_ACCENT_BTN: u32 = 0xB3_30_49;
-const DEFAULT_ACCENT_2: u32 = 0x4A_1D_28;
+const DEFAULT_ACCENT: u32 = 0x5C_9A_E2;
+const DEFAULT_ACCENT_BTN: u32 = 0x2F_69_B2;
+const DEFAULT_ACCENT_2: u32 = 0x1D_2F_4A;
 
 static ACCENT_RGB: AtomicU32 = AtomicU32::new(DEFAULT_ACCENT);
 static ACCENT_BTN_RGB: AtomicU32 = AtomicU32::new(DEFAULT_ACCENT_BTN);
@@ -376,6 +376,11 @@ mod tests {
         set_album_accent(Some([128, 128, 128]));
         assert_eq!(accent(), unpack_rgb(DEFAULT_ACCENT));
         set_album_accent(None);
-        assert_eq!(accent_btn(), unpack_rgb(DEFAULT_ACCENT_BTN));
+        let db = accent_btn();
+        assert_eq!(db, unpack_rgb(DEFAULT_ACCENT_BTN));
+        assert!(
+            contrast_vs_white([db.r(), db.g(), db.b()]) >= 4.5,
+            "default accent_btn contrast below WCAG AA"
+        );
     }
 }
