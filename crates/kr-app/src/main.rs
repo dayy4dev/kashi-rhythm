@@ -37,7 +37,7 @@ use kr_platform::{PlatformEvent, current_platform};
 use kr_render::FrameInput;
 use kr_render::NotchInput;
 
-use crate::actions::{arg_value, file_mtime, select_monitor};
+use crate::actions::{arg_value, file_mtime, select_monitor, spawn_settings_process};
 use crate::backend::RenderBackend;
 use crate::config_sync::poll_config_and_ipc;
 use crate::discord::DiscordHandle;
@@ -58,6 +58,7 @@ fn main() {
         std::process::exit(code);
     }
 
+    let open_settings_on_start = args.iter().any(|arg| arg == "--open-settings");
     let smoke_secs: Option<u64> = arg_value(&args, "--smoke-seconds").and_then(|v| v.parse().ok());
     let demo_line = arg_value(&args, "--demo-line");
     let demo_translation = arg_value(&args, "--demo-translation");
@@ -301,6 +302,9 @@ fn main() {
         let msg = format!("Hotkeys already in use by another app: {failed_hotkeys:?}");
         log_line(&dir, "WARN", &msg);
         eprintln!("{msg}");
+    }
+    if open_settings_on_start && smoke_secs.is_none() && demo_storage.is_none() {
+        spawn_settings_process(&mut settings_child);
     }
 
     loop {

@@ -252,6 +252,15 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(any(windows, test))]
+fn portable_update_script(tmp_path: &std::path::Path, current_exe: &std::path::Path) -> String {
+    let tmp = tmp_path.display().to_string().replace('\'', "''");
+    let exe = current_exe.display().to_string().replace('\'', "''");
+    format!(
+        "Start-Sleep -Milliseconds 900; Stop-Process -Name 'kashi-rhythm' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath '{tmp}' -Destination '{exe}' -Force; Remove-Item -LiteralPath '{tmp}' -Force -ErrorAction SilentlyContinue; Start-Process -FilePath '{exe}' -ArgumentList '--open-settings'",
+    )
+}
+
 const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
 
 pub fn download_and_install(release: &ReleaseInfo) -> Result<PathBuf, String> {
@@ -360,13 +369,7 @@ where
         } else {
             let current_exe =
                 std::env::current_exe().map_err(|e| format!("Locate current exe failed: {e}"))?;
-            let script = format!(
-                "Start-Sleep -Milliseconds 900; Stop-Process -Name 'kashi-rhythm' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath '{}' -Destination '{}' -Force; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue; Start-Process -FilePath '{}'",
-                tmp_path.display().to_string().replace('\'', "''"),
-                current_exe.display().to_string().replace('\'', "''"),
-                tmp_path.display().to_string().replace('\'', "''"),
-                current_exe.display().to_string().replace('\'', "''"),
-            );
+            let script = portable_update_script(&tmp_path, &current_exe);
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             Command::new("powershell")
@@ -427,5 +430,16 @@ mod tests {
         assert!(verify_sha256(data, &parsed));
         assert!(!verify_sha256(b"tampered", &parsed));
         assert_eq!(parse_sha256sum(&sums, "missing.exe"), None);
+    }
+
+    #[test]
+    fn portable_updater_restarts_with_open_settings_flag() {
+        let script = portable_update_script(
+            std::path::Path::new(r"C:\Temp\kr-update.exe"),
+            std::path::Path::new(r"C:\Apps\Kashi's\kashi-rhythm.exe"),
+        );
+        assert!(script.contains(
+            "Start-Process -FilePath 'C:\\Apps\\Kashi''s\\kashi-rhythm.exe' -ArgumentList '--open-settings'"
+        ));
     }
 }
