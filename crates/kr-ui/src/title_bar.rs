@@ -4,7 +4,7 @@ use egui::{
 
 use crate::theme::{bg_base, border_focus, surface_elevated, text_muted, text_primary};
 
-const STRIP_H: f32 = 38.0;
+const STRIP_H: f32 = 44.0;
 const RESIZE_MARGIN: f32 = 5.0;
 
 const MAC_RED: Color32 = Color32::from_rgb(0xFF, 0x5F, 0x57);
@@ -19,8 +19,8 @@ const MAC_GREEN: Color32 = Color32::from_rgb(0x28, 0xC8, 0x40);
 const MAC_GREEN_RING: Color32 = Color32::from_rgb(0x1A, 0xAB, 0x29);
 const MAC_GREEN_ICON: Color32 = Color32::from_rgb(0x00, 0x65, 0x00);
 
-const DOT_D: f32 = 12.0;
-const DOT_GAP: f32 = 8.0;
+const DOT_D: f32 = 11.0;
+const DOT_GAP: f32 = 7.0;
 
 pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
     let is_maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));

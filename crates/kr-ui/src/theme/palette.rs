@@ -348,13 +348,6 @@ pub fn nav_active_bg() -> Color32 {
     }
 }
 
-pub fn divider(ui: &mut egui::Ui) {
-    ui.add_space(6.0);
-    let rect = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-    ui.painter().rect_filled(rect, 0.0, border_subtle());
-    ui.add_space(6.0);
-}
-
 pub fn hairline(ui: &mut egui::Ui) {
     let rect = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
     ui.painter().rect_filled(rect, 0.0, border_subtle());

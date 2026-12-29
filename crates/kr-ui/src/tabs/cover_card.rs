@@ -1,7 +1,7 @@
 use crate::SettingsApp;
 use crate::theme::{
-    divider, form_row, ghost_button, preview_stage_frame, section_card_toggle, slider_value_badge,
-    themed_slider_f32, themed_slider_i32, toggle_row,
+    CARD_RADIUS, accent_2, border_hover, card_row_sep, card_slider_row_f32, card_slider_row_i32,
+    card_toggle_header, card_toggle_row, group_card, mix_color, section_label,
 };
 
 impl SettingsApp {
@@ -39,119 +39,139 @@ impl SettingsApp {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
 
-        preview_stage_frame(ui, 138.0, |ui| {
-            ui.label(
-                egui::RichText::new("Live notch preview")
-                    .size(11.0)
-                    .color(egui::Color32::from_rgb(0xA8, 0xA8, 0xB0)),
-            );
-            ui.add_space(6.0);
-            if let Some((tex, size)) = notch_frame {
-                let scale = (ui.available_width() / size.x).min(1.0);
-                ui.add(egui::Image::new((tex.id(), size * scale)));
-            }
-        });
+        let stage_bg = mix_color(egui::Color32::from_rgb(0x10, 0x11, 0x17), accent_2(), 0.36);
+        let stage_resp = egui::Frame::new()
+            .fill(stage_bg)
+            .stroke(egui::Stroke::new(1.0, border_hover()))
+            .corner_radius(CARD_RADIUS)
+            .inner_margin(egui::Margin::symmetric(20, 14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(166.0);
+                ui.vertical_centered(|ui| {
+                    if let Some((tex, size)) = notch_frame {
+                        let scale = (ui.available_width() / size.x).min(1.0);
+                        ui.add(egui::Image::new((tex.id(), size * scale)));
+                    }
+                });
+                ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::BOTTOM), |ui| {
+                    let btn = egui::Button::new(
+                        egui::RichText::new("Preview Notch on Screen")
+                            .size(11.5)
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26))
+                    .stroke(egui::Stroke::new(
+                        1.0,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 56),
+                    ))
+                    .corner_radius(7.0)
+                    .min_size(egui::vec2(0.0, 27.0));
+                    if ui
+                        .add(btn)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        preview_clicked = true;
+                    }
+                });
+            });
+        let _ = stage_resp;
 
-        ui.add_space(14.0);
-        let (toggled, reset) = section_card_toggle(
-            ui,
-            tr.cover_card_title,
-            &mut self.cfg.card.enabled,
-            tr.reset,
-            |ui| {
-                changed |= toggle_row(
+        ui.add_space(18.0);
+        section_label(ui, "Dynamic Island Notch", None);
+        group_card(ui, |ui| {
+            let (tog, rst) = card_toggle_header(
+                ui,
+                "Enable Dynamic Island notch",
+                None,
+                &mut self.cfg.card.enabled,
+                tr.reset,
+            );
+            changed |= tog;
+            if rst {
+                self.confirm_action = Some(crate::ConfirmAction::ResetCoverCard);
+            }
+            card_row_sep(ui);
+
+            ui.add_enabled_ui(self.cfg.card.enabled, |ui| {
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.card.blur,
                     "Frosted blur",
                     Some("Blur album artwork behind the notch card."),
                 );
-                ui.add_space(10.0);
-                changed |= toggle_row(
+                card_row_sep(ui);
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.card.always_show,
                     "Always show while music is active",
                     Some("Keep the notch card pinned instead of auto-hiding."),
                 );
-
-                divider(ui);
-
-                form_row(ui, "Notch scale", |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |=
-                            themed_slider_f32(ui, &mut self.cfg.card.scale, 0.6..=1.6, Some(0.05))
-                                .changed();
-                        slider_value_badge(ui, &format!("{:.2}x", self.cfg.card.scale));
-                    });
+                card_row_sep(ui);
+                changed |= card_slider_row_f32(
+                    ui,
+                    "Notch scale",
+                    None,
+                    &mut self.cfg.card.scale,
+                    0.6..=1.6,
+                    Some(0.05),
+                    |v| format!("{v:.2}x"),
+                );
+                card_row_sep(ui);
+                ui.add_enabled_ui(self.cfg.card.blur, |ui| {
+                    changed |= card_slider_row_i32(
+                        ui,
+                        "Blur radius",
+                        None,
+                        &mut self.cfg.card.blur_radius,
+                        0..=32,
+                        |v| format!("{v} px"),
+                    );
                 });
-                ui.add_space(8.0);
-                form_row(ui, "Blur radius", |ui| {
-                    ui.add_enabled_ui(self.cfg.card.blur, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().slider_width =
-                                crate::theme::responsive_slider_width(ui, 76.0);
-                            changed |=
-                                themed_slider_i32(ui, &mut self.cfg.card.blur_radius, 0..=32)
-                                    .changed();
-                            slider_value_badge(ui, &format!("{} px", self.cfg.card.blur_radius));
-                        });
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, "Card opacity", |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        let mut pct = self.cfg.card.opacity * 100.0;
-                        if themed_slider_f32(ui, &mut pct, 35.0..=100.0, None).changed() {
-                            self.cfg.card.opacity = pct / 100.0;
-                            changed = true;
-                        }
-                        slider_value_badge(ui, &format!("{pct:.0}%"));
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, "Frost sheen", |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        let mut pct = self.cfg.card.frost * 100.0;
-                        if themed_slider_f32(ui, &mut pct, 0.0..=40.0, None).changed() {
-                            self.cfg.card.frost = pct / 100.0;
-                            changed = true;
-                        }
-                        slider_value_badge(ui, &format!("{pct:.0}%"));
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, "Display duration", |ui| {
-                    ui.add_enabled_ui(!self.cfg.card.always_show, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().slider_width =
-                                crate::theme::responsive_slider_width(ui, 76.0);
-                            changed |= themed_slider_f32(
-                                ui,
-                                &mut self.cfg.card.duration,
-                                2.0..=15.0,
-                                Some(0.5),
-                            )
-                            .changed();
-                            slider_value_badge(ui, &format!("{:.1} s", self.cfg.card.duration));
-                        });
-                    });
-                });
-
-                ui.add_space(14.0);
-                if ghost_button(ui, "Preview Notch on Screen").clicked() {
-                    preview_clicked = true;
+                card_row_sep(ui);
+                let mut op_pct = self.cfg.card.opacity * 100.0;
+                if card_slider_row_f32(
+                    ui,
+                    "Card opacity",
+                    None,
+                    &mut op_pct,
+                    35.0..=100.0,
+                    None,
+                    |v| format!("{v:.0}%"),
+                ) {
+                    self.cfg.card.opacity = op_pct / 100.0;
+                    changed = true;
                 }
-            },
-        );
-        changed |= toggled;
-        if reset {
-            self.confirm_action = Some(crate::ConfirmAction::ResetCoverCard);
-        }
+                card_row_sep(ui);
+                let mut fr_pct = self.cfg.card.frost * 100.0;
+                if card_slider_row_f32(
+                    ui,
+                    "Frost sheen",
+                    None,
+                    &mut fr_pct,
+                    0.0..=40.0,
+                    None,
+                    |v| format!("{v:.0}%"),
+                ) {
+                    self.cfg.card.frost = fr_pct / 100.0;
+                    changed = true;
+                }
+                card_row_sep(ui);
+                ui.add_enabled_ui(!self.cfg.card.always_show, |ui| {
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "Display duration",
+                        None,
+                        &mut self.cfg.card.duration,
+                        2.0..=15.0,
+                        Some(0.5),
+                        |v| format!("{v:.1} s"),
+                    );
+                });
+            });
+        });
 
         if changed {
             self.mark_dirty();

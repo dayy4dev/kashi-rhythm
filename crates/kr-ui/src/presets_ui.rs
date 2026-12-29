@@ -4,8 +4,10 @@ use kr_core::backup::{BackupBundle, DEFAULT_BACKUP_FILE};
 
 use crate::SettingsApp;
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, apply_visuals, border_subtle, card_frame, danger_ghost_button,
-    danger_text, ghost_button, ghost_button_sm, note_bg, status_badge, text_muted, text_primary,
+    CONTROL_RADIUS, accent_button, accent_button_sm, apply_visuals, border_subtle,
+    card_row_custom_left, card_row_sep, card_row_stack, danger_ghost_button,
+    danger_ghost_button_sm, danger_text, ghost_button, ghost_button_sm, group_card, note_bg,
+    status_badge, text_muted, text_primary,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -111,147 +113,139 @@ impl SettingsApp {
             .is_some_and(|name| self.presets.presets.contains_key(name));
         let is_dirty = has_active && self.active_preset_dirty();
 
-        card_frame(ui, |ui| {
-            ui.horizontal(|ui| {
-                let left_w = (ui.available_width() - 96.0).max(160.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, 0.0),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
+        group_card(ui, |ui| {
+            card_row_custom_left(
+                ui,
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         ui.label(
                             egui::RichText::new(tr.presets)
-                                .size(13.5)
+                                .size(13.0)
                                 .strong()
                                 .color(text_primary()),
                         );
-                        ui.label(
-                            egui::RichText::new(
-                                "Switch between saved configurations or update the active one.",
-                            )
-                            .size(12.0)
-                            .color(text_muted()),
-                        );
-                    },
-                );
-                if is_dirty {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        status_badge(ui, "Modified");
+                        if is_dirty {
+                            status_badge(ui, "Modified");
+                        }
                     });
-                }
-            });
-
-            ui.add_space(12.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                let selected_label = match self.active_preset.as_deref() {
-                    Some(name) if is_dirty => format!("{name} *"),
-                    Some(name) => name.to_owned(),
-                    None => "Custom".to_owned(),
-                };
-                let combo_w = ui.available_width().clamp(130.0, 195.0);
-                egui::ComboBox::from_id_salt("presets_combo")
-                    .selected_text(selected_label)
-                    .width(combo_w)
-                    .show_ui(ui, |ui| {
-                        if preset_names.is_empty() {
-                            ui.label(
-                                egui::RichText::new(
-                                    "No saved presets yet. Click Save As... to create one.",
-                                )
-                                .color(text_muted())
-                                .italics(),
-                            );
-                        } else {
-                            for name in &preset_names {
-                                let selected = self.active_preset.as_deref() == Some(name.as_str());
-                                if ui.selectable_label(selected, name).clicked() && !selected {
-                                    if is_dirty {
-                                        self.preset_dialog = PresetDialog::ConfirmSwitch {
-                                            target: name.clone(),
-                                        };
-                                    } else if !has_active {
-                                        // Warn when leaving unsaved Custom / Reset Defaults state.
-                                        self.preset_dialog = PresetDialog::ConfirmSwitchCustom {
-                                            target: name.clone(),
-                                        };
-                                    } else {
-                                        self.apply_preset(name);
+                    ui.label(
+                        egui::RichText::new(
+                            "Switch between saved configurations or update the active one.",
+                        )
+                        .size(11.5)
+                        .color(text_muted()),
+                    );
+                },
+                |ui| {
+                    let default_backup = self
+                        .data_dir
+                        .join(DEFAULT_BACKUP_FILE)
+                        .display()
+                        .to_string();
+                    if ghost_button_sm(ui, "Import").clicked() {
+                        self.preset_dialog = PresetDialog::ImportBackup {
+                            path: default_backup.clone(),
+                            error: None,
+                        };
+                    }
+                    if ghost_button_sm(ui, "Export").clicked() {
+                        self.preset_dialog = PresetDialog::ExportBackup {
+                            path: default_backup,
+                            error: None,
+                        };
+                    }
+                    if ghost_button_sm(ui, "Save As...").clicked() {
+                        self.preset_dialog = PresetDialog::SaveAs {
+                            name: String::new(),
+                            error: None,
+                            switch_after: None,
+                        };
+                    }
+                    let selected_label = match self.active_preset.as_deref() {
+                        Some(name) if is_dirty => format!("{name} *"),
+                        Some(name) => name.to_owned(),
+                        None => "Custom".to_owned(),
+                    };
+                    egui::ComboBox::from_id_salt("presets_combo")
+                        .selected_text(selected_label)
+                        .width(142.0)
+                        .show_ui(ui, |ui| {
+                            if preset_names.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(
+                                        "No saved presets yet. Click Save As... to create one.",
+                                    )
+                                    .color(text_muted())
+                                    .italics(),
+                                );
+                            } else {
+                                for name in &preset_names {
+                                    let selected =
+                                        self.active_preset.as_deref() == Some(name.as_str());
+                                    if ui.selectable_label(selected, name).clicked() && !selected {
+                                        if is_dirty {
+                                            self.preset_dialog = PresetDialog::ConfirmSwitch {
+                                                target: name.clone(),
+                                            };
+                                        } else if !has_active {
+                                            self.preset_dialog =
+                                                PresetDialog::ConfirmSwitchCustom {
+                                                    target: name.clone(),
+                                                };
+                                        } else {
+                                            self.apply_preset(name);
+                                        }
                                     }
                                 }
                             }
-                        }
-                    });
+                        });
+                },
+            );
 
-                if ui
-                    .add_enabled_ui(is_dirty, |ui| accent_button(ui, "Update"))
-                    .inner
-                    .clicked()
-                    && let Some(active) = self.active_preset.clone()
-                {
-                    self.save_preset_as(&active, "Updated");
-                }
-
-                if ghost_button(ui, "Save As...").clicked() {
-                    self.preset_dialog = PresetDialog::SaveAs {
-                        name: String::new(),
-                        error: None,
-                        switch_after: None,
-                    };
-                }
-
-                if ui
-                    .add_enabled_ui(is_dirty, |ui| ghost_button(ui, "Revert"))
-                    .inner
-                    .clicked()
-                    && let Some(active) = self.active_preset.clone()
-                {
-                    self.apply_preset(&active);
-                    self.status = format!("Reverted to preset \"{active}\"");
-                }
-
-                if ui
-                    .add_enabled_ui(has_active, |ui| ghost_button(ui, "Rename"))
-                    .inner
-                    .clicked()
-                    && let Some(active) = self.active_preset.clone()
-                {
-                    self.preset_dialog = PresetDialog::Rename {
-                        old: active.clone(),
-                        new_name: active,
-                        error: None,
-                    };
-                }
-
-                if ui
-                    .add_enabled_ui(has_active, |ui| danger_ghost_button(ui, "Delete"))
-                    .inner
-                    .clicked()
-                    && let Some(active) = self.active_preset.clone()
-                {
-                    self.preset_dialog = PresetDialog::ConfirmDelete { name: active };
-                }
-
-                let default_backup = self
-                    .data_dir
-                    .join(DEFAULT_BACKUP_FILE)
-                    .display()
-                    .to_string();
-                if ghost_button_sm(ui, "Export").clicked() {
-                    self.preset_dialog = PresetDialog::ExportBackup {
-                        path: default_backup.clone(),
-                        error: None,
-                    };
-                }
-                if ghost_button_sm(ui, "Import").clicked() {
-                    self.preset_dialog = PresetDialog::ImportBackup {
-                        path: default_backup,
-                        error: None,
-                    };
-                }
-            });
-
-            self.render_preset_dialog(ui);
+            let has_dialog = !matches!(self.preset_dialog, PresetDialog::None);
+            if has_active || has_dialog {
+                card_row_sep(ui);
+                card_row_stack(ui, |ui| {
+                    if has_active {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                            if ui
+                                .add_enabled_ui(is_dirty, |ui| accent_button_sm(ui, "Update"))
+                                .inner
+                                .clicked()
+                                && let Some(active) = self.active_preset.clone()
+                            {
+                                self.save_preset_as(&active, "Updated");
+                            }
+                            if ui
+                                .add_enabled_ui(is_dirty, |ui| ghost_button_sm(ui, "Revert"))
+                                .inner
+                                .clicked()
+                                && let Some(active) = self.active_preset.clone()
+                            {
+                                self.apply_preset(&active);
+                                self.status = format!("Reverted to preset \"{active}\"");
+                            }
+                            if ghost_button_sm(ui, "Rename").clicked()
+                                && let Some(active) = self.active_preset.clone()
+                            {
+                                self.preset_dialog = PresetDialog::Rename {
+                                    old: active.clone(),
+                                    new_name: active,
+                                    error: None,
+                                };
+                            }
+                            if danger_ghost_button_sm(ui, "Delete").clicked()
+                                && let Some(active) = self.active_preset.clone()
+                            {
+                                self.preset_dialog = PresetDialog::ConfirmDelete { name: active };
+                            }
+                        });
+                    }
+                    self.render_preset_dialog(ui);
+                });
+            }
         });
     }
 

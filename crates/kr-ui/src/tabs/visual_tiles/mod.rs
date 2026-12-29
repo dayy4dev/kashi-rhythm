@@ -1,6 +1,6 @@
 mod screensaver;
 
-pub(crate) use self::screensaver::screensaver_bg_tiles;
+pub(crate) use self::screensaver::{load_ss_cover_wash, screensaver_bg_tiles};
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -9,7 +9,7 @@ use kr_core::config::{DisplayMode, InterludeStyle};
 
 use crate::theme::{
     CONTROL_RADIUS, accent, accent_2, border_hover, border_subtle, is_dark, mix_color, stage_dark,
-    surface_elevated, text_muted, text_primary,
+    surface_card, surface_elevated, text_muted, text_primary,
 };
 
 const KASHI_STAR_VERTS: [(f32, f32); 8] = [
@@ -27,11 +27,11 @@ fn tile_frame(ui: &egui::Ui, rect: Rect, selected: bool, hovered: bool, has_focu
     let p = ui.painter();
     let acc = accent();
     let fill = if selected {
-        mix_color(surface_elevated(), acc, if is_dark() { 0.14 } else { 0.08 })
+        mix_color(surface_card(), acc, if is_dark() { 0.14 } else { 0.08 })
     } else if hovered {
-        mix_color(surface_elevated(), text_primary(), 0.04)
+        mix_color(surface_elevated(), text_primary(), 0.03)
     } else {
-        surface_elevated()
+        surface_card()
     };
     let stroke = if selected {
         Stroke::new(1.5, acc)
@@ -40,12 +40,12 @@ fn tile_frame(ui: &egui::Ui, rect: Rect, selected: bool, hovered: bool, has_focu
     } else {
         Stroke::new(1.0, border_subtle())
     };
-    p.rect_filled(rect, CONTROL_RADIUS + 1.0, fill);
-    p.rect_stroke(rect, CONTROL_RADIUS + 1.0, stroke, egui::StrokeKind::Inside);
+    p.rect_filled(rect, 12.0, fill);
+    p.rect_stroke(rect, 12.0, stroke, egui::StrokeKind::Inside);
     if has_focus {
         p.rect_stroke(
             rect.expand(1.5),
-            CONTROL_RADIUS + 2.0,
+            CONTROL_RADIUS + 5.0,
             Stroke::new(1.5, crate::theme::border_focus()),
             egui::StrokeKind::Outside,
         );
@@ -54,112 +54,126 @@ fn tile_frame(ui: &egui::Ui, rect: Rect, selected: bool, hovered: bool, has_focu
 
 pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -> bool {
     let items = [
-        (DisplayMode::Classic, "Classic", "Centered lines"),
-        (DisplayMode::Edit, "Edit", "Stacked hero"),
-        (DisplayMode::Typewriter, "Typewriter", "Typed lines"),
+        (
+            DisplayMode::Classic,
+            "Classic",
+            "Single clean subtitle line",
+        ),
+        (DisplayMode::Edit, "Edit", "Expressive stacked typography"),
+        (
+            DisplayMode::Typewriter,
+            "Typewriter",
+            "Character reveal cursor",
+        ),
     ];
-    let gap = 8.0;
+    let gap = 10.0;
     let avail = ui.available_width();
-    let card_w = ((avail - gap * 2.0) / 3.0).max(96.0);
+    let card_w = ((avail - gap * 2.0) / 3.0).max(150.0);
     let mut changed = false;
 
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
         for (mode, title, desc) in items {
             let selected = *current == mode;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 92.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 114.0), Sense::click());
             tile_frame(ui, rect, selected, resp.hovered(), resp.has_focus());
 
             let stage = Rect::from_min_size(
-                Pos2::new(rect.left() + 6.0, rect.top() + 6.0),
-                Vec2::new(rect.width() - 12.0, 48.0),
+                Pos2::new(rect.left() + 12.0, rect.top() + 12.0),
+                Vec2::new(rect.width() - 24.0, 56.0),
             );
             let p = ui.painter();
-            p.rect_filled(stage, 6.0, stage_dark());
+            p.rect_filled(stage, 8.0, stage_dark());
             p.rect_stroke(
                 stage,
-                6.0,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 18)),
+                8.0,
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 16)),
                 egui::StrokeKind::Inside,
             );
 
             let acc = accent();
-            let dim = Color32::from_rgba_unmultiplied(255, 255, 255, 76);
-            let bright = Color32::from_rgba_unmultiplied(255, 255, 255, 238);
-            let cx = stage.center().x;
+            let dim = Color32::from_rgba_unmultiplied(255, 255, 255, 64);
+            let bright = Color32::from_rgba_unmultiplied(255, 255, 255, 240);
+            let inner_w = stage.width() - 20.0;
+            let lx = stage.left() + 10.0;
             let cy = stage.center().y;
             match mode {
                 DisplayMode::Classic => {
                     p.rect_filled(
-                        Rect::from_center_size(Pos2::new(cx, cy - 10.0), Vec2::new(34.0, 3.0)),
-                        1.5,
-                        dim,
-                    );
-                    p.rect_filled(
-                        Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(50.0, 5.0)),
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy - 7.5),
+                            Vec2::new(inner_w * 0.45, 5.0),
+                        ),
                         2.5,
-                        if selected { acc } else { bright },
+                        dim,
                     );
                     p.rect_filled(
-                        Rect::from_center_size(Pos2::new(cx, cy + 10.0), Vec2::new(30.0, 3.0)),
-                        1.5,
-                        dim,
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy + 1.5),
+                            Vec2::new(inner_w * 0.82, 7.0),
+                        ),
+                        3.5,
+                        bright,
                     );
                 }
                 DisplayMode::Edit => {
-                    let s0 = Pos2::new(stage.left() + 14.0, cy - 9.0);
-                    let s1 = Pos2::new(stage.left() + 12.0, cy + 1.0);
-                    let s2 = Pos2::new(stage.left() + 16.0, cy + 11.0);
-                    p.line_segment(
-                        [s0, Pos2::new(s0.x + 28.0, s0.y - 3.0)],
-                        Stroke::new(3.0, dim),
-                    );
-                    p.line_segment(
-                        [s1, Pos2::new(s1.x + 56.0, s1.y - 5.5)],
-                        Stroke::new(5.5, if selected { acc } else { bright }),
-                    );
-                    p.line_segment(
-                        [s2, Pos2::new(s2.x + 36.0, s2.y - 3.5)],
-                        Stroke::new(3.0, Color32::from_rgba_unmultiplied(255, 255, 255, 130)),
-                    );
-                }
-                DisplayMode::Typewriter => {
-                    let lx = stage.left() + 14.0;
                     p.rect_filled(
-                        Rect::from_min_size(Pos2::new(lx, cy - 7.0), Vec2::new(40.0, 4.5)),
-                        2.0,
-                        bright,
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy - 13.5),
+                            Vec2::new(inner_w * 0.40, 5.0),
+                        ),
+                        2.5,
+                        dim,
                     );
                     p.rect_filled(
-                        Rect::from_min_size(Pos2::new(lx + 43.0, cy - 9.0), Vec2::new(2.0, 8.5)),
-                        1.0,
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy - 5.0),
+                            Vec2::new(inner_w * 0.92, 11.0),
+                        ),
+                        3.5,
                         acc,
                     );
                     p.rect_filled(
-                        Rect::from_min_size(Pos2::new(lx, cy + 4.0), Vec2::new(26.0, 3.0)),
-                        1.5,
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy + 9.5),
+                            Vec2::new(inner_w * 0.58, 5.0),
+                        ),
+                        2.5,
                         dim,
+                    );
+                }
+                DisplayMode::Typewriter => {
+                    p.rect_filled(
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy - 6.0),
+                            Vec2::new(inner_w * 0.68, 7.0),
+                        ),
+                        3.5,
+                        bright,
+                    );
+                    p.rect_filled(
+                        Rect::from_min_size(
+                            Pos2::new(lx, cy + 4.5),
+                            Vec2::new(inner_w * 0.18, 3.0),
+                        ),
+                        1.5,
+                        acc,
                     );
                 }
             }
 
-            let title_col = if selected {
-                text_primary()
-            } else {
-                mix_color(text_primary(), text_muted(), 0.15)
-            };
             p.text(
-                Pos2::new(rect.left() + 8.0, stage.bottom() + 7.0),
+                Pos2::new(rect.left() + 12.0, stage.bottom() + 9.0),
                 egui::Align2::LEFT_TOP,
                 title,
-                egui::FontId::new(11.5, egui::FontFamily::Name("bold".into())),
-                title_col,
+                egui::FontId::new(12.5, egui::FontFamily::Name("bold".into())),
+                text_primary(),
             );
             p.text(
-                Pos2::new(rect.left() + 8.0, stage.bottom() + 22.0),
+                Pos2::new(rect.left() + 12.0, stage.bottom() + 26.0),
                 egui::Align2::LEFT_TOP,
                 desc,
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(11.0),
                 text_muted(),
             );
 
@@ -197,59 +211,84 @@ fn draw_kashi_star(
 
 pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeStyle) -> bool {
     let items = [
-        (InterludeStyle::Dots, "Dots"),
-        (InterludeStyle::CountdownRing, "Ring"),
-        (InterludeStyle::Waveform, "Wave"),
-        (InterludeStyle::Spectrum, "Spectrum"),
-        (InterludeStyle::Spark, "Spark"),
+        (InterludeStyle::Dots, "Dots", "3 pulsing dots"),
+        (InterludeStyle::CountdownRing, "Ring", "Countdown arc + dot"),
+        (InterludeStyle::Waveform, "Wave", "Dual sine wave"),
+        (InterludeStyle::Spectrum, "Spectrum", "7 balanced bars"),
+        (InterludeStyle::Spark, "Spark", "Kashi star + orbit"),
     ];
-    let gap = 6.0;
+    let gap = 8.0;
     let avail = ui.available_width();
-    let card_w = ((avail - gap * 4.0) / 5.0).max(66.0);
+    let cols = if avail >= 480.0 { 5 } else { 3 };
+    let card_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(88.0);
     let mut changed = false;
 
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-        for (style, label) in items {
+        for (style, label, desc) in items {
             let selected = *current == style;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 68.0), Sense::click());
-            tile_frame(ui, rect, selected, resp.hovered(), resp.has_focus());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 96.0), Sense::click());
+            let p = ui.painter();
+            let acc = accent();
+            let base_bg = mix_color(surface_elevated(), crate::theme::bg_base(), 0.45);
+            let fill = if selected {
+                mix_color(surface_elevated(), acc, if is_dark() { 0.14 } else { 0.08 })
+            } else if resp.hovered() {
+                surface_elevated()
+            } else {
+                base_bg
+            };
+            let stroke = if selected {
+                Stroke::new(1.5, acc)
+            } else if resp.hovered() {
+                Stroke::new(1.0, border_hover())
+            } else {
+                Stroke::new(1.0, border_subtle())
+            };
+            p.rect_filled(rect, 10.0, fill);
+            p.rect_stroke(rect, 10.0, stroke, egui::StrokeKind::Inside);
 
             let stage = Rect::from_min_size(
-                Pos2::new(rect.left() + 5.0, rect.top() + 5.0),
-                Vec2::new(rect.width() - 10.0, 38.0),
+                Pos2::new(rect.left() + 8.0, rect.top() + 8.0),
+                Vec2::new(rect.width() - 16.0, 48.0),
             );
-            let p = ui.painter();
-            p.rect_filled(stage, 5.5, stage_dark());
+            p.rect_filled(stage, 7.0, stage_dark());
             p.rect_stroke(
                 stage,
-                5.5,
+                7.0,
                 Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 16)),
                 egui::StrokeKind::Inside,
             );
 
-            let c0 = accent();
-            let c1 = mix_color(c0, Color32::WHITE, 0.34);
-            let c2 = mix_color(accent_2(), c0, 0.65);
+            let c0 = acc;
+            let c1 = mix_color(c0, Color32::WHITE, 0.44);
+            let c2 = Color32::WHITE;
             let cx = stage.center().x;
             let cy = stage.center().y;
 
             match style {
                 InterludeStyle::Dots => {
+                    let step = 20.0_f32.min(stage.width() * 0.24);
+                    let lifts = [-2.0_f32, -0.5, 1.0];
+                    let radii = [6.0_f32, 5.4, 4.6];
+                    let alphas = [242u8, 182, 114];
                     let cols = [c0, c1, c2];
-                    let step = 12.0_f32.min(stage.width() * 0.24);
-                    let lifts = [0.0, -3.2, -1.2];
-                    let radii = [3.6, 4.4, 3.8];
-                    for (k, col) in cols.iter().enumerate() {
+                    for k in 0..3 {
                         let x = cx + (k as f32 - 1.0) * step;
-                        p.circle_filled(Pos2::new(x, cy + lifts[k] + 1.0), radii[k], *col);
+                        let col = Color32::from_rgba_unmultiplied(
+                            cols[k].r(),
+                            cols[k].g(),
+                            cols[k].b(),
+                            alphas[k],
+                        );
+                        p.circle_filled(Pos2::new(x, cy + lifts[k]), radii[k], col);
                     }
                 }
                 InterludeStyle::CountdownRing => {
-                    let r = 10.5;
-                    let track_col = Color32::from_rgba_unmultiplied(c0.r(), c0.g(), c0.b(), 64);
-                    p.circle_stroke(Pos2::new(cx, cy), r, Stroke::new(2.4, track_col));
-                    let segs = 24usize;
+                    let r = 13.5;
+                    let track_col = Color32::from_rgba_unmultiplied(c0.r(), c0.g(), c0.b(), 62);
+                    p.circle_stroke(Pos2::new(cx, cy), r, Stroke::new(3.0, track_col));
+                    let segs = 28usize;
                     let sweep = 0.68 * TAU;
                     let pts: Vec<Pos2> = (0..=segs)
                         .map(|i| {
@@ -257,12 +296,16 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
                             Pos2::new(cx + a.cos() * r, cy + a.sin() * r)
                         })
                         .collect();
-                    p.add(egui::Shape::line(pts, Stroke::new(2.4, c0)));
-                    p.circle_filled(Pos2::new(cx, cy), 2.8, c1);
+                    p.add(egui::Shape::line(pts, Stroke::new(3.0, c0)));
+                    p.circle_filled(
+                        Pos2::new(cx, cy),
+                        3.6,
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 210),
+                    );
                 }
                 InterludeStyle::Waveform => {
-                    let hw = (stage.width() * 0.37).min(24.0);
-                    let steps = 28usize;
+                    let hw = (stage.width() * 0.37).min(38.0);
+                    let steps = 32usize;
                     let make_wave = |freq: f32, ph: f32, amp: f32| -> Vec<Pos2> {
                         (0..=steps)
                             .map(|i| {
@@ -274,21 +317,21 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
                             })
                             .collect()
                     };
-                    let halo = Color32::from_rgba_unmultiplied(c1.r(), c1.g(), c1.b(), 105);
+                    let halo = Color32::from_rgba_unmultiplied(c1.r(), c1.g(), c1.b(), 108);
                     p.add(egui::Shape::line(
-                        make_wave(1.6, 1.1, 6.2),
-                        Stroke::new(3.4, halo),
+                        make_wave(1.6, 1.1, 7.6),
+                        Stroke::new(4.6, halo),
                     ));
                     p.add(egui::Shape::line(
-                        make_wave(2.0, 0.0, 8.6),
-                        Stroke::new(1.8, c0),
+                        make_wave(2.0, 0.0, 10.2),
+                        Stroke::new(2.5, c0),
                     ));
                 }
                 InterludeStyle::Spectrum => {
                     let bars = 7usize;
-                    let gap_b = 5.4_f32.min(stage.width() * 0.11);
+                    let gap_b = 8.4_f32.min(stage.width() * 0.11);
                     let total_w = gap_b * (bars - 1) as f32;
-                    let levels = [0.38_f32, 0.68, 0.92, 1.0, 0.76, 0.56, 0.34];
+                    let levels = [0.46_f32, 0.62, 0.78, 1.0, 0.96, 0.70, 0.40];
                     for (i, lvl) in levels.iter().enumerate() {
                         let u = i as f32 / (bars - 1) as f32;
                         let col = if u < 0.5 {
@@ -297,50 +340,46 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
                             mix_color(c1, c2, (u - 0.5) * 2.0)
                         };
                         let x = cx - total_w * 0.5 + i as f32 * gap_b;
-                        let hh = 9.8 * lvl;
+                        let hh = 11.2 * lvl;
                         p.line_segment(
                             [Pos2::new(x, cy - hh), Pos2::new(x, cy + hh)],
-                            Stroke::new(2.5, col),
+                            Stroke::new(3.6, col),
                         );
                     }
                 }
                 InterludeStyle::Spark => {
-                    let halo = Color32::from_rgba_unmultiplied(c1.r(), c1.g(), c1.b(), 72);
-                    draw_kashi_star(p, cx, cy, 11.2, halo, None);
-                    draw_kashi_star(p, cx, cy, 8.8, c0, None);
+                    let halo = Color32::from_rgba_unmultiplied(c1.r(), c1.g(), c1.b(), 76);
+                    draw_kashi_star(p, cx + 1.0, cy, 13.6, halo, None);
+                    draw_kashi_star(p, cx + 1.0, cy, 10.8, c0, None);
                     draw_kashi_star(
                         p,
-                        cx,
+                        cx + 1.0,
                         cy,
-                        5.4,
+                        6.8,
                         Color32::TRANSPARENT,
                         Some(Stroke::new(
-                            0.9,
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 130),
+                            1.0,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 118),
                         )),
                     );
-                    draw_kashi_star(p, cx + 13.0, cy - 5.5, 2.6, c1, None);
-                    draw_kashi_star(p, cx - 13.0, cy + 5.5, 2.4, c2, None);
+                    draw_kashi_star(p, cx + 18.0, cy + 2.0, 3.6, c1, None);
+                    draw_kashi_star(p, cx - 19.0, cy - 5.0, 3.4, c2, None);
                 }
             }
 
             p.text(
-                Pos2::new(rect.center().x, stage.bottom() + 6.0),
-                egui::Align2::CENTER_TOP,
+                Pos2::new(rect.left() + 9.0, stage.bottom() + 6.0),
+                egui::Align2::LEFT_TOP,
                 label,
-                egui::FontId::new(
-                    10.5,
-                    if selected {
-                        egui::FontFamily::Name("bold".into())
-                    } else {
-                        egui::FontFamily::Proportional
-                    },
-                ),
-                if selected {
-                    text_primary()
-                } else {
-                    text_muted()
-                },
+                egui::FontId::new(11.5, egui::FontFamily::Name("bold".into())),
+                text_primary(),
+            );
+            p.text(
+                Pos2::new(rect.left() + 9.0, stage.bottom() + 20.0),
+                egui::Align2::LEFT_TOP,
+                desc,
+                egui::FontId::proportional(10.0),
+                text_muted(),
             );
 
             if resp
@@ -353,5 +392,6 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
             }
         }
     });
+    let _ = accent_2();
     changed
 }

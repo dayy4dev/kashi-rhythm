@@ -8,6 +8,14 @@ use crate::theme::{
     accent, accent_2, is_dark, mix_color, surface_elevated, text_muted, text_primary,
 };
 
+pub(crate) fn load_ss_cover_wash(
+    ctx: &egui::Context,
+    cover_bytes: Option<&[u8]>,
+    cover_rev: u64,
+) -> Option<TextureHandle> {
+    load_ss_tile_cache(ctx, cover_bytes, cover_rev).blurred_tex
+}
+
 #[derive(Clone)]
 struct SsTileCache {
     cover_rev: u64,
@@ -289,45 +297,60 @@ pub(crate) fn screensaver_bg_tiles(
                 }
             }
 
-            let dim_line = Color32::from_rgba_unmultiplied(255, 255, 255, 84);
-            let act_line = Color32::from_rgba_unmultiplied(255, 255, 255, 230);
+            let dim_line = Color32::from_rgba_unmultiplied(255, 255, 255, 96);
+            let act_line = Color32::from_rgba_unmultiplied(255, 255, 255, 244);
+            let next_line = Color32::from_rgba_unmultiplied(255, 255, 255, 134);
+            let now_txt = title
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(18).collect::<String>())
+                .unwrap_or_else(|| "Till I'm in the grave".to_owned());
             if mode == ScreensaverBgMode::Vinyl {
-                let lx = stage.left() + stage.width() * 0.54;
-                let max_lw = (stage.right() - lx - 10.0).max(18.0);
+                let lx = stage.left() + stage.width() * 0.53;
                 let cy = stage.center().y;
-                clip.rect_filled(
-                    Rect::from_min_size(Pos2::new(lx, cy - 8.5), Vec2::new(max_lw * 0.68, 2.5)),
-                    1.2,
+                clip.text(
+                    Pos2::new(lx, cy - 10.0),
+                    egui::Align2::LEFT_CENTER,
+                    "Hold this line",
+                    egui::FontId::proportional(6.5),
                     dim_line,
                 );
-                clip.rect_filled(
-                    Rect::from_min_size(Pos2::new(lx, cy - 1.5), Vec2::new(max_lw * 0.96, 3.6)),
-                    1.8,
+                clip.text(
+                    Pos2::new(lx, cy),
+                    egui::Align2::LEFT_CENTER,
+                    now_txt,
+                    egui::FontId::new(8.2, egui::FontFamily::Name("bold".into())),
                     act_line,
                 );
-                clip.rect_filled(
-                    Rect::from_min_size(Pos2::new(lx, cy + 6.5), Vec2::new(max_lw * 0.74, 2.5)),
-                    1.2,
-                    dim_line,
+                clip.text(
+                    Pos2::new(lx, cy + 10.0),
+                    egui::Align2::LEFT_CENTER,
+                    "Into the quiet night",
+                    egui::FontId::proportional(6.5),
+                    next_line,
                 );
             } else {
                 let cx = stage.center().x;
                 let cy = stage.center().y;
-                let lw = stage.width() * 0.54;
-                clip.rect_filled(
-                    Rect::from_center_size(Pos2::new(cx, cy - 8.0), Vec2::new(lw * 0.7, 2.4)),
-                    1.2,
+                clip.text(
+                    Pos2::new(cx, cy - 10.0),
+                    egui::Align2::CENTER_CENTER,
+                    "Hold this line",
+                    egui::FontId::proportional(6.5),
                     dim_line,
                 );
-                clip.rect_filled(
-                    Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(lw, 3.6)),
-                    1.8,
+                clip.text(
+                    Pos2::new(cx, cy),
+                    egui::Align2::CENTER_CENTER,
+                    now_txt,
+                    egui::FontId::new(8.2, egui::FontFamily::Name("bold".into())),
                     act_line,
                 );
-                clip.rect_filled(
-                    Rect::from_center_size(Pos2::new(cx, cy + 8.0), Vec2::new(lw * 0.6, 2.4)),
-                    1.2,
-                    dim_line,
+                clip.text(
+                    Pos2::new(cx, cy + 10.0),
+                    egui::Align2::CENTER_CENTER,
+                    "Into the quiet night",
+                    egui::FontId::proportional(6.5),
+                    next_line,
                 );
             }
 

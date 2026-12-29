@@ -22,9 +22,10 @@ use kr_core::ipc::{default_data_dir, send_preview_signal};
 use kr_core::presets::PresetStore;
 
 use crate::theme::{
-    CONTROL_RADIUS, SIDEBAR_WIDTH, accent, accent_btn, accent_button, apply_theme, apply_visuals,
-    bg_base, border_focus, border_subtle, danger_text, draw_app_icon, draw_nav_icon, ghost_button,
-    hairline, is_dark, nav_active_bg, nav_hover, section_card, status_err_dot, status_ok_dot,
+    SIDEBAR_WIDTH, accent, accent_btn, accent_button, apply_theme, apply_visuals, bg_base,
+    border_focus, border_subtle, card_row, danger_ghost_button, danger_text, draw_app_icon,
+    draw_nav_icon, ghost_button, group_card, group_card_pad, hairline, is_dark, nav_active_bg,
+    nav_hover, section_card, section_label, section_label_with, status_err_dot, status_ok_dot,
     status_warn_dot, surface_sidebar, text_muted, text_primary, text_secondary,
 };
 
@@ -113,6 +114,7 @@ pub(crate) struct SettingsApp {
     now_playing: now_playing::NowPlayingCard,
     notch_preview: preview::LiveNotchPreview,
     text_fx_preview: preview::LiveTextFxPreview,
+    pub(crate) fx_stage_bg: u8,
     pub(crate) confirm_action: Option<ConfirmAction>,
     pub(crate) tab: Tab,
     pub(crate) dirty_since: Option<Instant>,
@@ -195,6 +197,7 @@ impl SettingsApp {
             now_playing,
             notch_preview: preview::LiveNotchPreview::new(),
             text_fx_preview: preview::LiveTextFxPreview::new(),
+            fx_stage_bg: 0,
             confirm_action: None,
             tab: Tab::General,
             dirty_since: None,
@@ -378,28 +381,30 @@ impl eframe::App for SettingsApp {
                     .inner_margin(egui::Margin {
                         left: 12,
                         right: 12,
-                        top: 18,
+                        top: 14,
                         bottom: 12,
                     }),
             )
             .show(ui, |ui| {
-                let panel_rect = ui.max_rect().expand2(egui::vec2(12.0, 18.0));
+                let content_rect = ui.ctx().content_rect();
+                let side_right = ui.max_rect().right() + 12.0 - 0.5;
                 ui.painter().line_segment(
                     [
-                        egui::pos2(panel_rect.right() - 0.5, panel_rect.top()),
-                        egui::pos2(panel_rect.right() - 0.5, panel_rect.bottom()),
+                        egui::pos2(side_right, content_rect.top()),
+                        egui::pos2(side_right, content_rect.bottom()),
                     ],
                     egui::Stroke::new(1.0, border_subtle()),
                 );
 
                 let brand_resp = ui.horizontal(|ui| {
-                    draw_app_icon(ui, 26.0);
+                    ui.add_space(4.0);
+                    draw_app_icon(ui, 28.0);
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
                             egui::RichText::new("Kashi Rhythm")
-                                .size(13.0)
+                                .size(13.5)
                                 .strong()
                                 .color(text_primary()),
                         );
@@ -419,123 +424,125 @@ impl eframe::App for SettingsApp {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
 
-                ui.add_space(16.0);
-
-                let groups: &[(&str, &[Tab])] = &[
-                    (
-                        "Appearance",
-                        &[Tab::General, Tab::TextFx, Tab::Language, Tab::CoverCard],
-                    ),
-                    (
-                        "Playback",
-                        &[Tab::ScreenSaver, Tab::Sources, Tab::Integrations],
-                    ),
-                    ("System", &[Tab::Zones, Tab::CyberLogs]),
-                ];
-                for &(group_name, group_tabs) in groups {
-                    ui.horizontal(|ui| {
-                        ui.add_space(10.0);
-                        ui.label(
-                            egui::RichText::new(group_name)
-                                .size(11.0)
-                                .strong()
-                                .color(text_muted()),
-                        );
-                    });
-                    ui.add_space(4.0);
-                    for &tab in group_tabs {
-                        let active = self.tab == tab;
-                        let label = self.tab_title(tab);
-                        let desired = egui::vec2(ui.available_width(), 34.0);
-                        let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
-                        let activated = resp.clicked()
-                            || (resp.has_focus()
-                                && ui.input(|i| {
-                                    i.key_pressed(egui::Key::Enter)
-                                        || i.key_pressed(egui::Key::Space)
-                                }));
-                        let p = ui.painter();
-                        if active {
-                            p.rect_filled(rect, CONTROL_RADIUS, nav_active_bg());
-                        } else if resp.hovered() {
-                            p.rect_filled(rect, CONTROL_RADIUS, nav_hover());
-                        }
-                        if resp.has_focus() {
-                            p.rect_stroke(
-                                rect,
-                                CONTROL_RADIUS,
-                                egui::Stroke::new(1.5, border_focus()),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                        let icon_rect = egui::Rect::from_center_size(
-                            egui::pos2(rect.left() + 18.0, rect.center().y),
-                            egui::vec2(24.0, 24.0),
-                        );
-                        let (icon_bg, icon_fg) = if active {
-                            let a = if is_dark() { accent() } else { accent_btn() };
-                            let bg = egui::Color32::from_rgba_unmultiplied(
-                                a.r(),
-                                a.g(),
-                                a.b(),
-                                if is_dark() { 42 } else { 30 },
-                            );
-                            (bg, a)
-                        } else if resp.hovered() {
-                            (nav_active_bg(), text_primary())
-                        } else {
-                            (egui::Color32::TRANSPARENT, text_muted())
-                        };
-                        p.rect_filled(icon_rect, 6.0, icon_bg);
-                        draw_nav_icon(p, icon_rect.center(), tab.icon_idx(), icon_fg);
-
-                        let fg = if active || resp.hovered() {
-                            text_primary()
-                        } else {
-                            text_secondary()
-                        };
-                        let font = if active {
-                            egui::FontId::new(13.0, egui::FontFamily::Name("bold".into()))
-                        } else {
-                            egui::FontId::proportional(13.0)
-                        };
-                        p.text(
-                            egui::pos2(rect.left() + 38.0, rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            label,
-                            font,
-                            fg,
-                        );
-                        let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if activated {
-                            self.tab = tab;
-                        }
-                        ui.add_space(2.0);
-                    }
-                    ui.add_space(10.0);
-                }
+                ui.add_space(12.0);
 
                 let card_h_id = egui::Id::unique("kr_np_card_height");
                 let prev_h = ui
                     .ctx()
                     .data(|d| d.get_temp::<f32>(card_h_id))
-                    .unwrap_or(92.0);
-                let prev_spacing = ui.spacing().item_spacing.y;
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let remaining = (ui.available_height() - prev_h).max(12.0);
-                ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), remaining),
-                    egui::Sense::hover(),
-                );
-                let np_start_y = ui.cursor().min.y;
-                if let Some((msg, err)) = self.now_playing.show(ui, &self.data_dir) {
+                    .unwrap_or(106.0);
+                let nav_max_h = (ui.available_height() - prev_h - 10.0).max(120.0);
+
+                egui::ScrollArea::vertical()
+                    .id_salt("kr_nav_scroll")
+                    .max_height(nav_max_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let groups: &[(&str, &[Tab])] = &[
+                            (
+                                "Appearance",
+                                &[Tab::General, Tab::TextFx, Tab::Language, Tab::CoverCard],
+                            ),
+                            (
+                                "Playback",
+                                &[Tab::ScreenSaver, Tab::Sources, Tab::Integrations],
+                            ),
+                            ("System", &[Tab::Zones, Tab::CyberLogs]),
+                        ];
+                        for &(group_name, group_tabs) in groups {
+                            ui.horizontal(|ui| {
+                                ui.add_space(10.0);
+                                ui.label(
+                                    egui::RichText::new(group_name)
+                                        .size(11.0)
+                                        .strong()
+                                        .color(text_muted()),
+                                );
+                            });
+                            ui.add_space(3.0);
+                            for &tab in group_tabs {
+                                let active = self.tab == tab;
+                                let label = self.tab_title(tab);
+                                let desired = egui::vec2(ui.available_width(), 32.0);
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(desired, egui::Sense::click());
+                                let activated = resp.clicked()
+                                    || (resp.has_focus()
+                                        && ui.input(|i| {
+                                            i.key_pressed(egui::Key::Enter)
+                                                || i.key_pressed(egui::Key::Space)
+                                        }));
+                                let p = ui.painter();
+                                if active {
+                                    p.rect_filled(rect, 9.0, nav_active_bg());
+                                } else if resp.hovered() {
+                                    p.rect_filled(rect, 9.0, nav_hover());
+                                }
+                                if resp.has_focus() {
+                                    p.rect_stroke(
+                                        rect,
+                                        9.0,
+                                        egui::Stroke::new(1.5, border_focus()),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                                let icon_rect = egui::Rect::from_center_size(
+                                    egui::pos2(rect.left() + 19.0, rect.center().y),
+                                    egui::vec2(24.0, 24.0),
+                                );
+                                let (icon_bg, icon_fg) = if active {
+                                    let a = if is_dark() { accent() } else { accent_btn() };
+                                    let bg = egui::Color32::from_rgba_unmultiplied(
+                                        a.r(),
+                                        a.g(),
+                                        a.b(),
+                                        if is_dark() { 42 } else { 30 },
+                                    );
+                                    (bg, a)
+                                } else if resp.hovered() {
+                                    (nav_active_bg(), text_primary())
+                                } else {
+                                    (egui::Color32::TRANSPARENT, text_muted())
+                                };
+                                p.rect_filled(icon_rect, 7.0, icon_bg);
+                                draw_nav_icon(p, icon_rect.center(), tab.icon_idx(), icon_fg);
+
+                                let fg = if active || resp.hovered() {
+                                    text_primary()
+                                } else {
+                                    text_secondary()
+                                };
+                                let font = if active {
+                                    egui::FontId::new(13.0, egui::FontFamily::Name("bold".into()))
+                                } else {
+                                    egui::FontId::proportional(13.0)
+                                };
+                                p.text(
+                                    egui::pos2(rect.left() + 39.0, rect.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    label,
+                                    font,
+                                    fg,
+                                );
+                                let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if activated {
+                                    self.tab = tab;
+                                }
+                                ui.add_space(2.0);
+                            }
+                            ui.add_space(8.0);
+                        }
+                    });
+
+                ui.add_space(10.0);
+                let (np_fb, measured_h) = self.now_playing.show(ui, &self.data_dir);
+                if let Some((msg, err)) = np_fb {
                     self.status = msg;
                     self.status_error = err;
                 }
-                let measured_h = (ui.cursor().min.y - np_start_y).clamp(60.0, 140.0);
-                ui.spacing_mut().item_spacing.y = prev_spacing;
-                if (measured_h - prev_h).abs() > 0.5 {
-                    ui.ctx().data_mut(|d| d.insert_temp(card_h_id, measured_h));
+                let clamped_h = measured_h.clamp(80.0, 140.0);
+                if (clamped_h - prev_h).abs() > 0.5 {
+                    ui.ctx().data_mut(|d| d.insert_temp(card_h_id, clamped_h));
                     ui.ctx().request_repaint();
                 }
             });
@@ -611,7 +618,7 @@ impl eframe::App for SettingsApp {
                     } else {
                         28.0_f32
                     };
-                    let max_w = 1040.0_f32;
+                    let max_w = 920.0_f32;
                     let full_w = ui.available_width();
                     ui.set_min_width(full_w);
                     let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
@@ -628,14 +635,14 @@ impl eframe::App for SettingsApp {
                                 ui.add_space(22.0);
                                 ui.label(
                                     egui::RichText::new(self.tab_title(self.tab))
-                                        .size(22.0)
+                                        .size(26.0)
                                         .strong()
                                         .color(text_primary()),
                                 );
                                 ui.add_space(3.0);
                                 ui.label(
                                     egui::RichText::new(self.tab.subtitle())
-                                        .size(12.5)
+                                        .size(13.0)
                                         .color(text_muted()),
                                 );
                                 ui.add_space(18.0);
@@ -677,7 +684,8 @@ impl eframe::App for SettingsApp {
                                     Tab::CyberLogs => {
                                         let mut changed = false;
                                         let mut feedback = None;
-                                        section_card(ui, "Updates", |ui| {
+                                        section_label(ui, "Updates", None);
+                                        group_card_pad(ui, |ui| {
                                             let res = self
                                                 .updates
                                                 .show(ui, &mut self.cfg.auto_update_check);
@@ -691,20 +699,43 @@ impl eframe::App for SettingsApp {
                                             self.status = msg;
                                             self.status_error = err;
                                         }
-                                        ui.add_space(14.0);
-                                        section_card(ui, tr.logs_title, |ui| {
-                                            let (msg, clear_req) =
-                                                self.logs_panel.show(ui, &self.data_dir);
-                                            if let Some((text, err)) = msg {
-                                                self.status = text;
-                                                self.status_error = err;
+                                        ui.add_space(18.0);
+                                        let mut log_refresh = false;
+                                        let mut log_copy = false;
+                                        let mut log_clear = false;
+                                        section_label_with(ui, tr.logs_title, |ui| {
+                                            if crate::theme::danger_ghost_button_sm(ui, "Clear Log")
+                                                .clicked()
+                                            {
+                                                log_clear = true;
                                             }
-                                            if clear_req {
-                                                self.confirm_action =
-                                                    Some(ConfirmAction::ClearLogs);
+                                            if crate::theme::ghost_button_sm(ui, "Copy Log Path")
+                                                .clicked()
+                                            {
+                                                log_copy = true;
+                                            }
+                                            if crate::theme::ghost_button_sm(ui, "Refresh")
+                                                .clicked()
+                                            {
+                                                log_refresh = true;
                                             }
                                         });
-                                        ui.add_space(14.0);
+                                        if log_refresh {
+                                            self.logs_panel.refresh_logs(&self.data_dir);
+                                        }
+                                        if log_copy {
+                                            let p = kr_core::logs::log_path(&self.data_dir);
+                                            ui.ctx().copy_text(p.display().to_string());
+                                            self.status = "Log path copied".to_owned();
+                                            self.status_error = false;
+                                        }
+                                        if log_clear {
+                                            self.confirm_action = Some(ConfirmAction::ClearLogs);
+                                        }
+                                        group_card_pad(ui, |ui| {
+                                            self.logs_panel.show_body(ui, &self.data_dir);
+                                        });
+                                        ui.add_space(18.0);
                                         let cache_dir = self.data_dir.join("cache");
                                         let cache_id = egui::Id::unique("kr_cache_stats");
                                         let (cached_count, cached_bytes) = ui
@@ -724,43 +755,38 @@ impl eframe::App for SettingsApp {
                                                 });
                                                 (c, b)
                                             });
-                                        crate::theme::section_card_with_desc(
-                                            ui,
-                                            "Lyrics Cache",
-                                            Some(
-                                                "Delete all cached lyrics and translations so tracks are fetched fresh next time they play.",
-                                            ),
-                                            |ui| {
-                                                let size_kb = cached_bytes as f64 / 1024.0;
-                                                let summary = if cached_count == 0 {
-                                                    "Cache is empty.".to_owned()
-                                                } else {
-                                                    format!(
-                                                        "{cached_count} cached track(s) ({size_kb:.1} KB)"
-                                                    )
-                                                };
-                                                ui.label(
-                                                    egui::RichText::new(summary)
-                                                        .size(11.5)
-                                                        .color(text_muted()),
-                                                );
-                                                ui.add_space(10.0);
-                                                if ui
-                                                    .add_enabled_ui(cached_count > 0, |ui| {
-                                                        crate::theme::danger_ghost_button(
-                                                            ui,
-                                                            "Clear Lyrics Cache",
-                                                        )
-                                                    })
-                                                    .inner
-                                                    .clicked()
-                                                {
-                                                    self.confirm_action =
-                                                        Some(ConfirmAction::ClearLyricsCache);
-                                                }
-                                            },
-                                        );
-                                        ui.add_space(14.0);
+                                        section_label(ui, "Lyrics Cache", None);
+                                        let size_kb = cached_bytes as f64 / 1024.0;
+                                        let summary = if cached_count == 0 {
+                                            "Tracks are fetched fresh next time they play. Cache is empty.".to_owned()
+                                        } else {
+                                            format!(
+                                                "Tracks are fetched fresh next time they play. {cached_count} cached track(s) ({size_kb:.1} KB)"
+                                            )
+                                        };
+                                        group_card(ui, |ui| {
+                                            card_row(
+                                                ui,
+                                                "Delete all cached lyrics and translations",
+                                                Some(&summary),
+                                                |ui| {
+                                                    if ui
+                                                        .add_enabled_ui(cached_count > 0, |ui| {
+                                                            danger_ghost_button(
+                                                                ui,
+                                                                "Clear Lyrics Cache",
+                                                            )
+                                                        })
+                                                        .inner
+                                                        .clicked()
+                                                    {
+                                                        self.confirm_action =
+                                                            Some(ConfirmAction::ClearLyricsCache);
+                                                    }
+                                                },
+                                            );
+                                        });
+                                        ui.add_space(18.0);
                                         self.uninstall.show_card(ui);
                                     }
                                 }
@@ -811,7 +837,7 @@ pub fn run_settings_panel() -> i32 {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Kashi Rhythm Settings")
         .with_decorations(false)
-        .with_inner_size([1040.0, 700.0])
+        .with_inner_size([1100.0, 700.0])
         .with_min_inner_size([980.0, 640.0]);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));

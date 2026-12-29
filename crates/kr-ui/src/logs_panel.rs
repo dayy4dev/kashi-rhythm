@@ -2,9 +2,7 @@ use std::path::Path;
 
 use kr_core::logs::{cache_file_count, clear_logs, log_path, log_size_bytes, read_tail};
 
-use crate::theme::{
-    border_subtle, danger_ghost_button_sm, field_bg, ghost_button_sm, text_muted, text_secondary,
-};
+use crate::theme::{border_subtle, field_bg, text_muted, text_secondary};
 
 #[derive(Default)]
 pub struct LogsPanelState {
@@ -27,30 +25,13 @@ impl LogsPanelState {
         self.refresh_logs(data_dir);
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, data_dir: &Path) -> (Option<(String, bool)>, bool) {
+    pub fn show_body(&mut self, ui: &mut egui::Ui, data_dir: &Path) {
         if !self.initialized {
             self.refresh_logs(data_dir);
         }
-        let mut msg = None;
-        let mut clear_requested = false;
         let path = log_path(data_dir);
         let kb = self.log_bytes as f64 / 1024.0;
 
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-            if ghost_button_sm(ui, "Refresh").clicked() {
-                self.refresh_logs(data_dir);
-            }
-            if ghost_button_sm(ui, "Copy Log Path").clicked() {
-                ui.ctx().copy_text(path.display().to_string());
-                msg = Some(("Log path copied".to_owned(), false));
-            }
-            if danger_ghost_button_sm(ui, "Clear Log").clicked() {
-                clear_requested = true;
-            }
-        });
-
-        ui.add_space(12.0);
         egui::Grid::new("grid_diag")
             .num_columns(2)
             .spacing([18.0, 6.0])
@@ -62,7 +43,7 @@ impl LogsPanelState {
                 );
                 ui.label(
                     egui::RichText::new(data_dir.display().to_string())
-                        .size(11.5)
+                        .size(12.0)
                         .color(text_secondary()),
                 );
                 ui.end_row();
@@ -74,7 +55,7 @@ impl LogsPanelState {
                 );
                 ui.label(
                     egui::RichText::new(format!("{} ({kb:.1} KB)", path.display()))
-                        .size(11.5)
+                        .size(12.0)
                         .color(text_secondary()),
                 );
                 ui.end_row();
@@ -105,10 +86,8 @@ impl LogsPanelState {
             });
 
         ui.add_space(12.0);
-        let log_bg = field_bg();
-        let log_fg = text_secondary();
         egui::Frame::new()
-            .fill(log_bg)
+            .fill(field_bg())
             .stroke(egui::Stroke::new(1.0, border_subtle()))
             .corner_radius(8.0)
             .inner_margin(egui::Margin::symmetric(14, 12))
@@ -127,13 +106,12 @@ impl LogsPanelState {
                             egui::Label::new(
                                 egui::RichText::new(content)
                                     .size(11.0)
-                                    .color(log_fg)
+                                    .color(text_secondary())
                                     .monospace(),
                             )
                             .selectable(true),
                         );
                     });
             });
-        (msg, clear_requested)
     }
 }

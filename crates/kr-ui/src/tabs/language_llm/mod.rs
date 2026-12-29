@@ -12,8 +12,8 @@ use kr_core::lyrics::providers::{
 
 use crate::theme::{
     CONTROL_RADIUS, INNER_RADIUS, accent_button_sm, border_focus, border_hover, border_subtle,
-    chip_button, danger_ghost_button_sm, danger_text, divider, field_bg, form_row, ghost_button_sm,
-    note_bg, segmented_bar, success, surface_card, surface_elevated, text_muted, text_primary,
+    chip_button, danger_ghost_button_sm, danger_text, field_bg, form_row, ghost_button_sm, note_bg,
+    segmented_bar, success, surface_card, surface_elevated, text_muted, text_primary,
     text_secondary, warn,
 };
 
@@ -466,7 +466,6 @@ impl TranslationLlmUiState {
         self.poll_tasks(ui.ctx());
         let mut changed = false;
 
-        divider(ui);
         form_row(ui, "Engine", |ui| {
             changed |= segmented_bar(
                 ui,
@@ -479,14 +478,22 @@ impl TranslationLlmUiState {
         });
 
         if settings.provider == TranslationProvider::Google {
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(
-                    "Free, no API key needed. Sends lines in song order for better context.",
-                )
-                .size(11.5)
-                .color(text_muted()),
-            );
+            ui.add_space(8.0);
+            egui::Frame::new()
+                .fill(note_bg())
+                .stroke(egui::Stroke::new(1.0, border_subtle()))
+                .corner_radius(INNER_RADIUS)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        egui::RichText::new(
+                            "Free, no API key needed. Sends lines in song order for better context.",
+                        )
+                        .size(11.5)
+                        .color(text_muted()),
+                    );
+                });
             return changed;
         }
 

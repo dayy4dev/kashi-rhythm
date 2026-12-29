@@ -3,18 +3,18 @@ use kr_core::sites::SITES;
 
 use crate::lyrics_tools::render_lyrics_tools;
 use crate::theme::{
-    chip_button_check, form_row, ghost_button, ghost_button_sm, section_card,
-    section_card_with_desc, segmented_bar, text_muted, text_primary, themed_checkbox, toggle_row,
+    card_row, card_row_sep, card_row_stack, card_toggle_row, chip_button_check, ghost_button_sm,
+    group_card, group_card_pad, section_label, section_label_with, segmented_bar, text_muted,
+    themed_checkbox,
 };
 use crate::{SettingsApp, fetch_media_sources};
 
 impl SettingsApp {
     pub fn render_sources(&mut self, ui: &mut egui::Ui) {
-        let tr = self.tr();
         let mut changed = false;
 
-        section_card(ui, tr.lyrics_providers, |ui| {
-            form_row(ui, "Primary provider", |ui| {
+        group_card(ui, |ui| {
+            card_row(ui, "Primary provider", None, |ui| {
                 changed |= segmented_bar(
                     ui,
                     &mut self.cfg.lyrics_source,
@@ -25,8 +25,8 @@ impl SettingsApp {
                     ],
                 );
             });
-            ui.add_space(10.0);
-            changed |= toggle_row(
+            card_row_sep(ui);
+            changed |= card_toggle_row(
                 ui,
                 &mut self.cfg.liriqo,
                 "Word-sync upgrade",
@@ -34,12 +34,14 @@ impl SettingsApp {
             );
         });
 
-        ui.add_space(14.0);
-        section_card_with_desc(
+        ui.add_space(18.0);
+        section_label(
             ui,
-            tr.browser_sites,
-            Some("Select which web players can trigger lyrics."),
-            |ui| {
+            "Browser Site Filters",
+            Some("Select which web players can trigger lyrics"),
+        );
+        group_card(ui, |ui| {
+            card_row_stack(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                     for &(sid, label) in SITES {
@@ -55,45 +57,33 @@ impl SettingsApp {
                         }
                     }
                 });
-                ui.add_space(12.0);
-                changed |= toggle_row(
-                    ui,
-                    &mut self.cfg.sites_other,
-                    "Allow other unrecognized browser sites",
-                    None,
-                );
-            },
-        );
-
-        ui.add_space(14.0);
-        crate::theme::card_frame(ui, |ui| {
-            ui.horizontal(|ui| {
-                let left_w = (ui.available_width() - 88.0).max(160.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, 0.0),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(
-                            egui::RichText::new(tr.media_app_filter)
-                                .size(13.5)
-                                .strong()
-                                .color(text_primary()),
-                        );
-                        ui.label(
-                            egui::RichText::new("Checked apps are ignored by the overlay.")
-                                .size(12.0)
-                                .color(text_muted()),
-                        );
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ghost_button_sm(ui, "Refresh").clicked() {
-                        self.detected_sources = fetch_media_sources();
-                    }
-                });
             });
-            ui.add_space(12.0);
+            card_row_sep(ui);
+            changed |= card_toggle_row(
+                ui,
+                &mut self.cfg.sites_other,
+                "Allow other unrecognized browser sites",
+                None,
+            );
+        });
+
+        ui.add_space(18.0);
+        let mut refresh_sources = false;
+        section_label_with(ui, "Media App Filter", |ui| {
+            if ghost_button_sm(ui, "Refresh").clicked() {
+                refresh_sources = true;
+            }
+        });
+        if refresh_sources {
+            self.detected_sources = fetch_media_sources();
+        }
+        group_card_pad(ui, |ui| {
+            ui.label(
+                egui::RichText::new("Checked apps are ignored by the overlay.")
+                    .size(12.0)
+                    .color(text_muted()),
+            );
+            ui.add_space(10.0);
 
             let mut all_sources = self.detected_sources.clone();
             for blocked in &self.cfg.sources_blocked {
@@ -139,21 +129,21 @@ impl SettingsApp {
                         }
                         changed = true;
                     }
+                    ui.add_space(4.0);
                 }
             }
 
-            ui.add_space(12.0);
+            ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                let input_w = (ui.available_width() - 96.0).clamp(140.0, 260.0);
+                let input_w = (ui.available_width() - 96.0).clamp(160.0, 300.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_blocked_source)
                         .desired_width(input_w)
                         .margin(egui::Margin::symmetric(8, 5))
                         .hint_text("Add app ID (e.g. chrome.exe)"),
                 );
-                ui.add_space(4.0);
-                if ghost_button(ui, "Block App").clicked() {
+                if ghost_button_sm(ui, "Block App").clicked() {
                     let trimmed = self.new_blocked_source.trim().to_owned();
                     if !trimmed.is_empty()
                         && !self
@@ -173,7 +163,7 @@ impl SettingsApp {
             });
         });
 
-        ui.add_space(14.0);
+        ui.add_space(18.0);
         let (tools_changed, tools_feedback) = render_lyrics_tools(
             ui,
             &mut self.lyrics_tools,

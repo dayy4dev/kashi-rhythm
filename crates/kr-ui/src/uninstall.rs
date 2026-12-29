@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::theme::{
-    accent_button, danger_ghost_button, ghost_button, section_card_with_desc, text_muted,
-    text_primary, text_secondary, themed_checkbox,
+    accent_button, card_row, danger_ghost_button, ghost_button, group_card, section_label,
+    text_muted, text_primary, text_secondary, themed_checkbox,
 };
 
 #[cfg(windows)]
@@ -17,27 +17,26 @@ pub(crate) struct UninstallState {
 
 impl UninstallState {
     pub(crate) fn show_card(&mut self, ui: &mut egui::Ui) {
-        section_card_with_desc(
-            ui,
-            "Uninstall",
-            Some(
-                "Remove Kashi Rhythm from this computer. You can choose whether to keep your saved settings and presets.",
-            ),
-            |ui| {
-                let installed = find_uninstaller().is_some();
-                let hint = if installed {
-                    "Runs the Windows uninstaller for Kashi Rhythm."
-                } else {
-                    "Removes this portable executable and optional startup entry."
-                };
-                ui.label(egui::RichText::new(hint).size(11.5).color(text_muted()));
-                ui.add_space(10.0);
-                if danger_ghost_button(ui, "Uninstall Kashi Rhythm").clicked() {
-                    self.remove_data = false;
-                    self.modal_open = true;
-                }
-            },
-        );
+        section_label(ui, "Uninstall", None);
+        let installed = find_uninstaller().is_some();
+        let hint = if installed {
+            "Runs the Windows uninstaller for Kashi Rhythm. You can choose whether to keep your saved settings and presets."
+        } else {
+            "Removes this portable executable and optional startup entry."
+        };
+        group_card(ui, |ui| {
+            card_row(
+                ui,
+                "Remove Kashi Rhythm from this computer",
+                Some(hint),
+                |ui| {
+                    if danger_ghost_button(ui, "Uninstall Kashi Rhythm").clicked() {
+                        self.remove_data = false;
+                        self.modal_open = true;
+                    }
+                },
+            );
+        });
     }
 
     pub(crate) fn handle_escape(&mut self) -> bool {

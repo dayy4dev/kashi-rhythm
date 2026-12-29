@@ -4,10 +4,10 @@ use kr_core::sites::SITES;
 
 use crate::SettingsApp;
 use crate::theme::{
-    INNER_RADIUS, accent_button_sm, border_subtle, chip_button_hide, danger_ghost_button_sm,
-    danger_text, divider, form_row, note_bg, section_card, section_card_with_desc,
-    status_badge_dot, status_err_dot, status_ok_dot, status_warn_dot, text_muted, text_secondary,
-    toggle_row,
+    INNER_RADIUS, accent_button_sm, border_subtle, card_row, card_row_sep, card_row_stack,
+    card_toggle_row, chip_button_hide, danger_ghost_button_sm, danger_text, group_card,
+    group_card_pad, note_bg, section_label, status_badge_dot, status_err_dot, status_ok_dot,
+    status_warn_dot, text_muted, text_secondary, toggle_switch,
 };
 
 fn status_badge_view(enabled: bool, raw_state: Option<&str>) -> (&'static str, egui::Color32) {
@@ -35,62 +35,55 @@ impl SettingsApp {
         let (status_label, status_color) =
             status_badge_view(self.cfg.discord.enabled, discord_state.as_deref());
 
-        section_card_with_desc(
-            ui,
-            "Discord Rich Presence",
-            Some(
-                "Shows your current song as Listening status on Discord using native local IPC. Uses zero background threads when disabled.",
-            ),
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    status_badge_dot(ui, status_label, status_color);
-                    if self.cfg.discord.enabled && discord_state.as_deref() == Some("waiting") {
-                        ui.label(
-                            egui::RichText::new("Open Discord desktop to connect automatically.")
-                                .size(11.5)
-                                .color(text_muted()),
-                        );
-                    }
-                });
+        let desc = if self.cfg.discord.enabled && discord_state.as_deref() == Some("waiting") {
+            "Native local IPC. Uses zero background threads when disabled. Open Discord desktop to connect automatically."
+        } else {
+            "Native local IPC. Uses zero background threads when disabled."
+        };
+        group_card(ui, |ui| {
+            card_row(ui, "Discord Rich Presence", Some(desc), |ui| {
+                if toggle_switch(ui, &mut self.cfg.discord.enabled, false).changed() {
+                    changed = true;
+                }
+                status_badge_dot(ui, status_label, status_color);
+            });
+        });
 
-                divider(ui);
-
-                changed |= toggle_row(
-                    ui,
-                    &mut self.cfg.discord.enabled,
-                    "Enable Discord Rich Presence",
-                    Some("Broadcasts title, artist, album, and playback progress."),
-                );
-            },
-        );
-
-        ui.add_space(14.0);
-
-        section_card(ui, "Presence Display", |ui| {
+        ui.add_space(18.0);
+        section_label(ui, "Presence Display", None);
+        group_card(ui, |ui| {
             ui.add_enabled_ui(self.cfg.discord.enabled, |ui| {
-                changed |= toggle_row(
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.discord.show_cover,
                     "Show album cover art",
                     Some("Looks up HTTPS artwork on Deezer and iTunes and caches it in memory."),
                 );
-                ui.add_space(10.0);
-                changed |= toggle_row(
+                card_row_sep(ui);
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.discord.show_small_image,
                     "Show small app icon",
                     Some("Displays a small badge icon in the corner of the cover art."),
                 );
-                ui.add_space(8.0);
+                card_row_sep(ui);
 
                 ui.add_enabled_ui(self.cfg.discord.show_small_image, |ui| {
                     let has_saved_custom = !self.cfg.discord.small_image_url.trim().is_empty();
-
-                    form_row(ui, "Custom small icon URL", |ui| {
+                    card_row_stack(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new("Custom small icon URL")
+                                .size(13.0)
+                                .color(if ui.is_enabled() {
+                                    crate::theme::text_primary()
+                                } else {
+                                    text_muted()
+                                }),
+                        );
+                        ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let input_w = (ui.available_width() - 140.0).clamp(110.0, 360.0);
+                            let input_w = (ui.available_width() - 140.0).clamp(140.0, 420.0);
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.discord_icon_draft)
                                     .hint_text("https://example.com/icon.png")
@@ -127,7 +120,7 @@ impl SettingsApp {
                             );
                         }
 
-                        ui.add_space(8.0);
+                        ui.add_space(10.0);
                         egui::Frame::new()
                             .fill(note_bg())
                             .stroke(egui::Stroke::new(1.0, border_subtle()))
@@ -157,9 +150,9 @@ impl SettingsApp {
                             });
                     });
                 });
+                card_row_sep(ui);
 
-                ui.add_space(10.0);
-                changed |= toggle_row(
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.discord.show_song_button,
                     "Show song link button",
@@ -167,15 +160,15 @@ impl SettingsApp {
                         "Uses direct Deezer/Apple Music links when available, or search links for Spotify and YouTube.",
                     ),
                 );
-                ui.add_space(10.0);
-                changed |= toggle_row(
+                card_row_sep(ui);
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.discord.show_button,
                     "Show Kashi Rhythm link button",
                     Some("Adds a profile button opening the GitHub repository."),
                 );
-                ui.add_space(10.0);
-                changed |= toggle_row(
+                card_row_sep(ui);
+                changed |= card_toggle_row(
                     ui,
                     &mut self.cfg.discord.clear_on_pause,
                     "Clear status when paused",
@@ -184,50 +177,47 @@ impl SettingsApp {
             });
         });
 
-        ui.add_space(14.0);
-
-        section_card_with_desc(
+        ui.add_space(18.0);
+        section_label(
             ui,
             "Hide Presence on Sites",
-            Some(
-                "Keep Discord status hidden when playing music or video from selected browser sites.",
-            ),
-            |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    for &(id, label) in SITES {
-                        let hidden = self
-                            .cfg
-                            .discord
-                            .hidden_sites
-                            .iter()
-                            .any(|s| s.eq_ignore_ascii_case(id));
-                        if chip_button_hide(ui, label, hidden).clicked() {
-                            if hidden {
-                                self.cfg
-                                    .discord
-                                    .hidden_sites
-                                    .retain(|s| !s.eq_ignore_ascii_case(id));
-                            } else {
-                                self.cfg.discord.hidden_sites.push(id.to_owned());
-                            }
-                            changed = true;
-                        }
-                    }
-                });
-                if !self.cfg.discord.hidden_sites.is_empty() {
-                    ui.add_space(8.0);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Hidden on {} site(s).",
-                            self.cfg.discord.hidden_sites.len()
-                        ))
-                        .size(11.5)
-                        .color(text_muted()),
-                    );
-                }
-            },
+            Some("Keep Discord status hidden on selected players"),
         );
+        group_card_pad(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for &(id, label) in SITES {
+                    let hidden = self
+                        .cfg
+                        .discord
+                        .hidden_sites
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case(id));
+                    if chip_button_hide(ui, label, hidden).clicked() {
+                        if hidden {
+                            self.cfg
+                                .discord
+                                .hidden_sites
+                                .retain(|s| !s.eq_ignore_ascii_case(id));
+                        } else {
+                            self.cfg.discord.hidden_sites.push(id.to_owned());
+                        }
+                        changed = true;
+                    }
+                }
+            });
+            if !self.cfg.discord.hidden_sites.is_empty() {
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Hidden on {} site(s).",
+                        self.cfg.discord.hidden_sites.len()
+                    ))
+                    .size(11.5)
+                    .color(text_muted()),
+                );
+            }
+        });
 
         if changed {
             self.mark_dirty();

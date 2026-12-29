@@ -2,8 +2,9 @@ use kr_core::config::TranslationTarget;
 
 use crate::SettingsApp;
 use crate::theme::{
-    border_subtle, chip_button, color_row, form_row, section_card, section_card_toggle,
-    slider_value_badge, text_muted, themed_slider_f32, themed_slider_i32,
+    accent_2, border_subtle, card_row, card_row_sep, card_row_stack, card_slider_row_f32,
+    card_slider_row_i32, card_toggle_header, chip_button, color_row, ghost_button_sm, group_card,
+    mix_color, section_label, text_muted, toggle_switch,
 };
 
 const APP_LANGS: &[(&str, &str)] = &[
@@ -43,12 +44,11 @@ impl SettingsApp {
         let tr = self.tr();
         let mut changed = false;
 
-        section_card(ui, tr.app_language, |ui| {
-            form_row(ui, tr.default_language, |ui| {
-                let lang_w = ui.available_width().clamp(140.0, 230.0);
+        group_card(ui, |ui| {
+            card_row(ui, "App interface language", None, |ui| {
                 egui::ComboBox::from_id_salt("app_lang_combo")
                     .selected_text(app_lang_label(&self.cfg.lang))
-                    .width(lang_w)
+                    .width(210.0)
                     .show_ui(ui, |ui| {
                         for &(code, label) in APP_LANGS {
                             if ui.selectable_label(self.cfg.lang == code, label).clicked() {
@@ -60,183 +60,189 @@ impl SettingsApp {
             });
         });
 
-        ui.add_space(14.0);
-        let mut rom_enabled = self.cfg.romaji.enabled;
-        let (toggled, reset) = section_card_toggle(
-            ui,
-            tr.romanization_title,
-            &mut rom_enabled,
-            tr.reset,
-            |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    if chip_button(ui, tr.romaji_japanese, self.cfg.romaji.japanese).clicked() {
-                        self.cfg.romaji.japanese = !self.cfg.romaji.japanese;
+        ui.add_space(18.0);
+        section_label(ui, "Romanization (Japanese & Korean)", None);
+        group_card(ui, |ui| {
+            let mut reset_rom = false;
+            card_row(
+                ui,
+                "Show pronunciation guide below non-Latin lyrics",
+                Some("IPADIC (Japanese) and ko-dic (Korean)"),
+                |ui| {
+                    if toggle_switch(ui, &mut self.cfg.romaji.enabled, false).changed() {
                         changed = true;
+                    }
+                    if ghost_button_sm(ui, tr.reset).clicked() {
+                        reset_rom = true;
                     }
                     if chip_button(ui, tr.romaji_korean, self.cfg.romaji.korean).clicked() {
                         self.cfg.romaji.korean = !self.cfg.romaji.korean;
                         changed = true;
                     }
-                });
+                    if chip_button(ui, tr.romaji_japanese, self.cfg.romaji.japanese).clicked() {
+                        self.cfg.romaji.japanese = !self.cfg.romaji.japanese;
+                        changed = true;
+                    }
+                },
+            );
+            if reset_rom {
+                self.confirm_action = Some(crate::ConfirmAction::ResetRomanization);
+            }
+            card_row_sep(ui);
 
-                if !self.cfg.romaji.japanese && !self.cfg.romaji.korean {
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new(tr.romaji_hint)
-                            .color(text_muted())
-                            .size(12.0)
-                            .italics(),
+            ui.add_enabled_ui(self.cfg.romaji.enabled, |ui| {
+                card_row_stack(ui, |ui| {
+                    if !self.cfg.romaji.japanese && !self.cfg.romaji.korean {
+                        ui.label(
+                            egui::RichText::new(tr.romaji_hint)
+                                .color(text_muted())
+                                .size(11.5)
+                                .italics(),
+                        );
+                        ui.add_space(6.0);
+                    }
+                    let rom = &self.cfg.romaji;
+                    let preview_alpha = (rom.opacity * 255.0).round().clamp(0.0, 255.0) as u8;
+                    let preview_color = egui::Color32::from_rgba_unmultiplied(
+                        rom.color.r,
+                        rom.color.g,
+                        rom.color.b,
+                        preview_alpha,
                     );
-                }
-
-                ui.add_space(12.0);
-                let rom = &self.cfg.romaji;
-                let preview_alpha = (rom.opacity * 255.0).round().clamp(0.0, 255.0) as u8;
-                let preview_color = egui::Color32::from_rgba_unmultiplied(
-                    rom.color.r,
-                    rom.color.g,
-                    rom.color.b,
-                    preview_alpha,
-                );
-                let lum = 0.2126 * (rom.color.r as f32 / 255.0)
-                    + 0.7152 * (rom.color.g as f32 / 255.0)
-                    + 0.0722 * (rom.color.b as f32 / 255.0);
-                let dark_text = lum < 0.32;
-                let (stage_bg, main_fg) = if dark_text {
-                    (
-                        egui::Color32::from_rgb(0xE6, 0xE6, 0xE8),
-                        egui::Color32::from_rgb(0x18, 0x18, 0x18),
-                    )
-                } else {
-                    (
-                        egui::Color32::from_rgb(0x1E, 0x1F, 0x24),
-                        egui::Color32::from_rgb(0xED, 0xED, 0xED),
-                    )
-                };
-                egui::Frame::new()
-                    .fill(stage_bg)
-                    .stroke(egui::Stroke::new(1.0, border_subtle()))
-                    .corner_radius(8.0)
-                    .inner_margin(egui::Margin::symmetric(18, 14))
-                    .show(ui, |ui| {
-                        ui.set_width((ui.available_width() - 2.0).max(120.0));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = egui::vec2(28.0, 10.0);
-                            if rom.japanese {
-                                ui.vertical(|ui| {
+                    let lum = 0.2126 * (rom.color.r as f32 / 255.0)
+                        + 0.7152 * (rom.color.g as f32 / 255.0)
+                        + 0.0722 * (rom.color.b as f32 / 255.0);
+                    let dark_text = lum < 0.32;
+                    let (stage_bg, main_fg) = if dark_text {
+                        (
+                            egui::Color32::from_rgb(0xEC, 0xEC, 0xF2),
+                            egui::Color32::from_rgb(0x16, 0x16, 0x1A),
+                        )
+                    } else {
+                        (
+                            mix_color(egui::Color32::from_rgb(0x0F, 0x0F, 0x14), accent_2(), 0.45),
+                            egui::Color32::from_rgb(0xF5, 0xF5, 0xF8),
+                        )
+                    };
+                    egui::Frame::new()
+                        .fill(stage_bg)
+                        .stroke(egui::Stroke::new(1.0, border_subtle()))
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::symmetric(20, 15))
+                        .show(ui, |ui| {
+                            ui.set_width((ui.available_width() - 2.0).max(120.0));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(34.0, 10.0);
+                                if rom.japanese {
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("君の名は")
+                                                .size(20.0)
+                                                .strong()
+                                                .color(main_fg),
+                                        );
+                                        ui.add_space(rom.gap.max(0) as f32 * 0.5);
+                                        let mut rt = egui::RichText::new("kimi no na wa")
+                                            .size((20.0 * rom.scale).max(9.0))
+                                            .color(preview_color);
+                                        if rom.italic {
+                                            rt = rt.italics();
+                                        }
+                                        ui.label(rt);
+                                    });
+                                }
+                                if rom.korean {
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("사랑해요")
+                                                .size(20.0)
+                                                .strong()
+                                                .color(main_fg),
+                                        );
+                                        ui.add_space(rom.gap.max(0) as f32 * 0.5);
+                                        let mut rt = egui::RichText::new("saranghaeyo")
+                                            .size((20.0 * rom.scale).max(9.0))
+                                            .color(preview_color);
+                                        if rom.italic {
+                                            rt = rt.italics();
+                                        }
+                                        ui.label(rt);
+                                    });
+                                }
+                                if !rom.japanese && !rom.korean {
                                     ui.label(
-                                        egui::RichText::new("君の名は")
-                                            .size(19.0)
-                                            .strong()
-                                            .color(main_fg),
+                                        egui::RichText::new("-").size(12.5).color(text_muted()),
                                     );
-                                    ui.add_space(rom.gap.max(0) as f32 * 0.5);
-                                    let mut rt = egui::RichText::new("kimi no na wa")
-                                        .size((19.0 * rom.scale).max(9.0))
-                                        .color(preview_color);
-                                    if rom.italic {
-                                        rt = rt.italics();
-                                    }
-                                    ui.label(rt);
-                                });
-                            }
-                            if rom.korean {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("사랑해요")
-                                            .size(19.0)
-                                            .strong()
-                                            .color(main_fg),
-                                    );
-                                    ui.add_space(rom.gap.max(0) as f32 * 0.5);
-                                    let mut rt = egui::RichText::new("saranghaeyo")
-                                        .size((19.0 * rom.scale).max(9.0))
-                                        .color(preview_color);
-                                    if rom.italic {
-                                        rt = rt.italics();
-                                    }
-                                    ui.label(rt);
-                                });
-                            }
-                            if !rom.japanese && !rom.korean {
-                                ui.label(egui::RichText::new("-").size(12.5).color(text_muted()));
-                            }
+                                }
+                            });
                         });
-                    });
+                });
+                card_row_sep(ui);
 
-                ui.add_space(14.0);
-                form_row(ui, tr.scale, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        let mut pct = self.cfg.romaji.scale * 100.0;
-                        if themed_slider_f32(ui, &mut pct, 20.0..=60.0, None).changed() {
-                            self.cfg.romaji.scale = pct / 100.0;
-                            changed = true;
-                        }
-                        slider_value_badge(ui, &format!("{pct:.0}%"));
-                    });
+                let mut pct = self.cfg.romaji.scale * 100.0;
+                if card_slider_row_f32(ui, tr.scale, None, &mut pct, 20.0..=60.0, None, |v| {
+                    format!("{v:.0}%")
+                }) {
+                    self.cfg.romaji.scale = pct / 100.0;
+                    changed = true;
+                }
+                card_row_sep(ui);
+                changed |= card_slider_row_i32(
+                    ui,
+                    tr.vertical_gap,
+                    None,
+                    &mut self.cfg.romaji.gap,
+                    -6..=16,
+                    |v| format!("{v} px"),
+                );
+                card_row_sep(ui);
+                let mut op_pct = self.cfg.romaji.opacity * 100.0;
+                if card_slider_row_f32(ui, tr.opacity, None, &mut op_pct, 20.0..=100.0, None, |v| {
+                    format!("{v:.0}%")
+                }) {
+                    self.cfg.romaji.opacity = op_pct / 100.0;
+                    changed = true;
+                }
+                card_row_sep(ui);
+                card_row(ui, tr.style, None, |ui| {
+                    if chip_button(ui, tr.shadow, self.cfg.romaji.shadow).clicked() {
+                        self.cfg.romaji.shadow = !self.cfg.romaji.shadow;
+                        changed = true;
+                    }
+                    if chip_button(ui, tr.italic, self.cfg.romaji.italic).clicked() {
+                        self.cfg.romaji.italic = !self.cfg.romaji.italic;
+                        changed = true;
+                    }
                 });
-                ui.add_space(8.0);
-                form_row(ui, tr.vertical_gap, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |=
-                            themed_slider_i32(ui, &mut self.cfg.romaji.gap, -6..=16).changed();
-                        slider_value_badge(ui, &format!("{} px", self.cfg.romaji.gap));
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, tr.opacity, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        let mut pct = self.cfg.romaji.opacity * 100.0;
-                        if themed_slider_f32(ui, &mut pct, 20.0..=100.0, None).changed() {
-                            self.cfg.romaji.opacity = pct / 100.0;
-                            changed = true;
-                        }
-                        slider_value_badge(ui, &format!("{pct:.0}%"));
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, tr.style, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if chip_button(ui, tr.italic, self.cfg.romaji.italic).clicked() {
-                            self.cfg.romaji.italic = !self.cfg.romaji.italic;
-                            changed = true;
-                        }
-                        if chip_button(ui, tr.shadow, self.cfg.romaji.shadow).clicked() {
-                            self.cfg.romaji.shadow = !self.cfg.romaji.shadow;
-                            changed = true;
-                        }
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, tr.color, |ui| {
+                card_row_sep(ui);
+                card_row(ui, tr.color, None, |ui| {
                     changed |= color_row(ui, &mut self.cfg.romaji.color);
                 });
-            },
-        );
-        self.cfg.romaji.enabled = rom_enabled;
-        changed |= toggled;
-        if reset {
-            self.confirm_action = Some(crate::ConfirmAction::ResetRomanization);
-        }
+            });
+        });
 
-        ui.add_space(14.0);
-        let mut tr_enabled = self.cfg.translation.enabled;
-        let (toggled, reset) =
-            section_card_toggle(ui, tr.translation_title, &mut tr_enabled, tr.reset, |ui| {
-                form_row(ui, tr.target_language, |ui| {
+        ui.add_space(18.0);
+        section_label(ui, "Lyrics Translation", None);
+        group_card(ui, |ui| {
+            let (tog, rst) = card_toggle_header(
+                ui,
+                "Show translated lyric line",
+                Some("Target language, styling, and rendering engine"),
+                &mut self.cfg.translation.enabled,
+                tr.reset,
+            );
+            changed |= tog;
+            if rst {
+                self.confirm_action = Some(crate::ConfirmAction::ResetTranslation);
+            }
+            card_row_sep(ui);
+
+            ui.add_enabled_ui(self.cfg.translation.enabled, |ui| {
+                card_row(ui, tr.target_language, None, |ui| {
                     let current_label = translation_label(self.cfg.translation.target);
-                    let tr_w = ui.available_width().clamp(140.0, 230.0);
                     egui::ComboBox::from_id_salt("tr_lang_combo")
                         .selected_text(current_label)
-                        .width(tr_w)
+                        .width(210.0)
                         .show_ui(ui, |ui| {
                             for target in [
                                 TranslationTarget::Auto,
@@ -262,58 +268,45 @@ impl SettingsApp {
                             }
                         });
                 });
-                ui.add_space(8.0);
-                form_row(ui, tr.scale, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        let mut pct = self.cfg.translation.scale * 100.0;
-                        if themed_slider_f32(ui, &mut pct, 15.0..=80.0, None).changed() {
-                            self.cfg.translation.scale = pct / 100.0;
-                            changed = true;
-                        }
-                        slider_value_badge(ui, &format!("{pct:.0}%"));
-                    });
+                card_row_sep(ui);
+
+                let mut pct = self.cfg.translation.scale * 100.0;
+                if card_slider_row_f32(ui, tr.scale, None, &mut pct, 15.0..=80.0, None, |v| {
+                    format!("{v:.0}%")
+                }) {
+                    self.cfg.translation.scale = pct / 100.0;
+                    changed = true;
+                }
+                card_row_sep(ui);
+                changed |= card_slider_row_i32(
+                    ui,
+                    tr.vertical_gap,
+                    None,
+                    &mut self.cfg.translation.gap,
+                    -4..=24,
+                    |v| format!("{v} px"),
+                );
+                card_row_sep(ui);
+                let mut op_pct = self.cfg.translation.opacity * 100.0;
+                if card_slider_row_f32(ui, tr.opacity, None, &mut op_pct, 20.0..=100.0, None, |v| {
+                    format!("{v:.0}%")
+                }) {
+                    self.cfg.translation.opacity = op_pct / 100.0;
+                    changed = true;
+                }
+                card_row_sep(ui);
+                card_row(ui, tr.style, None, |ui| {
+                    if chip_button(ui, tr.shadow, self.cfg.translation.shadow).clicked() {
+                        self.cfg.translation.shadow = !self.cfg.translation.shadow;
+                        changed = true;
+                    }
+                    if chip_button(ui, tr.italic, self.cfg.translation.italic).clicked() {
+                        self.cfg.translation.italic = !self.cfg.translation.italic;
+                        changed = true;
+                    }
                 });
-                ui.add_space(8.0);
-                form_row(ui, tr.vertical_gap, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |=
-                            themed_slider_i32(ui, &mut self.cfg.translation.gap, -4..=24).changed();
-                        slider_value_badge(ui, &format!("{} px", self.cfg.translation.gap));
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, tr.opacity, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().slider_width =
-                            crate::theme::responsive_slider_width(ui, 76.0);
-                        let mut pct = self.cfg.translation.opacity * 100.0;
-                        if themed_slider_f32(ui, &mut pct, 20.0..=100.0, None).changed() {
-                            self.cfg.translation.opacity = pct / 100.0;
-                            changed = true;
-                        }
-                        slider_value_badge(ui, &format!("{pct:.0}%"));
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, tr.style, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if chip_button(ui, tr.italic, self.cfg.translation.italic).clicked() {
-                            self.cfg.translation.italic = !self.cfg.translation.italic;
-                            changed = true;
-                        }
-                        if chip_button(ui, tr.shadow, self.cfg.translation.shadow).clicked() {
-                            self.cfg.translation.shadow = !self.cfg.translation.shadow;
-                            changed = true;
-                        }
-                    });
-                });
-                ui.add_space(8.0);
-                form_row(ui, tr.color, |ui| {
+                card_row_sep(ui);
+                card_row(ui, tr.color, None, |ui| {
                     changed |= color_row(ui, &mut self.cfg.translation.color);
                 });
                 let resolved_target = self
@@ -322,15 +315,14 @@ impl SettingsApp {
                     .target
                     .resolve(&self.cfg.lang)
                     .to_owned();
-                changed |= self
-                    .tr_llm_ui
-                    .render(ui, &mut self.cfg.translation, &resolved_target);
+                card_row_sep(ui);
+                card_row_stack(ui, |ui| {
+                    changed |=
+                        self.tr_llm_ui
+                            .render(ui, &mut self.cfg.translation, &resolved_target);
+                });
             });
-        self.cfg.translation.enabled = tr_enabled;
-        changed |= toggled;
-        if reset {
-            self.confirm_action = Some(crate::ConfirmAction::ResetTranslation);
-        }
+        });
 
         if changed {
             self.mark_dirty();

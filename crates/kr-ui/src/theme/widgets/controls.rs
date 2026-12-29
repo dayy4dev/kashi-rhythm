@@ -206,9 +206,9 @@ pub fn themed_slider_u32(
 
 pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Response {
     let desired = if small {
-        Vec2::new(30.0, 17.0)
-    } else {
         Vec2::new(34.0, 19.0)
+    } else {
+        Vec2::new(38.0, 22.0)
     };
     let (rect, mut resp) = ui.allocate_exact_size(desired, Sense::click());
     let enabled = ui.is_enabled();
@@ -246,7 +246,7 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
         p.rect_stroke(rect, r, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
     }
 
-    let thumb_d = if small { 11.0 } else { 13.0 };
+    let thumb_d = if small { 14.0 } else { 18.0 };
     let pad = (desired.y - thumb_d) * 0.5;
     let cx = egui::lerp(
         (rect.left() + pad + thumb_d * 0.5)..=(rect.right() - pad - thumb_d * 0.5),

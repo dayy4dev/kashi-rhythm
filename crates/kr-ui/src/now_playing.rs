@@ -182,9 +182,13 @@ impl NowPlayingCard {
         accent_changed
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, data_dir: &Path) -> Option<(String, bool)> {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        data_dir: &Path,
+    ) -> (Option<(String, bool)>, f32) {
         let mut feedback = None;
-        egui::Frame::new()
+        let frame_resp = egui::Frame::new()
             .fill(surface_card())
             .stroke(Stroke::new(1.0, border_subtle()))
             .corner_radius(CARD_RADIUS)
@@ -192,26 +196,27 @@ impl NowPlayingCard {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     ui.horizontal(|ui| {
                         let (cover_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::hover());
+                            ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
                         if let Some(tex) = &self.cover_tex {
-                            let img = egui::Image::from_texture((tex.id(), Vec2::splat(38.0)))
-                                .corner_radius(7.0);
+                            let img = egui::Image::from_texture((tex.id(), Vec2::splat(40.0)))
+                                .corner_radius(8.0);
                             img.paint_at(ui, cover_rect);
                         } else {
                             let icon_ui_rect = cover_rect;
                             ui.scope_builder(egui::UiBuilder::new().max_rect(icon_ui_rect), |ui| {
-                                draw_app_icon(ui, 38.0);
+                                draw_app_icon(ui, 40.0);
                             });
                         }
                         ui.painter().rect_stroke(
                             cover_rect,
-                            7.0,
+                            8.0,
                             Stroke::new(1.0, border_subtle()),
                             egui::StrokeKind::Inside,
                         );
-                        ui.add_space(4.0);
+                        ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             let title = self.title.as_deref().unwrap_or("Nothing playing");
@@ -264,7 +269,7 @@ impl NowPlayingCard {
                         };
                         ui.label(
                             egui::RichText::new(status_label)
-                                .size(11.0)
+                                .size(11.5)
                                 .color(text_muted()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -289,6 +294,6 @@ impl NowPlayingCard {
                     });
                 });
             });
-        feedback
+        (feedback, frame_resp.response.rect.height())
     }
 }
