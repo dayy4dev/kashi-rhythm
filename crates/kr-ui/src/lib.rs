@@ -643,19 +643,22 @@ impl eframe::App for SettingsApp {
                 );
                 content_ui.set_width(content_w);
                 content_ui.set_height(full_h);
-                content_ui.spacing_mut().item_spacing.y = 0.0;
-                content_ui.add_space(16.0);
-                content_ui.label(bold_text(page_title, 26.0, text_primary()));
-                content_ui.add_space(3.0);
-                content_ui.label(
-                    egui::RichText::new(page_subtitle)
-                        .size(13.0)
-                        .color(text_muted()),
-                );
-                content_ui.add_space(16.0);
-                content_ui.spacing_mut().item_spacing.y = 8.0;
+                let page_header = |ui: &mut egui::Ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add_space(16.0);
+                    ui.label(bold_text(page_title, 26.0, text_primary()));
+                    ui.add_space(3.0);
+                    ui.label(
+                        egui::RichText::new(page_subtitle)
+                            .size(13.0)
+                            .color(text_muted()),
+                    );
+                    ui.add_space(16.0);
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                };
 
                 if self.tab == Tab::TextFx {
+                    page_header(&mut content_ui);
                     self.render_text_fx(&mut content_ui);
                     ui.allocate_space(egui::vec2(full_w, full_h));
                     return;
@@ -669,6 +672,7 @@ impl eframe::App for SettingsApp {
                     .auto_shrink([false, true])
                     .show(&mut content_ui, |ui| {
                         ui.set_width(content_w);
+                        page_header(ui);
 
                         match self.tab {
                                     Tab::General => self.render_general(ui),
