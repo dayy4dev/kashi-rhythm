@@ -40,68 +40,55 @@ impl SettingsApp {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
 
-        let stage_h_id = egui::Id::unique("kr_notch_stage_h");
-        let prev_stage_h = ui
-            .ctx()
-            .data(|d| d.get_temp::<f32>(stage_h_id))
-            .unwrap_or(196.0);
-        egui::Frame::new()
-            .corner_radius(CARD_RADIUS)
-            .inner_margin(egui::Margin {
-                left: 20,
-                right: 20,
-                top: 0,
-                bottom: 14,
-            })
-            .show(ui, |ui| {
-                let inner_w = ui.available_width();
-                ui.set_width(inner_w);
-                ui.set_min_height(182.0);
-                let full_rect = egui::Rect::from_min_size(
-                    ui.cursor().min - egui::vec2(20.0, 0.0),
-                    egui::vec2(inner_w + 40.0, prev_stage_h),
-                );
-                paint_stage_gradient(ui, full_rect, CARD_RADIUS, StageGradKind::Notch);
-                ui.vertical_centered(|ui| {
-                    if let Some((tex, size)) = notch_frame {
-                        let scale = (ui.available_width() / size.x).min(1.0);
-                        ui.add(egui::Image::new((tex.id(), size * scale)));
-                    }
-                });
-                ui.add_space(6.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::BOTTOM), |ui| {
-                    let btn = egui::Button::new(
-                        egui::RichText::new("Preview Notch on Screen")
-                            .size(11.5)
-                            .color(egui::Color32::WHITE),
-                    )
-                    .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24))
-                    .stroke(egui::Stroke::new(
-                        1.0,
-                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 52),
-                    ))
-                    .corner_radius(7.0)
-                    .min_size(egui::vec2(0.0, 27.0));
-                    if ui
-                        .add(btn)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        preview_clicked = true;
-                    }
-                });
-                ui.painter().rect_stroke(
-                    full_rect,
-                    CARD_RADIUS,
-                    egui::Stroke::new(1.0, border_hover()),
-                    egui::StrokeKind::Inside,
-                );
-                let actual_h = ui.min_rect().height() + 14.0;
-                if (actual_h - prev_stage_h).abs() > 1.0 {
-                    ui.ctx().data_mut(|d| d.insert_temp(stage_h_id, actual_h));
-                    ui.ctx().request_repaint();
-                }
-            });
+        let avail_w = ui.available_width();
+        let notch_draw = notch_frame.as_ref().map(|(tex, size)| {
+            let scale = ((avail_w - 40.0).max(120.0) / size.x).min(1.0);
+            (tex.id(), *size * scale)
+        });
+        let notch_h = notch_draw.map_or(0.0, |(_, s)| s.y);
+        let stage_h = (notch_h + 58.0).max(196.0);
+        let (stage_rect, _) =
+            ui.allocate_exact_size(egui::vec2(avail_w, stage_h), egui::Sense::hover());
+        paint_stage_gradient(ui, stage_rect, CARD_RADIUS, StageGradKind::Notch);
+        if let Some((tex_id, draw_size)) = notch_draw {
+            let notch_rect = egui::Rect::from_min_size(
+                egui::pos2(stage_rect.center().x - draw_size.x * 0.5, stage_rect.top()),
+                draw_size,
+            );
+            egui::Image::from_texture((tex_id, draw_size)).paint_at(ui, notch_rect);
+        }
+
+        let btn_area = stage_rect.shrink(14.0);
+        let mut btn_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(btn_area)
+                .layout(egui::Layout::right_to_left(egui::Align::BOTTOM)),
+        );
+        let btn = egui::Button::new(
+            egui::RichText::new("Preview Notch on Screen")
+                .size(11.5)
+                .color(egui::Color32::WHITE),
+        )
+        .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24))
+        .stroke(egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 52),
+        ))
+        .corner_radius(7.0)
+        .min_size(egui::vec2(0.0, 27.0));
+        if btn_ui
+            .add(btn)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            preview_clicked = true;
+        }
+        ui.painter().rect_stroke(
+            stage_rect,
+            CARD_RADIUS,
+            egui::Stroke::new(1.0, border_hover()),
+            egui::StrokeKind::Inside,
+        );
 
         ui.add_space(18.0);
         section_label(ui, "Dynamic Island Notch", None);

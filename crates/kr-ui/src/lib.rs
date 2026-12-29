@@ -666,7 +666,7 @@ impl eframe::App for SettingsApp {
                     .id_salt(("kr_tab_scroll", self.tab as u8))
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .max_height(body_h)
-                    .auto_shrink([false, false])
+                    .auto_shrink([false, true])
                     .show(&mut content_ui, |ui| {
                         ui.set_width(content_w);
 

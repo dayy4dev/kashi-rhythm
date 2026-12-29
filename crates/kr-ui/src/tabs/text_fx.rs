@@ -462,7 +462,7 @@ impl SettingsApp {
                                 egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                             )
                             .max_height(body_h)
-                            .auto_shrink([false, false])
+                            .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 ui.set_width(right_w);
                                 render_right(ui, self, &mut changed);
@@ -474,7 +474,7 @@ impl SettingsApp {
             egui::ScrollArea::vertical()
                 .id_salt("kr_text_fx_stack")
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .auto_shrink([false, false])
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
                     render_left(ui, self, &mut changed);
                     ui.add_space(14.0);

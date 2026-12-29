@@ -199,20 +199,31 @@ impl SettingsApp {
             card_row(ui, "Background color", None, |ui| {
                 changed |= color_row(ui, &mut self.cfg.screensaver.bg_color);
             });
-            card_row_stack(ui, |ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    for (label, color) in BG_SWATCHES.iter().rev() {
-                        let active = self.cfg.screensaver.bg_mode == ScreensaverBgMode::Solid
-                            && self.cfg.screensaver.bg_color == *color;
-                        if swatch_chip(ui, label, *color, active).clicked() {
-                            self.cfg.screensaver.bg_color = *color;
-                            self.cfg.screensaver.bg_mode = ScreensaverBgMode::Solid;
-                            changed = true;
-                        }
-                    }
+            egui::Frame::new()
+                .inner_margin(egui::Margin {
+                    left: 18,
+                    right: 18,
+                    top: 0,
+                    bottom: 12,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width().max(100.0));
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            for (label, color) in BG_SWATCHES.iter().rev() {
+                                let active = self.cfg.screensaver.bg_mode
+                                    == ScreensaverBgMode::Solid
+                                    && self.cfg.screensaver.bg_color == *color;
+                                if swatch_chip(ui, label, *color, active).clicked() {
+                                    self.cfg.screensaver.bg_color = *color;
+                                    self.cfg.screensaver.bg_mode = ScreensaverBgMode::Solid;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    });
                 });
-            });
         });
 
         ui.add_space(18.0);
