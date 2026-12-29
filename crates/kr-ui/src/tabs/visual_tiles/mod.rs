@@ -92,12 +92,18 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
         for ((mode, title, desc), card_w) in items.into_iter().zip(widths) {
             let selected = *current == mode;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 114.0), Sense::click());
-            tile_frame(ui, rect, selected, resp.hovered(), resp.has_focus());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 124.0), Sense::click());
+            tile_frame(
+                ui,
+                rect,
+                selected,
+                resp.hovered(),
+                crate::theme::show_focus_ring(&resp),
+            );
 
             let stage = Rect::from_min_size(
                 Pos2::new(rect.left() + 12.0, rect.top() + 12.0),
-                Vec2::new(rect.width() - 24.0, 56.0),
+                Vec2::new(rect.width() - 24.0, 58.0),
             );
             let p = ui.painter();
             p.rect_filled(stage, 8.0, stage_dark());
@@ -109,72 +115,89 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
             );
 
             let acc = accent();
-            let dim = Color32::from_rgba_unmultiplied(255, 255, 255, 64);
+            let dim = Color32::from_rgba_unmultiplied(255, 255, 255, 68);
             let bright = Color32::from_rgba_unmultiplied(255, 255, 255, 240);
-            let inner_w = stage.width() - 20.0;
-            let lx = stage.left() + 10.0;
+            let inner_w = stage.width() - 22.0;
+            let lx = stage.left() + 11.0;
+            let rx = stage.right() - 11.0;
+            let cx = stage.center().x;
             let cy = stage.center().y;
+            let draw_tilted_bar =
+                |x0: f32, x1: f32, y_center: f32, h_l: f32, h_r: f32, slope: f32, col: Color32| {
+                    let y_l = y_center - slope * 0.5;
+                    let y_r = y_center + slope * 0.5;
+                    let pts = vec![
+                        Pos2::new(x0, y_l - h_l * 0.5),
+                        Pos2::new(x1, y_r - h_r * 0.5),
+                        Pos2::new(x1, y_r + h_r * 0.5),
+                        Pos2::new(x0, y_l + h_l * 0.5),
+                    ];
+                    p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+                };
             match mode {
                 DisplayMode::Classic => {
+                    let w_top = inner_w * 0.36;
+                    let w_mid = inner_w * 0.66;
+                    let w_bot = inner_w * 0.44;
                     p.rect_filled(
-                        Rect::from_min_size(
-                            Pos2::new(lx, cy - 7.5),
-                            Vec2::new(inner_w * 0.45, 5.0),
-                        ),
-                        2.5,
+                        Rect::from_center_size(Pos2::new(cx, cy - 11.0), Vec2::new(w_top, 4.5)),
+                        2.25,
                         dim,
                     );
                     p.rect_filled(
-                        Rect::from_min_size(
-                            Pos2::new(lx, cy + 1.5),
-                            Vec2::new(inner_w * 0.82, 7.0),
-                        ),
-                        3.5,
+                        Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(w_mid, 6.5)),
+                        3.25,
                         bright,
+                    );
+                    p.rect_filled(
+                        Rect::from_center_size(Pos2::new(cx, cy + 11.0), Vec2::new(w_bot, 4.5)),
+                        2.25,
+                        dim,
                     );
                 }
                 DisplayMode::Edit => {
-                    p.rect_filled(
-                        Rect::from_min_size(
-                            Pos2::new(lx, cy - 13.5),
-                            Vec2::new(inner_w * 0.40, 5.0),
-                        ),
-                        2.5,
-                        dim,
-                    );
-                    p.rect_filled(
-                        Rect::from_min_size(
-                            Pos2::new(lx, cy - 5.0),
-                            Vec2::new(inner_w * 0.92, 11.0),
-                        ),
-                        3.5,
+                    // Alternating left/right stacked bars with subtle 2D perspective tilt.
+                    draw_tilted_bar(lx, lx + inner_w * 0.44, cy - 12.5, 5.0, 4.0, -3.5, dim);
+                    draw_tilted_bar(
+                        lx + inner_w * 0.06,
+                        lx + inner_w * 0.78,
+                        cy - 0.5,
+                        9.5,
+                        7.0,
+                        -5.0,
                         acc,
                     );
-                    p.rect_filled(
-                        Rect::from_min_size(
-                            Pos2::new(lx, cy + 9.5),
-                            Vec2::new(inner_w * 0.58, 5.0),
-                        ),
-                        2.5,
-                        dim,
-                    );
+                    draw_tilted_bar(rx - inner_w * 0.48, rx, cy + 12.5, 4.0, 5.0, 3.2, dim);
                 }
                 DisplayMode::Typewriter => {
+                    let typed_w = inner_w * 0.56;
                     p.rect_filled(
                         Rect::from_min_size(
-                            Pos2::new(lx, cy - 6.0),
-                            Vec2::new(inner_w * 0.68, 7.0),
+                            Pos2::new(lx, cy - 11.5),
+                            Vec2::new(inner_w * 0.34, 4.5),
                         ),
+                        2.25,
+                        dim,
+                    );
+                    p.rect_filled(
+                        Rect::from_min_size(Pos2::new(lx, cy - 2.0), Vec2::new(typed_w, 7.0)),
                         3.5,
                         bright,
                     );
+                    // Crisp vertical typing caret right after the revealed text.
+                    let caret_x = lx + typed_w + 4.5;
+                    p.rect_filled(
+                        Rect::from_min_size(Pos2::new(caret_x, cy - 6.0), Vec2::new(2.2, 15.0)),
+                        1.1,
+                        acc,
+                    );
                     p.rect_filled(
                         Rect::from_min_size(
-                            Pos2::new(lx, cy + 4.5),
-                            Vec2::new(inner_w * 0.18, 3.0),
+                            Pos2::new(lx, cy + 10.5),
+                            Vec2::new(inner_w * 0.22, 3.0),
                         ),
                         1.5,
-                        acc,
+                        Color32::from_rgba_unmultiplied(acc.r(), acc.g(), acc.b(), 140),
                     );
                 }
             }
@@ -187,7 +210,7 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
                 text_primary(),
             );
             p.text(
-                Pos2::new(rect.left() + 12.0, stage.bottom() + 26.0),
+                Pos2::new(rect.left() + 12.0, stage.bottom() + 26.5),
                 egui::Align2::LEFT_TOP,
                 desc,
                 egui::FontId::proportional(11.0),
@@ -259,7 +282,7 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
         ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
         for ((style, label, desc), card_w) in items.into_iter().zip(widths) {
             let selected = *current == style;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 98.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 102.0), Sense::click());
             let p = ui.painter();
             let acc = accent();
             let base_bg = mix_color(surface_elevated(), crate::theme::bg_base(), 0.45);

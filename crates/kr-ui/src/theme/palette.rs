@@ -294,14 +294,14 @@ pub fn danger_hover_border() -> Color32 {
 
 pub fn success() -> Color32 {
     if is_dark() {
-        Color32::from_rgb(0x6D, 0xC9, 0x7E)
+        Color32::from_rgb(0x5F, 0xB3, 0x8C)
     } else {
-        Color32::from_rgb(0x0B, 0x6E, 0x32)
+        Color32::from_rgb(0x16, 0x65, 0x49)
     }
 }
 
 pub fn status_ok_dot() -> Color32 {
-    Color32::from_rgb(0x38, 0xB7, 0x64)
+    Color32::from_rgb(0x49, 0xA8, 0x7E)
 }
 
 pub fn status_warn_dot() -> Color32 {

@@ -385,7 +385,7 @@ impl PositionEditorState {
                                     egui::Stroke::new(1.0, border),
                                     egui::StrokeKind::Inside,
                                 );
-                                if resp.has_focus() {
+                                if crate::theme::show_focus_ring(&resp) {
                                     p.rect_stroke(
                                         rect.expand(1.5),
                                         INNER_RADIUS + 1.0,

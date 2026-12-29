@@ -359,13 +359,25 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                let sw_resp = ui.color_edit_button_srgb(&mut rgb);
+                if sw_resp.changed() {
                     color.r = rgb[0];
                     color.g = rgb[1];
                     color.b = rgb[2];
                     draft = color.to_hex();
                     changed = true;
                 }
+                let sw_border = if is_dark() {
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 46)
+                } else {
+                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 64)
+                };
+                ui.painter().rect_stroke(
+                    sw_resp.rect,
+                    4.0,
+                    Stroke::new(1.0, sw_border),
+                    egui::StrokeKind::Inside,
+                );
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut draft)
                         .frame(egui::Frame::NONE)

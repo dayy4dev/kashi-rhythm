@@ -350,6 +350,7 @@ impl eframe::App for SettingsApp {
             }
         }
         self.handle_undo_redo(ui);
+        crate::theme::sync_keyboard_nav(ui.ctx());
 
         if let Some((msg, err)) = self.updates.poll() {
             self.status = msg;
@@ -475,7 +476,7 @@ impl eframe::App for SettingsApp {
                                         } else if resp.hovered() {
                                             p.rect_filled(rect, 9.0, nav_hover());
                                         }
-                                        if resp.has_focus() {
+                                        if crate::theme::show_focus_ring(&resp) {
                                             p.rect_stroke(
                                                 rect,
                                                 9.0,

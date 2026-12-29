@@ -47,22 +47,21 @@ impl SettingsApp {
             .unwrap_or(196.0);
         egui::Frame::new()
             .corner_radius(CARD_RADIUS)
-            .inner_margin(egui::Margin::symmetric(20, 14))
+            .inner_margin(egui::Margin {
+                left: 20,
+                right: 20,
+                top: 0,
+                bottom: 14,
+            })
             .show(ui, |ui| {
                 let inner_w = ui.available_width();
                 ui.set_width(inner_w);
-                ui.set_min_height(168.0);
+                ui.set_min_height(182.0);
                 let full_rect = egui::Rect::from_min_size(
-                    ui.cursor().min - egui::vec2(20.0, 14.0),
+                    ui.cursor().min - egui::vec2(20.0, 0.0),
                     egui::vec2(inner_w + 40.0, prev_stage_h),
                 );
                 paint_stage_gradient(ui, full_rect, CARD_RADIUS, StageGradKind::Notch);
-                ui.painter().rect_stroke(
-                    full_rect,
-                    CARD_RADIUS,
-                    egui::Stroke::new(1.0, border_hover()),
-                    egui::StrokeKind::Inside,
-                );
                 ui.vertical_centered(|ui| {
                     if let Some((tex, size)) = notch_frame {
                         let scale = (ui.available_width() / size.x).min(1.0);
@@ -91,7 +90,13 @@ impl SettingsApp {
                         preview_clicked = true;
                     }
                 });
-                let actual_h = ui.min_rect().height() + 28.0;
+                ui.painter().rect_stroke(
+                    full_rect,
+                    CARD_RADIUS,
+                    egui::Stroke::new(1.0, border_hover()),
+                    egui::StrokeKind::Inside,
+                );
+                let actual_h = ui.min_rect().height() + 14.0;
                 if (actual_h - prev_stage_h).abs() > 1.0 {
                     ui.ctx().data_mut(|d| d.insert_temp(stage_h_id, actual_h));
                     ui.ctx().request_repaint();

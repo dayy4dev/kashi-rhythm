@@ -140,7 +140,7 @@ fn themed_slider_f64(
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 40)),
         );
     }
-    if resp.has_focus() {
+    if show_focus_ring(&resp) {
         p.circle_stroke(center, draw_r + 2.5, Stroke::new(1.5, border_focus()));
     }
     resp.on_hover_cursor(button_cursor(enabled))
@@ -261,7 +261,7 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
     };
     p.circle_filled(egui::pos2(cx, rect.center().y), thumb_d * 0.5, thumb_col);
 
-    if resp.has_focus() {
+    if show_focus_ring(&resp) {
         p.rect_stroke(
             rect.expand(2.0),
             r + 2.0,
@@ -410,7 +410,7 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
                         rect.center().y - galley.size().y * 0.5,
                     );
                     ui.painter().galley(text_pos, galley, fg);
-                    if resp.has_focus() {
+                    if show_focus_ring(&resp) {
                         ui.painter().rect_stroke(
                             rect,
                             INNER_RADIUS,

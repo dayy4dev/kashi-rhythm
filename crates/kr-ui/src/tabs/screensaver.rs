@@ -61,13 +61,15 @@ fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) ->
         3.0,
         egui::Color32::from_rgb(color.r, color.g, color.b),
     );
+    let sw_border = if crate::theme::is_dark() {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 56)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 56)
+    };
     ui.painter().rect_stroke(
         sw_rect,
         3.0,
-        egui::Stroke::new(
-            1.0,
-            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 64),
-        ),
+        egui::Stroke::new(1.0, sw_border),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(
@@ -78,7 +80,7 @@ fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) ->
         galley,
         fg,
     );
-    if resp.has_focus() {
+    if crate::theme::show_focus_ring(&resp) {
         ui.painter().rect_stroke(
             rect.expand(1.5),
             CONTROL_RADIUS + 1.0,

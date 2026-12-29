@@ -64,7 +64,7 @@ fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egu
         rect.center().y - galley.size().y * 0.5,
     );
     ui.painter().galley(text_pos, galley, fg);
-    if resp.has_focus() {
+    if show_focus_ring(&resp) {
         paint_focus_ring(ui, rect, CONTROL_RADIUS);
     }
     resp.on_hover_cursor(button_cursor(enabled))
@@ -97,7 +97,7 @@ fn ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egui
             .min_size(Vec2::new(0.0, h))
             .corner_radius(CONTROL_RADIUS),
     );
-    if resp.has_focus() {
+    if show_focus_ring(&resp) {
         paint_focus_ring(ui, resp.rect, CONTROL_RADIUS);
     }
     resp.on_hover_cursor(button_cursor(enabled))
@@ -146,7 +146,7 @@ fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) 
         rect.center().y - galley.size().y * 0.5,
     );
     ui.painter().galley(text_pos, galley, fg);
-    if resp.has_focus() {
+    if show_focus_ring(&resp) {
         paint_focus_ring(ui, rect, CONTROL_RADIUS);
     }
     resp.on_hover_cursor(button_cursor(enabled))
@@ -235,7 +235,7 @@ fn chip_painted(
     }
     let text_pos = Pos2::new(text_x, rect.center().y - galley.size().y * 0.5);
     ui.painter().galley(text_pos, galley, fg);
-    if resp.has_focus() {
+    if show_focus_ring(&resp) {
         paint_focus_ring(ui, rect, CONTROL_RADIUS);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -341,7 +341,7 @@ pub fn themed_checkbox(ui: &mut egui::Ui, checked: &mut bool, label: &str) -> eg
                     egui::StrokeKind::Inside,
                 );
             }
-            if box_resp.has_focus() {
+            if show_focus_ring(&box_resp) {
                 paint_focus_ring(ui, box_rect, r);
             }
             box_resp = box_resp.on_hover_cursor(button_cursor(enabled));

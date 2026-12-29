@@ -2,13 +2,27 @@ mod paint;
 mod palette;
 mod widgets;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Vec2};
 
 pub use self::paint::*;
 pub use self::palette::*;
 pub use self::widgets::*;
+
+static KEYBOARD_NAV: AtomicBool = AtomicBool::new(false);
+
+pub fn sync_keyboard_nav(ctx: &egui::Context) {
+    if ctx.input(|i| i.key_pressed(egui::Key::Tab)) {
+        KEYBOARD_NAV.store(true, Ordering::Relaxed);
+    } else if ctx.input(|i| i.pointer.any_pressed()) {
+        KEYBOARD_NAV.store(false, Ordering::Relaxed);
+    }
+}
+
+pub fn show_focus_ring(resp: &egui::Response) -> bool {
+    resp.has_focus() && KEYBOARD_NAV.load(Ordering::Relaxed)
+}
 
 pub fn draw_app_icon(ui: &mut egui::Ui, size: f32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());

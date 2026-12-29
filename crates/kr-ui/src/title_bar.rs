@@ -106,7 +106,7 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
             if theme_resp.hovered() { hover } else { bg },
         );
     }
-    if theme_resp.has_focus() {
+    if crate::theme::show_focus_ring(&theme_resp) {
         p.rect_stroke(
             theme_rect,
             6.0,
@@ -153,7 +153,7 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
     let r = DOT_D * 0.5;
     p.circle_filled(min_center, r, MAC_YELLOW);
     p.circle_stroke(min_center, r, Stroke::new(0.6, MAC_YELLOW_RING));
-    if min_resp.hovered() || min_resp.has_focus() {
+    if min_resp.hovered() || crate::theme::show_focus_ring(&min_resp) {
         p.line_segment(
             [
                 Pos2::new(min_center.x - 3.2, min_center.y),
@@ -162,13 +162,13 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
             Stroke::new(1.3, MAC_YELLOW_ICON),
         );
     }
-    if min_resp.has_focus() {
+    if crate::theme::show_focus_ring(&min_resp) {
         p.circle_stroke(min_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
     p.circle_filled(max_center, r, MAC_GREEN);
     p.circle_stroke(max_center, r, Stroke::new(0.6, MAC_GREEN_RING));
-    if max_resp.hovered() || max_resp.has_focus() {
+    if max_resp.hovered() || crate::theme::show_focus_ring(&max_resp) {
         let d = 2.6;
         if is_maximized {
             p.line_segment(
@@ -208,13 +208,13 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
             ));
         }
     }
-    if max_resp.has_focus() {
+    if crate::theme::show_focus_ring(&max_resp) {
         p.circle_stroke(max_center, r + 2.0, Stroke::new(1.5, focus));
     }
 
     p.circle_filled(close_center, r, MAC_RED);
     p.circle_stroke(close_center, r, Stroke::new(0.6, MAC_RED_RING));
-    if close_resp.hovered() || close_resp.has_focus() {
+    if close_resp.hovered() || crate::theme::show_focus_ring(&close_resp) {
         let d = 2.5;
         p.line_segment(
             [
@@ -231,7 +231,7 @@ pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
             Stroke::new(1.3, MAC_RED_ICON),
         );
     }
-    if close_resp.has_focus() {
+    if crate::theme::show_focus_ring(&close_resp) {
         p.circle_stroke(close_center, r + 2.0, Stroke::new(1.5, focus));
     }
 

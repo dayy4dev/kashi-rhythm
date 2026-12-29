@@ -352,7 +352,7 @@ impl TranslationLlmUiState {
             text_primary(),
             egui::Stroke::NONE,
         ));
-        if resp.has_focus() {
+        if crate::theme::show_focus_ring(&resp) {
             p.rect_stroke(
                 rect.expand(1.5),
                 CONTROL_RADIUS + 1.0,

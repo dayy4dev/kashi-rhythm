@@ -69,19 +69,34 @@ impl LiveNotchPreview {
         )?;
         let w = layer.width as usize;
         let h = layer.height as usize;
-        // `render_stage_notch` outputs premultiplied BGRA; convert to premultiplied RGBA for egui.
-        let mut rgba = vec![0u8; w * h * 4];
-        for (src, dst) in layer
-            .bgra_premul
-            .chunks_exact(4)
-            .zip(rgba.chunks_exact_mut(4))
-        {
-            dst[0] = src[2];
-            dst[1] = src[1];
-            dst[2] = src[0];
-            dst[3] = src[3];
+        // Crop transparent top rows so the notch preview attaches flush to the top stage edge.
+        let mut top_y = 0usize;
+        while top_y < h {
+            let row = top_y * w * 4;
+            if (0..w).any(|x| layer.bgra_premul[row + x * 4 + 3] > 2) {
+                break;
+            }
+            top_y += 1;
         }
-        let img = ColorImage::from_rgba_premultiplied([w, h], &rgba);
+        if top_y >= h {
+            top_y = 0;
+        }
+        let ch = (h - top_y).max(1);
+        // `render_stage_notch` outputs premultiplied BGRA; convert to premultiplied RGBA for egui.
+        let mut rgba = vec![0u8; w * ch * 4];
+        for y in 0..ch {
+            let src_row = (top_y + y) * w * 4;
+            let dst_row = y * w * 4;
+            for x in 0..w {
+                let si = src_row + x * 4;
+                let di = dst_row + x * 4;
+                rgba[di] = layer.bgra_premul[si + 2];
+                rgba[di + 1] = layer.bgra_premul[si + 1];
+                rgba[di + 2] = layer.bgra_premul[si];
+                rgba[di + 3] = layer.bgra_premul[si + 3];
+            }
+        }
+        let img = ColorImage::from_rgba_premultiplied([w, ch], &rgba);
         let tex = match self.tex.as_mut() {
             Some(existing) => {
                 existing.set(img, TextureOptions::LINEAR);
@@ -93,7 +108,7 @@ impl LiveNotchPreview {
                 handle
             }
         };
-        Some((tex, egui::vec2(layer.width as f32, layer.height as f32)))
+        Some((tex, egui::vec2(w as f32, ch as f32)))
     }
 }
 

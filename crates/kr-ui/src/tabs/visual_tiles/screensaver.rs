@@ -192,7 +192,13 @@ pub(crate) fn screensaver_bg_tiles(
         for ((mode, label, desc), card_w) in items.into_iter().zip(widths) {
             let selected = *current == mode;
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
-            tile_frame(ui, rect, selected, resp.hovered(), resp.has_focus());
+            tile_frame(
+                ui,
+                rect,
+                selected,
+                resp.hovered(),
+                crate::theme::show_focus_ring(&resp),
+            );
 
             let stage = Rect::from_min_size(
                 Pos2::new(rect.left() + 6.0, rect.top() + 6.0),
