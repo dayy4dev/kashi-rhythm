@@ -228,17 +228,17 @@ impl VinylCache {
         let max_w_u32 = max_w.ceil() as u32;
         let center_y = frame_h as f32 * 0.50 + drift_y as f32 + scroll_shift;
         let s = (scale * cfg.screensaver.font_scale).clamp(0.65, 2.2);
-        let gap_active = 30.0 * s;
+        let gap_active = 32.0 * s;
         let gap_normal = 22.0 * s;
 
         if self.line_cache.len() > LINE_CACHE_CAP {
             self.line_cache.retain(|k, _| k.idx.abs_diff(cur) <= 5);
         }
 
-        let active_half_h: f32;
+        let active_ink_top: i32;
+        let active_ink_bottom: i32;
         let cur_line = &lines[cur];
-        let romaji_gap = (2.0 * s).round() as i32;
-        let tr_gap = (3.0 * s).round() as i32;
+        let sub_gap = (9.0 * s).round() as i32;
         let sub_px = (17.0 * s).max(11.0);
         let sub_px_x10 = (sub_px * 10.0).round() as u32;
         let line_has_text = !cur_line.text.trim().is_empty();
@@ -263,7 +263,7 @@ impl VinylCache {
             max_w_u32,
             [215, 220, 232],
             0.76,
-            romaji_gap,
+            sub_gap,
         );
         let tr_h = update_sub_cache(
             &mut self.tr_cache,
@@ -276,13 +276,15 @@ impl VinylCache {
             max_w_u32,
             [210, 214, 224],
             0.68,
-            tr_gap,
+            sub_gap,
         );
 
         if cur_line.text.trim().is_empty() {
             let iw = (140.0 * s).ceil() as u32;
             let ih = (64.0 * s).ceil() as u32;
-            active_half_h = ih as f32 * 0.5;
+            let active_half_h = ih as f32 * 0.5;
+            active_ink_top = (center_y - active_half_h).round() as i32;
+            active_ink_bottom = (center_y + active_half_h).round() as i32;
             if let Some(mut ipm) = Pixmap::new(iw, ih) {
                 draw_interlude(
                     &mut ipm,
@@ -331,8 +333,10 @@ impl VinylCache {
                     0,
                 )
             });
-            active_half_h = cached.main_h * 0.5;
+            let active_half_h = cached.main_h * 0.5;
             let y0 = (center_y - active_half_h).round() as i32;
+            active_ink_top = y0 + cached.ink_top as i32;
+            active_ink_bottom = y0 + cached.ink_bottom as i32;
             let progress = line_wipe_progress(lines, cur, cur_line, pos_secs);
 
             composite_mask_bgra(
@@ -381,7 +385,7 @@ impl VinylCache {
                     r.w,
                     r.h,
                     col_x,
-                    y0 - romaji_gap - r.h as i32,
+                    active_ink_top - sub_gap - r.ink_bottom as i32,
                     1.0,
                 );
             }
@@ -394,12 +398,12 @@ impl VinylCache {
                     tr.w,
                     tr.h,
                     col_x,
-                    y0 + cached.main_h.round() as i32 + tr_gap,
+                    active_ink_bottom + sub_gap - tr.ink_top as i32,
                     1.0,
                 );
             }
         }
-        let mut top_edge = center_y - active_half_h - romaji_h - gap_active;
+        let mut top_edge = active_ink_top as f32 - romaji_h - gap_active;
         for step in 1usize..=3 {
             let Some(idx) = cur.checked_sub(step) else {
                 break;
@@ -433,7 +437,11 @@ impl VinylCache {
                     blur_r,
                 )
             });
-            let y0 = (top_edge - cached.main_h).round() as i32;
+            let y0 = if step == 1 {
+                top_edge.round() as i32 - cached.ink_bottom as i32
+            } else {
+                (top_edge - cached.main_h).round() as i32
+            };
             composite_mask_bgra(
                 bgra,
                 frame_w,
@@ -446,10 +454,10 @@ impl VinylCache {
                 [238, 240, 246],
                 alpha,
             );
-            top_edge -= cached.main_h + gap_normal;
+            top_edge = y0 as f32 - gap_normal;
         }
 
-        let mut bottom_edge = center_y + active_half_h + tr_h + gap_active;
+        let mut bottom_edge = active_ink_bottom as f32 + tr_h + gap_active;
         for step in 1usize..=3 {
             let idx = cur + step;
             let Some(line) = lines.get(idx) else {
@@ -481,7 +489,11 @@ impl VinylCache {
                     blur_r,
                 )
             });
-            let y0 = bottom_edge.round() as i32;
+            let y0 = if step == 1 {
+                bottom_edge.round() as i32 - cached.ink_top as i32
+            } else {
+                bottom_edge.round() as i32
+            };
             composite_mask_bgra(
                 bgra,
                 frame_w,
@@ -494,7 +506,7 @@ impl VinylCache {
                 [238, 240, 246],
                 alpha,
             );
-            bottom_edge += cached.main_h + gap_normal;
+            bottom_edge = y0 as f32 + cached.main_h + gap_normal;
         }
     }
 }
@@ -529,5 +541,6 @@ fn update_sub_cache(
         let built = rasterize_vinyl_text(font_system, swash_cache, text, px, max_w, rgb, opacity);
         *slot = Some((key, built));
     }
-    slot.as_ref().map_or(0.0, |(_, b)| b.h as f32 + gap as f32)
+    slot.as_ref()
+        .map_or(0.0, |(_, b)| (b.ink_bottom - b.ink_top) as f32 + gap as f32)
 }

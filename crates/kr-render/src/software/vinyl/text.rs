@@ -8,6 +8,8 @@ pub(super) struct CachedVinylLine {
     pub(super) w: usize,
     pub(super) h: usize,
     pub(super) main_h: f32,
+    pub(super) ink_top: usize,
+    pub(super) ink_bottom: usize,
     pub(super) rows: Vec<(usize, usize, f32)>,
     pub(super) total_w: f32,
 }
@@ -64,6 +66,7 @@ pub(super) fn rasterize_vinyl_line(
         Some(&mut alpha),
         &mut rgba_tmp,
     );
+    let (ink_top, ink_bottom) = alpha_ink_bounds(&alpha, row_w, row_h);
     if blur_r > 0 {
         box_blur_alpha(&mut alpha, row_w, row_h, blur_r as usize);
     }
@@ -76,6 +79,8 @@ pub(super) fn rasterize_vinyl_line(
         w: row_w,
         h: row_h,
         main_h,
+        ink_top,
+        ink_bottom,
         rows: shifted_rows,
         total_w: total_w.max(1.0),
     }
@@ -211,6 +216,47 @@ pub(super) struct CachedVinylSub {
     pub(super) rgba: Vec<u8>,
     pub(super) w: usize,
     pub(super) h: usize,
+    pub(super) ink_top: usize,
+    pub(super) ink_bottom: usize,
+}
+
+const INK_ALPHA_THRESHOLD: u8 = 12;
+
+fn alpha_ink_bounds(alpha: &[u8], w: usize, h: usize) -> (usize, usize) {
+    let mut top = None;
+    let mut bottom = 0usize;
+    for y in 0..h {
+        let row = &alpha[y * w..(y + 1) * w];
+        if row.iter().any(|&a| a > INK_ALPHA_THRESHOLD) {
+            if top.is_none() {
+                top = Some(y);
+            }
+            bottom = y + 1;
+        }
+    }
+    match top {
+        Some(t) => (t, bottom),
+        None => (0, h),
+    }
+}
+
+fn rgba_ink_bounds(rgba: &[u8], w: usize, h: usize) -> (usize, usize) {
+    let mut top = None;
+    let mut bottom = 0usize;
+    let stride = w * 4;
+    for y in 0..h {
+        let row = &rgba[y * stride..(y + 1) * stride];
+        if row.chunks_exact(4).any(|p| p[3] > INK_ALPHA_THRESHOLD) {
+            if top.is_none() {
+                top = Some(y);
+            }
+            bottom = y + 1;
+        }
+    }
+    match top {
+        Some(t) => (t, bottom),
+        None => (0, h),
+    }
 }
 
 fn shape_sub_buffer(
@@ -272,7 +318,14 @@ pub(super) fn rasterize_vinyl_text(
         None,
         &mut rgba,
     );
-    CachedVinylSub { rgba, w: rw, h: rh }
+    let (ink_top, ink_bottom) = rgba_ink_bounds(&rgba, rw, rh);
+    CachedVinylSub {
+        rgba,
+        w: rw,
+        h: rh,
+        ink_top,
+        ink_bottom,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -419,5 +472,27 @@ mod tests {
                 .any(|p| p[3] > 0),
             "second wrapped line must contain visible pixels"
         );
+
+        let main = rasterize_vinyl_line(
+            &mut fs,
+            &mut swash,
+            "五等分なんです",
+            38.0,
+            Weight::BOLD,
+            420.0,
+            0,
+        );
+        let gap = 9i32;
+        let main_y0 = 100i32;
+        let active_top = main_y0 + main.ink_top as i32;
+        let active_bottom = main_y0 + main.ink_bottom as i32;
+        let ry = active_top - gap - single.ink_bottom as i32;
+        let ty = active_bottom + gap - two_line.ink_top as i32;
+
+        assert_eq!(active_top - (ry + single.ink_bottom as i32), gap);
+        assert_eq!((ty + two_line.ink_top as i32) - active_bottom, gap);
+        assert!(main.ink_top < main.ink_bottom && main.ink_bottom <= main.h);
+        assert!(single.ink_top < single.ink_bottom && single.ink_bottom <= single.h);
+        assert!(two_line.ink_top < two_line.ink_bottom && two_line.ink_bottom <= two_line.h);
     }
 }
