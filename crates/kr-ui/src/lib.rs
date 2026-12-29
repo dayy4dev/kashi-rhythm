@@ -559,6 +559,7 @@ impl eframe::App for SettingsApp {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 let crumb = format!("{} / {}", self.tab.group(), self.tab_title(self.tab));
                 if title_bar::show(ui, self.cfg.settings_dark, &crumb) {
                     self.cfg.settings_dark = !self.cfg.settings_dark;
@@ -620,77 +621,56 @@ impl eframe::App for SettingsApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
-                let outer_pad = if ui.available_width() < 640.0 {
-                    16.0_f32
-                } else {
-                    28.0_f32
-                };
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let full_w = ui.available_width();
+                let full_h = ui.available_height().max(240.0);
+                let outer_pad = if full_w < 640.0 { 16.0_f32 } else { 28.0_f32 };
                 let max_w = 920.0_f32;
+                let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
+                let content_w = inner_avail.min(max_w);
+                let pad_x = ((full_w - content_w) * 0.5).max(outer_pad);
                 let page_title = self.tab_title(self.tab);
                 let page_subtitle = self.tab.subtitle();
 
-                let page_header = |ui: &mut egui::Ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add_space(16.0);
-                        ui.label(bold_text(page_title, 26.0, text_primary()));
-                        ui.add_space(3.0);
-                        ui.label(
-                            egui::RichText::new(page_subtitle)
-                                .size(13.0)
-                                .color(text_muted()),
-                        );
-                        ui.add_space(16.0);
-                    });
-                };
+                let content_rect = egui::Rect::from_min_size(
+                    egui::pos2(ui.cursor().left() + pad_x, ui.cursor().top()),
+                    egui::vec2(content_w, full_h),
+                );
+                let mut content_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(content_rect)
+                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                );
+                content_ui.set_width(content_w);
+                content_ui.set_height(full_h);
+                content_ui.spacing_mut().item_spacing.y = 0.0;
+                content_ui.add_space(16.0);
+                content_ui.label(bold_text(page_title, 26.0, text_primary()));
+                content_ui.add_space(3.0);
+                content_ui.label(
+                    egui::RichText::new(page_subtitle)
+                        .size(13.0)
+                        .color(text_muted()),
+                );
+                content_ui.add_space(16.0);
+                content_ui.spacing_mut().item_spacing.y = 8.0;
 
                 if self.tab == Tab::TextFx {
-                    let full_w = ui.available_width();
-                    let full_h = ui.available_height().max(240.0);
-                    let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
-                    let content_w = inner_avail.min(max_w);
-                    let pad_x = ((full_w - content_w) * 0.5).max(outer_pad);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.add_space(pad_x);
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(content_w, full_h),
-                            egui::Layout::top_down(egui::Align::LEFT),
-                            |ui| {
-                                ui.set_width(content_w);
-                                ui.set_height(full_h);
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                page_header(ui);
-                                ui.spacing_mut().item_spacing.y = 8.0;
-                                self.render_text_fx(ui);
-                            },
-                        );
-                        ui.add_space(pad_x);
-                    });
+                    self.render_text_fx(&mut content_ui);
+                    ui.allocate_space(egui::vec2(full_w, full_h));
                     return;
                 }
 
+                let body_h = content_ui.available_height().max(200.0);
                 egui::ScrollArea::vertical()
+                    .id_salt(("kr_tab_scroll", self.tab as u8))
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                    let full_w = ui.available_width();
-                    ui.set_min_width(full_w);
-                    let inner_avail = (full_w - outer_pad * 2.0).max(200.0);
-                    let content_w = inner_avail.min(max_w);
-                    let pad_x = ((full_w - content_w) * 0.5).max(outer_pad);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.add_space(pad_x);
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(content_w, 0.0),
-                            egui::Layout::top_down(egui::Align::LEFT),
-                            |ui| {
-                                ui.set_width(content_w);
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                page_header(ui);
-                                ui.spacing_mut().item_spacing.y = 8.0;
+                    .max_height(body_h)
+                    .auto_shrink([false, false])
+                    .show(&mut content_ui, |ui| {
+                        ui.set_width(content_w);
 
-                                match self.tab {
+                        match self.tab {
                                     Tab::General => self.render_general(ui),
                                     Tab::TextFx => self.render_text_fx(ui),
                                     Tab::Language => self.render_language(ui),
@@ -834,11 +814,8 @@ impl eframe::App for SettingsApp {
                                     }
                                 }
                                 ui.add_space(24.0);
-                            },
-                        );
-                        ui.add_space(pad_x);
                     });
-                });
+                ui.allocate_space(egui::vec2(full_w, full_h));
             });
 
         self.render_confirm_modal(ui);
