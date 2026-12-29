@@ -98,6 +98,36 @@ impl DecodedCover {
     }
 }
 
+/// Decodes raw image bytes into a square RGBA thumbnail.
+pub fn decode_thumbnail_rgba(bytes: &[u8], size: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let side = size.max(1);
+    let img = image::load_from_memory(bytes).ok()?;
+    let cropped = crop_center_square(&img);
+    let rgba = cropped
+        .resize_exact(side, side, FilterType::Triangle)
+        .to_rgba8();
+    Some((side, side, rgba.into_raw()))
+}
+
+/// Decodes raw cover bytes into a square RGBA thumbnail and its primary palette color.
+pub fn decode_cover_thumb(bytes: &[u8], size: u32) -> Option<(u32, u32, Vec<u8>, [u8; 3])> {
+    let side = size.max(1);
+    let img = image::load_from_memory(bytes).ok()?;
+    let cropped = crop_center_square(&img);
+    let thumb = cropped
+        .resize_exact(side, side, FilterType::Triangle)
+        .to_rgba8();
+    let palette = if side == FROST_SIZE {
+        crate::colors::palette_from_rgba(thumb.as_raw())
+    } else {
+        let small = cropped
+            .resize_exact(FROST_SIZE, FROST_SIZE, FilterType::Triangle)
+            .to_rgba8();
+        crate::colors::palette_from_rgba(small.as_raw())
+    };
+    Some((side, side, thumb.into_raw(), palette[0]))
+}
+
 fn crop_center_square(img: &image::DynamicImage) -> image::DynamicImage {
     let (w, h) = (img.width(), img.height());
     let side = w.min(h);

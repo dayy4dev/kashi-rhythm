@@ -508,6 +508,22 @@ impl OverlayWindow for Win32OverlayWindow {
         tray_menu::set_tray_dark(dark);
     }
 
+    fn set_tray_app_icon(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
+        tray_menu::set_tray_app_icon(width, height, rgba);
+    }
+
+    fn set_tray_cover(&mut self, cover: Option<(u32, u32, Vec<u8>)>) {
+        tray_menu::set_tray_cover(cover);
+    }
+
+    fn set_tray_accent(&mut self, accent: [u8; 3], accent_btn: [u8; 3], accent_2: [u8; 3]) {
+        tray_menu::set_tray_accent(accent, accent_btn, accent_2);
+    }
+
+    fn set_tray_playback(&mut self, progress_frac: f32, playing: bool) {
+        tray_menu::set_tray_playback(progress_frac, playing);
+    }
+
     fn copy_to_clipboard(&self, text: &str) -> bool {
         tray_menu::copy_text_to_clipboard(self.hwnd, text)
     }

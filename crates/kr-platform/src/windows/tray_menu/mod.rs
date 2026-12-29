@@ -1,4 +1,6 @@
+mod items;
 mod paint;
+mod raster;
 
 use std::cell::RefCell;
 
@@ -23,9 +25,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW,
     HWND_TOPMOST, IDC_ARROW, IDC_HAND, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW,
-    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetWindowPos, TranslateMessage, WA_INACTIVE,
-    WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW,
+    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+    WA_INACTIVE, WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR};
@@ -33,41 +35,28 @@ use windows::core::{HSTRING, PCWSTR};
 use crate::traits::TrayAction;
 use crate::windows::overlay::{is_auto_start_enabled, system_prefers_dark};
 
+use self::items::{MenuItemSpec, action_for_id, build_items, compute_layout};
 use self::paint::paint_popup;
-
-const MENU_HEADER: usize = 1000;
-
-const MENU_UPDATE: usize = 1009;
-const MENU_TOGGLE: usize = 1001;
-const MENU_SYNC_PAUSE: usize = 1007;
-const MENU_COPY_LYRIC: usize = 1008;
-const MENU_SCREENSAVER: usize = 1006;
-const MENU_PREVIEW_NOTCH: usize = 1002;
-const MENU_AUTO_START: usize = 1003;
-const MENU_SETTINGS: usize = 1004;
-const MENU_QUIT: usize = 1005;
 
 const WM_MOUSELEAVE_ID: u32 = 0x02A3;
 const CF_UNICODETEXT_ID: u32 = 13;
 
-#[derive(Clone)]
-struct MenuItemSpec {
-    id: usize,
-    label: String,
-    shortcut: String,
-    subtext: String,
-    checked: bool,
-    is_header: bool,
-    is_update: bool,
-    is_danger: bool,
-    sep_before: bool,
-}
+const DEFAULT_ACCENT: [u8; 3] = [0x5C, 0x9A, 0xE2];
+const DEFAULT_ACCENT_BTN: [u8; 3] = [0x2F, 0x69, 0xB2];
+const DEFAULT_ACCENT_2: [u8; 3] = [0x1D, 0x2F, 0x4A];
 
 struct PopupState {
     dark: bool,
     scale: f32,
     width: i32,
     height: i32,
+    accent: [u8; 3],
+    accent_btn: [u8; 3],
+    accent_2: [u8; 3],
+    progress: f32,
+    playing: bool,
+    cover: Option<(u32, u32, Vec<u8>)>,
+    app_icon: Option<(u32, u32, Vec<u8>)>,
     items: Vec<MenuItemSpec>,
     rects: Vec<RECT>,
     hover_idx: Option<usize>,
@@ -82,6 +71,13 @@ thread_local! {
     static TRAY_SYNC_PAUSED: RefCell<bool> = const { RefCell::new(false) };
     static TRAY_UPDATE_TAG: RefCell<Option<String>> = const { RefCell::new(None) };
     static TRAY_DARK: RefCell<Option<bool>> = const { RefCell::new(None) };
+    static TRAY_APP_ICON: RefCell<Option<(u32, u32, Vec<u8>)>> = const { RefCell::new(None) };
+    static TRAY_COVER: RefCell<Option<(u32, u32, Vec<u8>)>> = const { RefCell::new(None) };
+    static TRAY_ACCENT: RefCell<([u8; 3], [u8; 3], [u8; 3])> = const {
+        RefCell::new((DEFAULT_ACCENT, DEFAULT_ACCENT_BTN, DEFAULT_ACCENT_2))
+    };
+    static TRAY_PROGRESS: RefCell<f32> = const { RefCell::new(0.0) };
+    static TRAY_PLAYING: RefCell<bool> = const { RefCell::new(false) };
     static CLASS_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
 }
 
@@ -101,6 +97,24 @@ pub fn set_tray_dark(dark: bool) {
     TRAY_DARK.with(|c| *c.borrow_mut() = Some(dark));
 }
 
+pub fn set_tray_app_icon(width: u32, height: u32, rgba: Vec<u8>) {
+    TRAY_APP_ICON.with(|c| *c.borrow_mut() = Some((width, height, rgba)));
+}
+
+pub fn set_tray_cover(cover: Option<(u32, u32, Vec<u8>)>) {
+    TRAY_COVER.with(|c| *c.borrow_mut() = cover);
+}
+
+pub fn set_tray_accent(accent: [u8; 3], accent_btn: [u8; 3], accent_2: [u8; 3]) {
+    TRAY_ACCENT.with(|c| *c.borrow_mut() = (accent, accent_btn, accent_2));
+}
+
+pub fn set_tray_playback(progress_frac: f32, playing: bool) {
+    let frac = progress_frac.clamp(0.0, 1.0);
+    TRAY_PROGRESS.with(|c| *c.borrow_mut() = frac);
+    TRAY_PLAYING.with(|c| *c.borrow_mut() = playing);
+}
+
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -109,12 +123,16 @@ fn is_selectable(item: &MenuItemSpec) -> bool {
     !item.is_header
 }
 
-fn hit_test(st: &PopupState, y: i32) -> Option<usize> {
+fn hit_test(st: &PopupState, x: i32, y: i32) -> Option<usize> {
     st.rects
         .iter()
         .enumerate()
         .find(|(idx, rc)| {
-            y >= rc.top && y < rc.bottom && st.items.get(*idx).is_some_and(is_selectable)
+            x >= rc.left
+                && x < rc.right
+                && y >= rc.top
+                && y < rc.bottom
+                && st.items.get(*idx).is_some_and(is_selectable)
         })
         .map(|(idx, _)| idx)
 }
@@ -148,6 +166,13 @@ fn move_hover(st: &mut PopupState, dir: i32) {
         }
     };
     st.hover_idx = Some(next);
+}
+
+fn close_popup(hwnd: HWND) {
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+        PostQuitMessage(0);
+    }
 }
 
 unsafe extern "system" fn popup_wnd_proc(
@@ -184,6 +209,7 @@ unsafe extern "system" fn popup_wnd_proc(
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
             let mut repaint = false;
             let mut need_track = false;
@@ -193,7 +219,7 @@ unsafe extern "system" fn popup_wnd_proc(
                         st.tracking_leave = true;
                         need_track = true;
                     }
-                    let next = hit_test(st, y);
+                    let next = hit_test(st, x, y);
                     if next != st.hover_idx {
                         st.hover_idx = next;
                         repaint = true;
@@ -237,11 +263,12 @@ unsafe extern "system" fn popup_wnd_proc(
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
             let mut close = false;
             POPUP.with(|cell| {
                 if let Some(st) = cell.borrow_mut().as_mut()
-                    && let Some(idx) = hit_test(st, y)
+                    && let Some(idx) = hit_test(st, x, y)
                 {
                     st.selected_id = Some(st.items[idx].id);
                     st.closed = true;
@@ -249,10 +276,7 @@ unsafe extern "system" fn popup_wnd_proc(
                 }
             });
             if close {
-                unsafe {
-                    let _ = DestroyWindow(hwnd);
-                    PostQuitMessage(0);
-                }
+                close_popup(hwnd);
             }
             LRESULT(0)
         }
@@ -281,10 +305,7 @@ unsafe extern "system" fn popup_wnd_proc(
                 }
             });
             if close {
-                unsafe {
-                    let _ = DestroyWindow(hwnd);
-                    PostQuitMessage(0);
-                }
+                close_popup(hwnd);
             } else if repaint {
                 unsafe {
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -304,10 +325,7 @@ unsafe extern "system" fn popup_wnd_proc(
                     }
                 });
                 if close {
-                    unsafe {
-                        let _ = DestroyWindow(hwnd);
-                        PostQuitMessage(0);
-                    }
+                    close_popup(hwnd);
                 }
             }
             LRESULT(0)
@@ -323,10 +341,7 @@ unsafe extern "system" fn popup_wnd_proc(
                 }
             });
             if close {
-                unsafe {
-                    let _ = DestroyWindow(hwnd);
-                    PostQuitMessage(0);
-                }
+                close_popup(hwnd);
             }
             LRESULT(0)
         }
@@ -349,176 +364,23 @@ pub fn show_styled_tray_menu(
     let (track_title, track_artist) = TRAY_TRACK.with(|c| c.borrow().clone());
     let sync_paused = TRAY_SYNC_PAUSED.with(|c| *c.borrow());
     let update_tag = TRAY_UPDATE_TAG.with(|c| c.borrow().clone());
+    let (accent, accent_btn, accent_2) = TRAY_ACCENT.with(|c| *c.borrow());
+    let progress = TRAY_PROGRESS.with(|c| *c.borrow());
+    let playing = TRAY_PLAYING.with(|c| *c.borrow());
+    let cover = TRAY_COVER.with(|c| c.borrow().clone());
+    let app_icon = TRAY_APP_ICON.with(|c| c.borrow().clone());
     let auto_start_on = is_auto_start_enabled();
 
-    let header_title = if track_title.trim().is_empty() {
-        "Kashi Rhythm".to_owned()
-    } else {
-        track_title
-    };
-    let header_sub = if track_artist.trim().is_empty() {
-        if header_title == "Kashi Rhythm" {
-            "Idle".to_owned()
-        } else {
-            "Now playing".to_owned()
-        }
-    } else {
-        track_artist
-    };
-
-    let mut items = vec![MenuItemSpec {
-        id: MENU_HEADER,
-        label: header_title,
-        shortcut: String::new(),
-        subtext: header_sub,
-        checked: false,
-        is_header: true,
-        is_update: false,
-        is_danger: false,
-        sep_before: false,
-    }];
-    if let Some(tag) = update_tag {
-        items.push(MenuItemSpec {
-            id: MENU_UPDATE,
-            label: format!("Update available: {tag}"),
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: false,
-            is_header: false,
-            is_update: true,
-            is_danger: false,
-            sep_before: false,
-        });
-    }
-    items.extend([
-        MenuItemSpec {
-            id: MENU_TOGGLE,
-            label: if overlay_visible {
-                "Hide Lyrics".to_owned()
-            } else {
-                "Show Lyrics".to_owned()
-            },
-            shortcut: "Ctrl+Alt+L".to_owned(),
-            subtext: String::new(),
-            checked: overlay_visible,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_SYNC_PAUSE,
-            label: if sync_paused {
-                "Resume Lyric Sync".to_owned()
-            } else {
-                "Pause Lyric Sync".to_owned()
-            },
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: sync_paused,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_COPY_LYRIC,
-            label: "Copy Lyric Line".to_owned(),
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: false,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_SCREENSAVER,
-            label: if screensaver_open {
-                "Close Screen Saver".to_owned()
-            } else {
-                "Open Screen Saver".to_owned()
-            },
-            shortcut: "Ctrl+Alt+K".to_owned(),
-            subtext: String::new(),
-            checked: screensaver_open,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_PREVIEW_NOTCH,
-            label: "Preview Notch".to_owned(),
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: false,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_AUTO_START,
-            label: "Run on Startup".to_owned(),
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: auto_start_on,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_SETTINGS,
-            label: "Settings...".to_owned(),
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: false,
-            is_header: false,
-            is_update: false,
-            is_danger: false,
-            sep_before: false,
-        },
-        MenuItemSpec {
-            id: MENU_QUIT,
-            label: "Quit".to_owned(),
-            shortcut: String::new(),
-            subtext: String::new(),
-            checked: false,
-            is_header: false,
-            is_update: false,
-            is_danger: true,
-            sep_before: true,
-        },
-    ]);
-
-    let width = (264.0 * scale).round() as i32;
-    let pad_y = (8.0 * scale).round() as i32;
-    let sep_gap = (10.0 * scale).round() as i32;
-    let mut y = pad_y;
-    let mut rects = Vec::with_capacity(items.len());
-    for item in &items {
-        if item.sep_before {
-            y += sep_gap;
-        }
-        let h = if item.is_header {
-            (48.0 * scale).round() as i32
-        } else {
-            (32.0 * scale).round() as i32
-        };
-        rects.push(RECT {
-            left: 0,
-            top: y,
-            right: width,
-            bottom: y + h,
-        });
-        y += h;
-        if item.is_header {
-            y += (9.0 * scale).round() as i32;
-        }
-    }
-    let height = y + pad_y;
+    let items = build_items(
+        overlay_visible,
+        screensaver_open,
+        sync_paused,
+        auto_start_on,
+        track_title,
+        track_artist,
+        update_tag,
+    );
+    let (width, height, rects) = compute_layout(&items, scale);
 
     let class_name = HSTRING::from("KashiRhythmTrayPopup");
     unsafe {
@@ -555,7 +417,7 @@ pub fn show_styled_tray_menu(
                 x = wa.left + margin;
             }
             if top < wa.top + margin {
-                top = (pt.y).min(wa.bottom - height - margin).max(wa.top + margin);
+                top = pt.y.min(wa.bottom - height - margin).max(wa.top + margin);
             }
             if top + height > wa.bottom - margin {
                 top = wa.bottom - height - margin;
@@ -568,6 +430,13 @@ pub fn show_styled_tray_menu(
                 scale,
                 width,
                 height,
+                accent,
+                accent_btn,
+                accent_2,
+                progress,
+                playing,
+                cover,
+                app_icon,
                 items,
                 rects,
                 hover_idx: None,
@@ -603,8 +472,8 @@ pub fn show_styled_tray_menu(
         )
         .is_ok();
         if !dwm_ok {
-            let r = (12.0 * scale).round() as i32;
-            let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, r, r);
+            let d = (28.0 * scale).round() as i32;
+            let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, d, d);
             let _ = SetWindowRgn(hwnd, Some(rgn), true);
         }
 
@@ -617,7 +486,7 @@ pub fn show_styled_tray_menu(
             height,
             SWP_SHOWWINDOW,
         );
-        let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
 
         let mut msg = MSG::default();
@@ -627,18 +496,7 @@ pub fn show_styled_tray_menu(
         }
 
         let selected = POPUP.with(|cell| cell.borrow_mut().take().and_then(|st| st.selected_id));
-        match selected? {
-            MENU_TOGGLE => Some(TrayAction::ToggleOverlay),
-            MENU_SYNC_PAUSE => Some(TrayAction::ToggleSyncPause),
-            MENU_COPY_LYRIC => Some(TrayAction::CopyLyricLine),
-            MENU_SCREENSAVER => Some(TrayAction::ToggleScreensaver),
-            MENU_PREVIEW_NOTCH => Some(TrayAction::PreviewNotch),
-            MENU_AUTO_START => Some(TrayAction::ToggleAutoStart),
-            MENU_SETTINGS => Some(TrayAction::OpenSettings),
-            MENU_UPDATE => Some(TrayAction::OpenUpdate),
-            MENU_QUIT => Some(TrayAction::Quit),
-            _ => None,
-        }
+        action_for_id(selected?)
     }
 }
 

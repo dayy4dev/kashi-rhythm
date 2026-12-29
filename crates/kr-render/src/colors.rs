@@ -13,6 +13,41 @@ const TEXT_C_MAX: f64 = 0.15;
 
 pub const NEUTRAL_PALETTE: [[u8; 3]; 3] = [[248, 249, 252], [235, 238, 245], [218, 224, 236]];
 pub const WHITE_PALETTE: [[u8; 3]; 3] = [[255, 255, 255], [244, 246, 251], [230, 234, 243]];
+pub const IDLE_ACCENT_TRIPLET: ([u8; 3], [u8; 3], [u8; 3]) =
+    ([0x5C, 0x9A, 0xE2], [0x2F, 0x69, 0xB2], [0x1D, 0x2F, 0x4A]);
+
+fn wcag_contrast_vs_white(rgb: [u8; 3]) -> f64 {
+    let ch = |c: u8| {
+        let v = c as f64 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+    1.05 / (lum + 0.05)
+}
+
+/// Derives `(accent, accent_btn, accent_2)` from a primary cover color, falling back to idle blue.
+pub fn album_accent_triplet(primary: Option<[u8; 3]>) -> ([u8; 3], [u8; 3], [u8; 3]) {
+    let Some(raw) = primary else {
+        return IDLE_ACCENT_TRIPLET;
+    };
+    let [_l, c, h] = rgb_to_lch(raw);
+    if c < 0.035 {
+        return IDLE_ACCENT_TRIPLET;
+    }
+    let acc = lch_to_rgb(0.66, c.clamp(0.10, 0.16), h);
+    let mut btn_l = 0.48;
+    let mut btn = lch_to_rgb(btn_l, c.clamp(0.10, 0.14), h);
+    while btn_l > 0.28 && wcag_contrast_vs_white(btn) < 4.6 {
+        btn_l -= 0.03;
+        btn = lch_to_rgb(btn_l, c.clamp(0.09, 0.14), h);
+    }
+    let deep = lch_to_rgb(0.27, c.clamp(0.05, 0.09), h);
+    (acc, btn, deep)
+}
 
 #[derive(Debug, Clone, Copy)]
 struct FamilyStats {

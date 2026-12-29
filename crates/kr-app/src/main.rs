@@ -136,6 +136,11 @@ fn main() {
         eprintln!("Tray icon warning: {err}");
     }
     overlay.set_tray_dark(cfg.settings_dark);
+    if let Some((iw, ih, irgba)) =
+        kr_render::cover::decode_thumbnail_rgba(include_bytes!("../../../assets/icon_64.png"), 64)
+    {
+        overlay.set_tray_app_icon(iw, ih, irgba);
+    }
     #[cfg(windows)]
     if cfg.auto_start && !kr_platform::windows::overlay::is_auto_start_enabled() {
         let _ = kr_platform::windows::overlay::set_auto_start_enabled(true);
@@ -258,6 +263,8 @@ fn main() {
     let mut settings_child: Option<Child> = None;
     let mut last_notch_draw_secs = -1.0_f64;
     let mut last_notch_prog_sec = -1i64;
+    let mut last_tray_progress = -1.0_f32;
+    let mut last_tray_playing = false;
     let mut last_ipc_poll_secs = -1.0_f64;
     let mut card_since: Option<f64> = preview_notch.then_some(0.0);
     let mut last_notch_track_key: Option<String> = None;
@@ -337,6 +344,19 @@ fn main() {
                 local_cover_rev = guard.cover_revision;
                 renderer.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
                 screensaver.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
+                if let Some((cw, ch, rgba, primary)) = guard
+                    .cover_bytes
+                    .as_deref()
+                    .and_then(|bytes| kr_render::cover::decode_cover_thumb(bytes, 64))
+                {
+                    let (acc, btn, deep) = kr_render::colors::album_accent_triplet(Some(primary));
+                    overlay.set_tray_cover(Some((cw, ch, rgba)));
+                    overlay.set_tray_accent(acc, btn, deep);
+                } else {
+                    let (acc, btn, deep) = kr_render::colors::IDLE_ACCENT_TRIPLET;
+                    overlay.set_tray_cover(None);
+                    overlay.set_tray_accent(acc, btn, deep);
+                }
                 needs_redraw = true;
             }
             if changed {
@@ -352,6 +372,11 @@ fn main() {
                     get_track_offset(&dir, title, artist)
                 };
                 overlay.set_tray_track(title, artist);
+                if guard.track.is_none() {
+                    let (acc, btn, deep) = kr_render::colors::IDLE_ACCENT_TRIPLET;
+                    overlay.set_tray_cover(None);
+                    overlay.set_tray_accent(acc, btn, deep);
+                }
                 stage.reset_track(word_lines.clone());
                 screensaver.stage.reset_track(word_lines);
                 local_rev = guard.track_revision;
@@ -425,6 +450,20 @@ fn main() {
             && let Some(tag) = guard.take()
         {
             overlay.set_tray_update(Some(&tag));
+        }
+        let tray_frac = if track_opt.is_some() && duration_secs > 0.0 {
+            (pos_secs / duration_secs).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let tray_playing = track_opt.is_some() && playing;
+        if rev_changed
+            || tray_playing != last_tray_playing
+            || (tray_frac - last_tray_progress).abs() >= 0.005
+        {
+            last_tray_playing = tray_playing;
+            last_tray_progress = tray_frac;
+            overlay.set_tray_playback(tray_frac, tray_playing);
         }
         let notch_pos_secs = if preview_track_active && track_opt.is_none() {
             (PREVIEW_START_POS_SECS + card_since.map_or(0.0, |t0| now_secs - t0))

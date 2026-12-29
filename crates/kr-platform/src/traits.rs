@@ -190,6 +190,10 @@ pub trait OverlayWindow {
     fn set_tray_sync_paused(&mut self, _paused: bool) {}
     fn set_tray_update(&mut self, _tag: Option<&str>) {}
     fn set_tray_dark(&mut self, _dark: bool) {}
+    fn set_tray_app_icon(&mut self, _width: u32, _height: u32, _rgba: Vec<u8>) {}
+    fn set_tray_cover(&mut self, _cover: Option<(u32, u32, Vec<u8>)>) {}
+    fn set_tray_accent(&mut self, _accent: [u8; 3], _accent_btn: [u8; 3], _accent_2: [u8; 3]) {}
+    fn set_tray_playback(&mut self, _progress_frac: f32, _playing: bool) {}
     fn copy_to_clipboard(&self, _text: &str) -> bool {
         false
     }
