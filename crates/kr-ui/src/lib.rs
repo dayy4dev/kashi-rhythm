@@ -14,8 +14,8 @@ mod uninstall;
 pub mod updates;
 pub mod zone_editor;
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use kr_core::config::Config;
 use kr_core::ipc::{default_data_dir, send_preview_signal, take_settings_tab};
@@ -133,12 +133,17 @@ pub(crate) struct SettingsApp {
     pub(crate) confirm_action: Option<ConfirmAction>,
     pub(crate) tab: Tab,
     last_tab_poll: Instant,
+    last_cfg_mtime: Option<SystemTime>,
     pub(crate) dirty_since: Option<Instant>,
     last_saved_cfg: Config,
     cfg_undo: Vec<Config>,
     cfg_redo: Vec<Config>,
     pub(crate) status: String,
     pub(crate) status_error: bool,
+}
+
+pub(crate) fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
 }
 
 pub(crate) fn fetch_media_sources() -> Vec<String> {
@@ -187,6 +192,7 @@ impl SettingsApp {
         updates.maybe_auto_check(cfg.auto_update_check);
         let discord_icon_draft = cfg.discord.small_image_url.clone();
         let tr_llm_ui = tabs::language_llm::TranslationLlmUiState::from_settings(&cfg.translation);
+        let last_cfg_mtime = file_mtime(&cfg_path);
         let last_saved_cfg = cfg.clone();
         Self {
             cfg,
@@ -218,6 +224,7 @@ impl SettingsApp {
             confirm_action: None,
             tab: initial_tab.and_then(Tab::from_arg).unwrap_or(Tab::General),
             last_tab_poll: Instant::now(),
+            last_cfg_mtime,
             dirty_since: None,
             last_saved_cfg,
             cfg_undo: Vec::new(),
@@ -242,6 +249,7 @@ impl SettingsApp {
         self.cfg.clamp();
         match self.cfg.save_atomic(&self.cfg_path) {
             Ok(()) => {
+                self.last_cfg_mtime = file_mtime(&self.cfg_path);
                 if self.cfg != self.last_saved_cfg {
                     if self.cfg_undo.len() >= 25 {
                         self.cfg_undo.remove(0);
@@ -267,8 +275,40 @@ impl SettingsApp {
             self.status = format!("Save failed: {err}");
             self.status_error = true;
         } else {
+            self.last_cfg_mtime = file_mtime(&self.cfg_path);
             self.last_saved_cfg = self.cfg.clone();
             self.dirty_since = None;
+        }
+    }
+
+    // Reload external config writes (e.g. Screen Saver right-click menu) so saving another tab does not clobber them.
+    fn sync_external_config(&mut self, ctx: &egui::Context) {
+        if self.dirty_since.is_some() {
+            return;
+        }
+        let cur_mtime = file_mtime(&self.cfg_path);
+        if cur_mtime == self.last_cfg_mtime {
+            return;
+        }
+        self.last_cfg_mtime = cur_mtime;
+        let reloaded = Config::load_from_path(&self.cfg_path);
+        if reloaded != self.cfg {
+            let dark_changed = reloaded.settings_dark != self.cfg.settings_dark;
+            let tr_changed = reloaded.translation != self.cfg.translation;
+            let discord_icon_changed =
+                reloaded.discord.small_image_url != self.cfg.discord.small_image_url;
+            self.cfg = reloaded;
+            self.last_saved_cfg = self.cfg.clone();
+            if tr_changed {
+                self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
+            }
+            if discord_icon_changed {
+                self.discord_icon_draft = self.cfg.discord.small_image_url.clone();
+            }
+            if dark_changed {
+                apply_visuals(ctx, self.cfg.settings_dark);
+            }
+            self.active_preset = self.presets.find_matching(&self.cfg);
         }
     }
 
@@ -370,8 +410,14 @@ impl eframe::App for SettingsApp {
         self.handle_undo_redo(ui);
         crate::theme::sync_keyboard_nav(ui.ctx());
 
-        if self.last_tab_poll.elapsed() >= Duration::from_millis(350) {
+        let regained_focus = ui.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(true)))
+        });
+        if regained_focus || self.last_tab_poll.elapsed() >= Duration::from_millis(350) {
             self.last_tab_poll = Instant::now();
+            self.sync_external_config(ui.ctx());
             if let Some(name) = take_settings_tab(&self.data_dir)
                 && let Some(target) = Tab::from_arg(&name)
             {
