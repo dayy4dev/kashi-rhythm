@@ -1,15 +1,15 @@
 //! Perceptual OKLab album palette extraction and smooth gradient ramps.
 
 const K: usize = 8;
-const CHROMA_MIN: f64 = 0.025;
+const CHROMA_MIN: f64 = 0.042;
 const SHARE_MIN: f64 = 0.03;
-const SECOND_SHARE_MIN: f64 = 0.14;
-const SECOND_SCORE_RATIO: f64 = 0.45;
+const SECOND_SHARE_MIN: f64 = 0.10;
+const SECOND_SCORE_RATIO: f64 = 0.38;
 const HUE_GAP_MIN: f64 = 18.0;
-const HUE_GAP_MAX: f64 = 110.0;
+const HUE_GAP_MAX: f64 = 155.0;
 const TEXT_L_MIN: f64 = 0.72;
 const TEXT_L_MAX: f64 = 0.92;
-const TEXT_C_MAX: f64 = 0.18;
+const TEXT_C_MAX: f64 = 0.15;
 
 pub const NEUTRAL_PALETTE: [[u8; 3]; 3] = [[248, 249, 252], [235, 238, 245], [218, 224, 236]];
 pub const WHITE_PALETTE: [[u8; 3]; 3] = [[255, 255, 255], [244, 246, 251], [230, 234, 243]];
@@ -206,7 +206,7 @@ fn oklab_to_lch(lab: [f64; 3]) -> [f64; 3] {
 }
 
 fn family_score(f: FamilyStats) -> f64 {
-    let mut s = f.share.powf(0.85) * (0.04 + f.c).powf(0.45);
+    let mut s = f.share.powf(0.70) * (0.025 + f.c).powf(0.85);
     if f.l < 0.20 {
         s *= 0.45;
     } else if f.l > 0.94 && f.c < 0.04 {
@@ -242,7 +242,7 @@ fn text_color(l: f64, c: f64, h: f64) -> [u8; 3] {
 }
 
 fn tonal_highlight(l: f64, c: f64, h: f64) -> (f64, f64, f64) {
-    ((l + 0.16).min(0.95), c * 0.52, h)
+    ((l + 0.14).min(0.95), c * 0.72, h)
 }
 
 fn tonal_mid(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) {
@@ -472,5 +472,23 @@ mod tests {
         let h2 = rgb_to_lch(pal[2])[2];
         assert!(hue_diff(h0, h2) < 8.0);
         assert!(rgb_to_lch(pal[2])[0] > rgb_to_lch(pal[0])[0]);
+    }
+
+    #[test]
+    fn real_accent_beats_larger_muted_beige_without_neon() {
+        let mut rgba = Vec::with_capacity(4 * 100);
+        for i in 0..100 {
+            if i < 48 {
+                rgba.extend_from_slice(&[28, 28, 32, 255]);
+            } else if i < 88 {
+                rgba.extend_from_slice(&[214, 198, 178, 255]);
+            } else {
+                rgba.extend_from_slice(&[218, 92, 108, 255]);
+            }
+        }
+        let pal = palette_from_rgba(&rgba);
+        let lch = rgb_to_lch(pal[0]);
+        assert!(pal[0][0] > pal[0][1].saturating_add(25));
+        assert!(lch[1] <= TEXT_C_MAX + 0.01);
     }
 }
