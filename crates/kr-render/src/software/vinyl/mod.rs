@@ -228,7 +228,7 @@ impl VinylCache {
         let max_w_u32 = max_w.ceil() as u32;
         let center_y = frame_h as f32 * 0.50 + drift_y as f32 + scroll_shift;
         let s = (scale * cfg.screensaver.font_scale).clamp(0.65, 2.2);
-        let gap_active = 32.0 * s;
+        let gap_active = 34.0 * s;
         let gap_normal = 22.0 * s;
 
         if self.line_cache.len() > LINE_CACHE_CAP {
@@ -238,7 +238,7 @@ impl VinylCache {
         let active_ink_top: i32;
         let active_ink_bottom: i32;
         let cur_line = &lines[cur];
-        let sub_gap = (9.0 * s).round() as i32;
+        let sub_gap = (14.0 * s).round() as i32;
         let sub_px = (17.0 * s).max(11.0);
         let sub_px_x10 = (sub_px * 10.0).round() as u32;
         let line_has_text = !cur_line.text.trim().is_empty();
