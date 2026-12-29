@@ -207,25 +207,22 @@ pub(super) fn line_wipe_progress(lines: &[Line], idx: usize, line: &Line, pos_se
     ((pos_secs - start) / (end - start)).clamp(0.0, 1.0) as f32
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_sub_line(
+pub(super) struct CachedVinylSub {
+    pub(super) rgba: Vec<u8>,
+    pub(super) w: usize,
+    pub(super) h: usize,
+}
+
+fn shape_sub_buffer(
     font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
-    bgra: &mut [u8],
-    frame_w: u32,
-    frame_h: u32,
     text: &str,
     px: f32,
+    lh: f32,
     max_w: f32,
-    x: i32,
-    y: i32,
-    rgb: [u8; 3],
-    opacity: f32,
-) {
-    let lh = px * 1.25;
+) -> (Buffer, usize, f32) {
     let mut buf = Buffer::new(font_system, Metrics::new(px, lh));
     buf.set_wrap(Wrap::WordOrGlyph);
-    buf.set_size(Some(max_w), Some(lh * 1.5));
+    buf.set_size(Some(max_w), None);
     buf.set_text(
         text,
         &Attrs::new().family(Family::SansSerif),
@@ -233,23 +230,92 @@ pub(super) fn draw_sub_line(
         None,
     );
     buf.shape_until_scroll(font_system, false);
-    let rw = max_w.ceil() as usize;
-    let rh = (lh * 1.5).ceil() as usize;
+    let mut rows = 0usize;
+    let mut max_line_w = 0.0_f32;
+    for run in buf.layout_runs() {
+        rows += 1;
+        max_line_w = max_line_w.max(run.line_w);
+    }
+    (buf, rows.max(1), max_line_w)
+}
+
+fn sub_block_height(rows: usize, lh: f32) -> i32 {
+    (rows as f32 * lh).ceil() as i32
+}
+
+pub(super) fn rasterize_vinyl_sub(
+    font_system: &mut FontSystem,
+    swash_cache: &mut SwashCache,
+    romaji: &str,
+    translation: &str,
+    px: f32,
+    max_w: f32,
+    between_gap: i32,
+) -> CachedVinylSub {
+    let lh = px * 1.25;
+    let tail_pad = (px * 0.28).ceil() as usize;
+    let max_rw = max_w.ceil().max(1.0) as usize + 8;
+
+    let r_part = (!romaji.is_empty()).then(|| shape_sub_buffer(font_system, romaji, px, lh, max_w));
+    let t_part = (!translation.is_empty())
+        .then(|| shape_sub_buffer(font_system, translation, px, lh, max_w));
+
+    let mut content_w = 0.0_f32;
+    let mut total_h = 0usize;
+    let mut tr_y = 0i32;
+
+    if let Some((_, rows, lw)) = r_part.as_ref() {
+        content_w = content_w.max(*lw);
+        let rh = sub_block_height(*rows, lh).max(0);
+        total_h += rh as usize;
+        tr_y = rh;
+    }
+    if r_part.is_some() && t_part.is_some() {
+        let gap = between_gap.max(0);
+        total_h += gap as usize;
+        tr_y += gap;
+    }
+    if let Some((_, rows, lw)) = t_part.as_ref() {
+        content_w = content_w.max(*lw);
+        total_h += sub_block_height(*rows, lh).max(0) as usize;
+    }
+
+    let rw = (content_w.ceil() as usize + 8).clamp(1, max_rw);
+    let rh = (total_h + tail_pad).max(1);
     let mut rgba = vec![0u8; rw * rh * 4];
-    stamp_buffer(
-        font_system,
-        swash_cache,
-        &buf,
-        0,
-        0,
-        rw,
-        rh,
-        rgb,
-        opacity,
-        None,
-        &mut rgba,
-    );
-    composite_rgba_bgra(bgra, frame_w, frame_h, &rgba, rw, rh, x, y, 1.0);
+
+    if let Some((ref rbuf, _, _)) = r_part {
+        stamp_buffer(
+            font_system,
+            swash_cache,
+            rbuf,
+            0,
+            0,
+            rw,
+            rh,
+            [215, 220, 232],
+            0.76,
+            None,
+            &mut rgba,
+        );
+    }
+    if let Some((ref tbuf, _, _)) = t_part {
+        stamp_buffer(
+            font_system,
+            swash_cache,
+            tbuf,
+            0,
+            tr_y,
+            rw,
+            rh,
+            [210, 214, 224],
+            0.68,
+            None,
+            &mut rgba,
+        );
+    }
+
+    CachedVinylSub { rgba, w: rw, h: rh }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -352,5 +418,51 @@ pub(super) fn composite_rgba_bgra(
             bgra[di + 2] = (r + ((bgra[di + 2] as u32 * inv + 127) / 255)).min(255) as u8;
             bgra[di + 3] = 255;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sub_block_keeps_multiline_translation_and_stacks_with_romaji() {
+        let mut fs = FontSystem::new();
+        let mut swash = SwashCache::new();
+        let px = 17.0_f32;
+        let lh = px * 1.25;
+        let long_tr = "Dan aku tahu saat aku membutuhkannya, aku bisa mengandalkanmu seperti empat, tiga, dua";
+
+        let single = rasterize_vinyl_sub(
+            &mut fs,
+            &mut swash,
+            "go toubun ja iya da kara",
+            "",
+            px,
+            420.0,
+            2,
+        );
+        let two_line = rasterize_vinyl_sub(&mut fs, &mut swash, "", long_tr, px, 360.0, 2);
+        let both = rasterize_vinyl_sub(
+            &mut fs,
+            &mut swash,
+            "go toubun ja iya da kara",
+            long_tr,
+            px,
+            360.0,
+            2,
+        );
+
+        assert!(two_line.h > (lh * 1.8).ceil() as usize);
+        assert!(both.h >= single.h + (lh * 1.8).ceil() as usize);
+        assert!(single.w < 360);
+
+        let bottom_band_start = (lh * 1.15).floor() as usize * two_line.w * 4;
+        assert!(
+            two_line.rgba[bottom_band_start..]
+                .chunks_exact(4)
+                .any(|p| p[3] > 0),
+            "second wrapped line must contain visible pixels"
+        );
     }
 }

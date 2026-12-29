@@ -13,8 +13,8 @@ use crate::stage_render::interlude::draw_interlude;
 pub(super) use disc::apply_vinyl_vignette;
 use disc::{build_shadow_pixmap, build_sheen_pixmap, build_vinyl_disc};
 use text::{
-    CachedVinylLine, apply_multiline_wipe_mask, composite_mask_bgra, composite_rgba_bgra,
-    draw_sub_line, line_wipe_progress, rasterize_vinyl_line,
+    CachedVinylLine, CachedVinylSub, apply_multiline_wipe_mask, composite_mask_bgra,
+    composite_rgba_bgra, line_wipe_progress, rasterize_vinyl_line, rasterize_vinyl_sub,
 };
 
 const TARGET_SPIN_RAD_PER_SEC: f32 = 0.85;
@@ -31,6 +31,15 @@ struct LineCacheKey {
     blur_r: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SubCacheKey {
+    romaji: String,
+    translation: String,
+    px_x10: u32,
+    max_w: u32,
+    between_gap: u32,
+}
+
 #[derive(Default)]
 pub(super) struct VinylCache {
     disc_key: Option<(u32, u64, [u8; 3])>,
@@ -40,6 +49,7 @@ pub(super) struct VinylCache {
     sheen_pixmap: Option<Pixmap>,
     work_pixmap: Option<Pixmap>,
     line_cache: HashMap<LineCacheKey, CachedVinylLine>,
+    sub_cache: Option<(SubCacheKey, CachedVinylSub)>,
     wipe_scratch: Vec<u8>,
     angle_rad: f32,
     velocity: f32,
@@ -227,18 +237,48 @@ impl VinylCache {
         }
 
         let active_half_h: f32;
-        let mut sub_h = 0.0_f32;
         let cur_line = &lines[cur];
-        let sub_text = if cfg.romaji.enabled && !cur_line.romaji.trim().is_empty() {
-            Some((&cur_line.romaji, [215, 220, 232], 0.76_f32))
-        } else if cfg.translation.enabled && !cur_line.translation.trim().is_empty() {
-            Some((&cur_line.translation, [210, 214, 224], 0.68_f32))
+        let sub_top_gap = (3.0 * s).round() as i32;
+        let sub_between_gap = (2.0 * s).round().max(0.0) as u32;
+        let sub_px = (17.0 * s).max(11.0);
+        let romaji_text = if cfg.romaji.enabled {
+            cur_line.romaji.trim()
         } else {
-            None
+            ""
         };
-        if sub_text.is_some() && !cur_line.text.trim().is_empty() {
-            sub_h = 24.0 * s;
-        }
+        let tr_text = if cfg.translation.enabled {
+            cur_line.translation.trim()
+        } else {
+            ""
+        };
+        let has_sub =
+            (!romaji_text.is_empty() || !tr_text.is_empty()) && !cur_line.text.trim().is_empty();
+        let sub_h = if has_sub {
+            let sub_key = SubCacheKey {
+                romaji: romaji_text.to_owned(),
+                translation: tr_text.to_owned(),
+                px_x10: (sub_px * 10.0).round() as u32,
+                max_w: max_w_u32,
+                between_gap: sub_between_gap,
+            };
+            let needs_build = self.sub_cache.as_ref().is_none_or(|(k, _)| *k != sub_key);
+            if needs_build {
+                let built = rasterize_vinyl_sub(
+                    font_system,
+                    swash_cache,
+                    romaji_text,
+                    tr_text,
+                    sub_px,
+                    max_w,
+                    sub_between_gap as i32,
+                );
+                self.sub_cache = Some((sub_key, built));
+            }
+            sub_top_gap as f32 + self.sub_cache.as_ref().map_or(0.0, |(_, b)| b.h as f32)
+        } else {
+            self.sub_cache = None;
+            0.0
+        };
 
         if cur_line.text.trim().is_empty() {
             let iw = (140.0 * s).ceil() as u32;
@@ -333,20 +373,17 @@ impl VinylCache {
                 1.0,
             );
 
-            if let Some((txt, rgb, op)) = sub_text {
-                draw_sub_line(
-                    font_system,
-                    swash_cache,
+            if let Some((_, ref sub)) = self.sub_cache {
+                composite_rgba_bgra(
                     bgra,
                     frame_w,
                     frame_h,
-                    txt,
-                    (17.0 * s).max(11.0),
-                    max_w,
+                    &sub.rgba,
+                    sub.w,
+                    sub.h,
                     col_x,
-                    y0 + cached.main_h.round() as i32 + (3.0 * s).round() as i32,
-                    rgb,
-                    op,
+                    y0 + cached.main_h.round() as i32 + sub_top_gap,
+                    1.0,
                 );
             }
         }
