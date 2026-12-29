@@ -424,33 +424,33 @@ impl PositionEditorState {
         let mut x_pct = bx * 100.0;
         let mut y_pct = by * 100.0;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            if ui
-                .add(
-                    egui::Slider::new(&mut x_pct, 0.0..=((1.0 - bw).max(0.0) * 100.0))
-                        .text("X")
-                        .max_decimals(0)
-                        .suffix("%"),
-                )
-                .changed()
-            {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let max_x = (1.0 - bw).max(0.0) * 100.0;
+            let max_y = (1.0 - BAND_H_FRAC).max(0.0) * 100.0;
+            ui.label(
+                egui::RichText::new("X")
+                    .size(12.0)
+                    .color(crate::theme::text_secondary()),
+            );
+            ui.spacing_mut().slider_width = 120.0;
+            if crate::theme::themed_slider_f32(ui, &mut x_pct, 0.0..=max_x, Some(1.0)).changed() {
                 cfg.column_custom = true;
                 cfg.column_x = (x_pct / 100.0).clamp(0.0, (1.0 - bw).max(0.0));
                 changed = true;
             }
-            if ui
-                .add(
-                    egui::Slider::new(&mut y_pct, 0.0..=((1.0 - BAND_H_FRAC).max(0.0) * 100.0))
-                        .text("Y")
-                        .max_decimals(0)
-                        .suffix("%"),
-                )
-                .changed()
-            {
+            crate::theme::slider_value_badge(ui, &format!("{x_pct:.0}%"));
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("Y")
+                    .size(12.0)
+                    .color(crate::theme::text_secondary()),
+            );
+            if crate::theme::themed_slider_f32(ui, &mut y_pct, 0.0..=max_y, Some(1.0)).changed() {
                 cfg.column_custom = true;
                 cfg.column_y = (y_pct / 100.0).clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
                 changed = true;
             }
+            crate::theme::slider_value_badge(ui, &format!("{y_pct:.0}%"));
         });
 
         changed

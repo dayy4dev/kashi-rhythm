@@ -16,7 +16,7 @@ use kr_core::lyrics::providers::{LyricCandidate, LyricsClient, has_word_timings}
 use crate::theme::{
     CONTROL_RADIUS, accent_button, accent_button_sm, border_subtle, form_row, ghost_button_sm,
     offset_value_editor, pill_tag, section_card_with_desc, surface_elevated, text_muted,
-    text_primary, text_secondary,
+    text_primary, text_secondary, themed_slider_f32,
 };
 
 enum SearchMessage {
@@ -271,13 +271,8 @@ pub(crate) fn render_lyrics_tools(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width =
                         crate::theme::responsive_slider_width(ui, 154.0);
-                    global_changed |= ui
-                        .add(
-                            egui::Slider::new(global_offset, -5.0..=5.0)
-                                .step_by(0.05)
-                                .show_value(false),
-                        )
-                        .changed();
+                    global_changed |=
+                        themed_slider_f32(ui, global_offset, -5.0..=5.0, Some(0.05)).changed();
                     let (ed_changed, was_reset) = offset_value_editor(
                         ui,
                         "sources_global_offset",
@@ -319,13 +314,11 @@ pub(crate) fn render_lyrics_tools(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width =
                         crate::theme::responsive_slider_width(ui, 154.0);
-                    ui.add(
-                        egui::Slider::new(
-                            &mut state.offset_value,
-                            MIN_TRACK_OFFSET_SECS..=MAX_TRACK_OFFSET_SECS,
-                        )
-                        .step_by(0.05)
-                        .show_value(false),
+                    themed_slider_f32(
+                        ui,
+                        &mut state.offset_value,
+                        MIN_TRACK_OFFSET_SECS..=MAX_TRACK_OFFSET_SECS,
+                        Some(0.05),
                     );
                     let (_, was_reset) = offset_value_editor(
                         ui,

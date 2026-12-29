@@ -22,10 +22,17 @@ const MAC_GREEN_ICON: Color32 = Color32::from_rgb(0x00, 0x65, 0x00);
 const DOT_D: f32 = 12.0;
 const DOT_GAP: f32 = 8.0;
 
-pub(crate) fn show(ui: &mut egui::Ui, dark: bool) -> bool {
+pub(crate) fn show(ui: &mut egui::Ui, dark: bool, crumb: &str) -> bool {
     let is_maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
     let full_w = ui.available_width();
     let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(full_w, STRIP_H), Sense::hover());
+    ui.painter().text(
+        Pos2::new(bar_rect.min.x + 24.0, bar_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        crumb,
+        egui::FontId::proportional(12.0),
+        text_muted(),
+    );
 
     let group_w = DOT_D * 3.0 + DOT_GAP * 2.0;
     let controls_right = bar_rect.max.x - 16.0;

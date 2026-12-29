@@ -3,12 +3,12 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use egui::{Color32, Margin, Stroke, TextureHandle, Vec2};
+use egui::{Margin, Stroke, TextureHandle, Vec2};
 use kr_core::ipc::{read_overlay_enabled, send_overlay_enabled};
 
 use crate::theme::{
-    CARD_RADIUS, border_subtle, surface_card, surface_elevated, text_muted, text_primary,
-    toggle_switch,
+    CARD_RADIUS, accent, border_subtle, draw_app_icon, set_album_accent, surface_card,
+    surface_strong, text_muted, text_primary, toggle_switch,
 };
 
 struct TrackSnapshot {
@@ -19,6 +19,7 @@ struct TrackSnapshot {
     playing: bool,
     cover_bytes: Option<Vec<u8>>,
     cover_rgba: Option<(u32, u32, Vec<u8>)>,
+    accent_rgb: Option<[u8; 3]>,
     cover_changed: bool,
 }
 
@@ -53,7 +54,7 @@ impl NowPlayingCard {
                         }
                         let key = format!("{}|{}", np.title, np.artist);
                         let cover_changed = key != last_key;
-                        let (cover_bytes, cover_rgba) = if cover_changed {
+                        let (cover_bytes, cover_rgba, accent_rgb) = if cover_changed {
                             last_key = key;
                             let bytes = s.cover_bytes(&[]);
                             let thumb = bytes.as_deref().and_then(|raw| {
@@ -66,9 +67,13 @@ impl NowPlayingCard {
                                 let rgba = t.to_rgba8();
                                 Some((rgba.width(), rgba.height(), rgba.into_raw()))
                             });
-                            (bytes, thumb)
+                            let acc = thumb.as_ref().map(|(_, _, raw)| {
+                                let pal = kr_render::colors::palette_from_rgba(raw);
+                                pal[0]
+                            });
+                            (bytes, thumb, acc)
                         } else {
-                            (None, None)
+                            (None, None, None)
                         };
                         Some(TrackSnapshot {
                             title: np.title,
@@ -78,6 +83,7 @@ impl NowPlayingCard {
                             playing: np.playing,
                             cover_bytes,
                             cover_rgba,
+                            accent_rgb,
                             cover_changed,
                         })
                     });
@@ -115,7 +121,8 @@ impl NowPlayingCard {
         }
     }
 
-    pub(crate) fn poll(&mut self, ctx: &egui::Context, data_dir: &Path) {
+    pub(crate) fn poll(&mut self, ctx: &egui::Context, data_dir: &Path) -> bool {
+        let mut accent_changed = false;
         let mut latest = None;
         while let Ok(msg) = self.rx.try_recv() {
             latest = Some(msg);
@@ -132,6 +139,8 @@ impl NowPlayingCard {
                     if snap.cover_changed {
                         self.cover_bytes = snap.cover_bytes;
                         self.cover_rev = self.cover_rev.wrapping_add(1);
+                        set_album_accent(snap.accent_rgb);
+                        accent_changed = true;
                         if let Some((w, h, raw)) = snap.cover_rgba {
                             let img = egui::ColorImage::from_rgba_unmultiplied(
                                 [w as usize, h as usize],
@@ -158,6 +167,8 @@ impl NowPlayingCard {
                     self.cover_tex = None;
                     if had_track {
                         self.cover_rev = self.cover_rev.wrapping_add(1);
+                        set_album_accent(None);
+                        accent_changed = true;
                     }
                 }
             }
@@ -168,6 +179,7 @@ impl NowPlayingCard {
                 self.overlay_enabled = on;
             }
         }
+        accent_changed
     }
 
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, data_dir: &Path) -> Option<(String, bool)> {
@@ -176,33 +188,32 @@ impl NowPlayingCard {
             .fill(surface_card())
             .stroke(Stroke::new(1.0, border_subtle()))
             .corner_radius(CARD_RADIUS)
-            .inner_margin(Margin::same(10))
+            .inner_margin(Margin::same(11))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                     ui.horizontal(|ui| {
                         let (cover_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
+                            ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::hover());
                         if let Some(tex) = &self.cover_tex {
-                            ui.painter().image(
-                                tex.id(),
-                                cover_rect,
-                                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
+                            let img = egui::Image::from_texture((tex.id(), Vec2::splat(38.0)))
+                                .corner_radius(7.0);
+                            img.paint_at(ui, cover_rect);
                         } else {
-                            ui.painter()
-                                .rect_filled(cover_rect, 5.0, surface_elevated());
+                            let icon_ui_rect = cover_rect;
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(icon_ui_rect), |ui| {
+                                draw_app_icon(ui, 38.0);
+                            });
                         }
                         ui.painter().rect_stroke(
                             cover_rect,
-                            5.0,
+                            7.0,
                             Stroke::new(1.0, border_subtle()),
                             egui::StrokeKind::Inside,
                         );
-                        ui.add_space(2.0);
+                        ui.add_space(4.0);
                         ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.spacing_mut().item_spacing.y = 2.0;
                             let title = self.title.as_deref().unwrap_or("Nothing playing");
                             let artist = self
                                 .artist
@@ -211,7 +222,7 @@ impl NowPlayingCard {
                                 .unwrap_or("Idle");
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(title).size(12.0).strong().color(
+                                    egui::RichText::new(title).size(12.5).strong().color(
                                         if self.title.is_some() {
                                             text_primary()
                                         } else {
@@ -230,10 +241,20 @@ impl NowPlayingCard {
                         });
                     });
 
-                    ui.add_space(8.0);
-                    let line = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-                    ui.painter().rect_filled(line, 0.0, border_subtle());
-                    ui.add_space(8.0);
+                    ui.add_space(9.0);
+                    let prog_rect = ui.allocate_space(Vec2::new(ui.available_width(), 3.0)).1;
+                    ui.painter().rect_filled(prog_rect, 1.5, surface_strong());
+                    if self.duration_secs > 0.5 && self.title.is_some() {
+                        let frac =
+                            (self.live_position_secs() / self.duration_secs).clamp(0.0, 1.0) as f32;
+                        let fw = (prog_rect.width() * frac).max(if frac > 0.0 { 3.0 } else { 0.0 });
+                        let fill = egui::Rect::from_min_size(
+                            prog_rect.min,
+                            Vec2::new(fw, prog_rect.height()),
+                        );
+                        ui.painter().rect_filled(fill, 1.5, accent());
+                    }
+                    ui.add_space(9.0);
 
                     ui.horizontal(|ui| {
                         let status_label = if self.overlay_enabled {

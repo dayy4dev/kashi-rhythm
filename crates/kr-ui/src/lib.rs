@@ -22,10 +22,10 @@ use kr_core::ipc::{default_data_dir, send_preview_signal};
 use kr_core::presets::PresetStore;
 
 use crate::theme::{
-    CONTROL_RADIUS, SIDEBAR_WIDTH, accent_button, apply_theme, apply_visuals, bg_base,
-    border_focus, border_subtle, danger_text, draw_app_icon, ghost_button, hairline, nav_hover,
-    section_card, success, surface_elevated, surface_sidebar, text_muted, text_primary,
-    text_secondary, warn,
+    CONTROL_RADIUS, SIDEBAR_WIDTH, accent, accent_btn, accent_button, apply_theme, apply_visuals,
+    bg_base, border_focus, border_subtle, danger_text, draw_app_icon, draw_nav_icon, ghost_button,
+    hairline, is_dark, nav_active_bg, nav_hover, section_card, status_err_dot, status_ok_dot,
+    status_warn_dot, surface_sidebar, text_muted, text_primary, text_secondary,
 };
 
 pub(crate) use confirm_modal::ConfirmAction;
@@ -50,6 +50,28 @@ enum Tab {
 }
 
 impl Tab {
+    fn group(self) -> &'static str {
+        match self {
+            Tab::General | Tab::TextFx | Tab::Language | Tab::CoverCard => "Appearance",
+            Tab::ScreenSaver | Tab::Sources | Tab::Integrations => "Playback",
+            Tab::Zones | Tab::CyberLogs => "System",
+        }
+    }
+
+    fn icon_idx(self) -> u8 {
+        match self {
+            Tab::General => 0,
+            Tab::TextFx => 1,
+            Tab::Language => 2,
+            Tab::CoverCard => 3,
+            Tab::ScreenSaver => 4,
+            Tab::Sources => 5,
+            Tab::Integrations => 6,
+            Tab::Zones => 7,
+            Tab::CyberLogs => 8,
+        }
+    }
+
     fn subtitle(self) -> &'static str {
         match self {
             Tab::General => "Presets, overlay layout, and animation behavior.",
@@ -330,7 +352,9 @@ impl eframe::App for SettingsApp {
             self.status = msg;
             self.status_error = err;
         }
-        self.now_playing.poll(ui.ctx(), &self.data_dir);
+        if self.now_playing.poll(ui.ctx(), &self.data_dir) {
+            apply_visuals(ui.ctx(), self.cfg.settings_dark);
+        }
 
         if let Some(since) = self.dirty_since
             && since.elapsed() >= Duration::from_millis(120)
@@ -395,71 +419,100 @@ impl eframe::App for SettingsApp {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
 
-                ui.add_space(18.0);
+                ui.add_space(16.0);
 
-                let tabs = [
-                    Tab::General,
-                    Tab::TextFx,
-                    Tab::Language,
-                    Tab::CoverCard,
-                    Tab::ScreenSaver,
-                    Tab::Sources,
-                    Tab::Integrations,
-                    Tab::Zones,
-                    Tab::CyberLogs,
+                let groups: &[(&str, &[Tab])] = &[
+                    (
+                        "Appearance",
+                        &[Tab::General, Tab::TextFx, Tab::Language, Tab::CoverCard],
+                    ),
+                    (
+                        "Playback",
+                        &[Tab::ScreenSaver, Tab::Sources, Tab::Integrations],
+                    ),
+                    ("System", &[Tab::Zones, Tab::CyberLogs]),
                 ];
-                for tab in tabs {
-                    let active = self.tab == tab;
-                    let label = self.tab_title(tab);
-                    let desired = egui::vec2(ui.available_width(), 31.0);
-                    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
-                    let activated = resp.clicked()
-                        || (resp.has_focus()
-                            && ui.input(|i| {
-                                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)
-                            }));
-                    let p = ui.painter();
-                    if active {
-                        p.rect_filled(rect, CONTROL_RADIUS, surface_elevated());
-                    } else if resp.hovered() {
-                        p.rect_filled(rect, CONTROL_RADIUS, nav_hover());
-                    }
-                    if resp.has_focus() {
-                        p.rect_stroke(
-                            rect,
-                            CONTROL_RADIUS,
-                            egui::Stroke::new(1.5, border_focus()),
-                            egui::StrokeKind::Inside,
+                for &(group_name, group_tabs) in groups {
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new(group_name)
+                                .size(11.0)
+                                .strong()
+                                .color(text_muted()),
                         );
-                    }
-                    let fg = if active || resp.hovered() {
-                        text_primary()
-                    } else {
-                        text_secondary()
-                    };
-                    let font = egui::FontId::proportional(13.0);
-                    p.text(
-                        egui::pos2(rect.left() + 10.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        font,
-                        fg,
-                    );
-                    if active {
-                        p.rect_filled(
-                            egui::Rect::from_center_size(
-                                egui::pos2(rect.left() + 2.5, rect.center().y),
-                                egui::vec2(2.5, 14.0),
-                            ),
-                            1.5,
-                            text_primary(),
+                    });
+                    ui.add_space(4.0);
+                    for &tab in group_tabs {
+                        let active = self.tab == tab;
+                        let label = self.tab_title(tab);
+                        let desired = egui::vec2(ui.available_width(), 34.0);
+                        let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+                        let activated = resp.clicked()
+                            || (resp.has_focus()
+                                && ui.input(|i| {
+                                    i.key_pressed(egui::Key::Enter)
+                                        || i.key_pressed(egui::Key::Space)
+                                }));
+                        let p = ui.painter();
+                        if active {
+                            p.rect_filled(rect, CONTROL_RADIUS, nav_active_bg());
+                        } else if resp.hovered() {
+                            p.rect_filled(rect, CONTROL_RADIUS, nav_hover());
+                        }
+                        if resp.has_focus() {
+                            p.rect_stroke(
+                                rect,
+                                CONTROL_RADIUS,
+                                egui::Stroke::new(1.5, border_focus()),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        let icon_rect = egui::Rect::from_center_size(
+                            egui::pos2(rect.left() + 18.0, rect.center().y),
+                            egui::vec2(24.0, 24.0),
                         );
+                        let (icon_bg, icon_fg) = if active {
+                            let a = if is_dark() { accent() } else { accent_btn() };
+                            let bg = egui::Color32::from_rgba_unmultiplied(
+                                a.r(),
+                                a.g(),
+                                a.b(),
+                                if is_dark() { 42 } else { 30 },
+                            );
+                            (bg, a)
+                        } else if resp.hovered() {
+                            (nav_active_bg(), text_primary())
+                        } else {
+                            (egui::Color32::TRANSPARENT, text_muted())
+                        };
+                        p.rect_filled(icon_rect, 6.0, icon_bg);
+                        draw_nav_icon(p, icon_rect.center(), tab.icon_idx(), icon_fg);
+
+                        let fg = if active || resp.hovered() {
+                            text_primary()
+                        } else {
+                            text_secondary()
+                        };
+                        let font = if active {
+                            egui::FontId::new(13.0, egui::FontFamily::Name("bold".into()))
+                        } else {
+                            egui::FontId::proportional(13.0)
+                        };
+                        p.text(
+                            egui::pos2(rect.left() + 38.0, rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            label,
+                            font,
+                            fg,
+                        );
+                        let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if activated {
+                            self.tab = tab;
+                        }
+                        ui.add_space(2.0);
                     }
-                    let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if activated {
-                        self.tab = tab;
-                    }
-                    ui.add_space(2.0);
+                    ui.add_space(10.0);
                 }
 
                 let card_h_id = egui::Id::unique("kr_np_card_height");
@@ -491,11 +544,13 @@ impl eframe::App for SettingsApp {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(bg_base()))
             .show(ui, |ui| {
-                if title_bar::show(ui, self.cfg.settings_dark) {
+                let crumb = format!("{} / {}", self.tab.group(), self.tab_title(self.tab));
+                if title_bar::show(ui, self.cfg.settings_dark, &crumb) {
                     self.cfg.settings_dark = !self.cfg.settings_dark;
                     apply_visuals(ui.ctx(), self.cfg.settings_dark);
                     self.mark_dirty();
                 }
+                hairline(ui);
             });
 
         egui::Panel::bottom("kr_footer")
@@ -508,11 +563,11 @@ impl eframe::App for SettingsApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let dot_color = if self.status_error {
-                                danger_text()
+                                status_err_dot()
                             } else if self.dirty_since.is_some() {
-                                warn()
+                                status_warn_dot()
                             } else {
-                                success()
+                                status_ok_dot()
                             };
                             let (dot_rect, _) =
                                 ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());

@@ -3,8 +3,8 @@ use kr_core::sites::SITES;
 
 use crate::lyrics_tools::render_lyrics_tools;
 use crate::theme::{
-    chip_button, form_row, ghost_button, ghost_button_sm, section_card, section_card_with_desc,
-    segmented_bar, text_muted, text_primary, toggle_row,
+    chip_button_check, form_row, ghost_button, ghost_button_sm, section_card,
+    section_card_with_desc, segmented_bar, text_muted, text_primary, themed_checkbox, toggle_row,
 };
 use crate::{SettingsApp, fetch_media_sources};
 
@@ -44,7 +44,7 @@ impl SettingsApp {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                     for &(sid, label) in SITES {
                         let enabled = !self.cfg.sites_off.iter().any(|s| s == sid);
-                        if chip_button(ui, label, enabled).clicked() {
+                        if chip_button_check(ui, label, enabled).clicked() {
                             if enabled {
                                 self.cfg.sites_off.push(sid.to_owned());
                                 self.cfg.sites_off.sort();
@@ -124,7 +124,7 @@ impl SettingsApp {
                     } else {
                         format!("Block {label} ({src})")
                     };
-                    if ui.checkbox(&mut blocked_toggle, display).changed() {
+                    if themed_checkbox(ui, &mut blocked_toggle, &display).changed() {
                         if blocked_toggle {
                             if !is_blocked {
                                 self.cfg.sources_blocked.push(src.clone());

@@ -3,7 +3,8 @@ use kr_core::config::ColorMode;
 use crate::SettingsApp;
 use crate::theme::{
     CARD_RADIUS, border_subtle, color_row, form_row, ghost_button_sm, section_card,
-    section_card_toggle, segmented_bar, slider_value_badge, text_primary,
+    section_card_toggle, segmented_bar, slider_value_badge, text_primary, themed_slider_f32,
+    themed_slider_i32,
 };
 
 impl SettingsApp {
@@ -90,10 +91,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.shadow.opacity * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 0.0..=100.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 0.0..=100.0, None).changed() {
                             self.cfg.shadow.opacity = pct / 100.0;
                             changed = true;
                         }
@@ -105,12 +103,9 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.shadow.blur, 0.0..=2.0)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_f32(ui, &mut self.cfg.shadow.blur, 0.0..=2.0, None)
+                                .changed();
                         slider_value_badge(ui, &format!("{:.2}", self.cfg.shadow.blur));
                     });
                 });
@@ -119,11 +114,7 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.shadow.offset_x, -16..=16)
-                                    .show_value(false),
-                            )
+                        changed |= themed_slider_i32(ui, &mut self.cfg.shadow.offset_x, -16..=16)
                             .changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.shadow.offset_x));
                     });
@@ -133,11 +124,7 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.shadow.offset_y, -16..=16)
-                                    .show_value(false),
-                            )
+                        changed |= themed_slider_i32(ui, &mut self.cfg.shadow.offset_y, -16..=16)
                             .changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.shadow.offset_y));
                     });
@@ -165,10 +152,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.glow.intensity * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 0.0..=200.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 0.0..=200.0, None).changed() {
                             self.cfg.glow.intensity = pct / 100.0;
                             changed = true;
                         }
@@ -193,12 +177,9 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.outline.width, 0.5..=4.0)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_f32(ui, &mut self.cfg.outline.width, 0.5..=4.0, None)
+                                .changed();
                         slider_value_badge(ui, &format!("{:.2} px", self.cfg.outline.width));
                     });
                 });
@@ -224,12 +205,8 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.depth.layers, 1..=8)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_i32(ui, &mut self.cfg.depth.layers, 1..=8).changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.depth.layers));
                     });
                 });
@@ -238,12 +215,8 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.depth.offset_x, -4..=4)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_i32(ui, &mut self.cfg.depth.offset_x, -4..=4).changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.depth.offset_x));
                     });
                 });
@@ -252,12 +225,8 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.depth.offset_y, -4..=4)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_i32(ui, &mut self.cfg.depth.offset_y, -4..=4).changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.depth.offset_y));
                     });
                 });

@@ -1,9 +1,10 @@
 use kr_core::config::{RgbColor, ScreensaverBgMode};
 
 use crate::SettingsApp;
+use crate::tabs::visual_tiles::screensaver_bg_tiles;
 use crate::theme::{
-    chip_button, color_row, divider, form_row, section_card, section_card_with_desc, segmented_bar,
-    slider_value_badge, text_muted, toggle_row,
+    chip_button, color_row, divider, form_row, section_card, section_card_with_desc,
+    slider_value_badge, text_muted, themed_slider_f32, themed_slider_u32, toggle_row,
 };
 
 const BG_SWATCHES: [(&str, RgbColor); 4] = [
@@ -94,30 +95,37 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.screensaver.font_scale, 0.6..=2.2)
-                                    .step_by(0.05)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |= themed_slider_f32(
+                            ui,
+                            &mut self.cfg.screensaver.font_scale,
+                            0.6..=2.2,
+                            Some(0.05),
+                        )
+                        .changed();
                         slider_value_badge(ui, &format!("{:.2}x", self.cfg.screensaver.font_scale));
                     });
                 });
                 ui.add_space(10.0);
 
-                form_row(ui, "Background mode", |ui| {
-                    changed |= segmented_bar(
-                        ui,
-                        &mut self.cfg.screensaver.bg_mode,
-                        &[
-                            (ScreensaverBgMode::Solid, "Solid color"),
-                            (ScreensaverBgMode::Gradient, "Album gradient"),
-                            (ScreensaverBgMode::Cover, "Blurred cover"),
-                            (ScreensaverBgMode::Vinyl, "Vinyl"),
-                        ],
-                    );
-                });
+                ui.label(
+                    egui::RichText::new("Background mode")
+                        .size(12.5)
+                        .color(crate::theme::text_secondary()),
+                );
+                ui.add_space(6.0);
+                let mut bg_mode = self.cfg.screensaver.bg_mode;
+                if screensaver_bg_tiles(
+                    ui,
+                    &mut bg_mode,
+                    &self.cfg.screensaver,
+                    self.now_playing.title.as_deref(),
+                    self.now_playing.artist.as_deref(),
+                    self.now_playing.cover_bytes.as_deref(),
+                    self.now_playing.cover_rev,
+                ) {
+                    self.cfg.screensaver.bg_mode = bg_mode;
+                    changed = true;
+                }
                 ui.add_space(10.0);
 
                 form_row(ui, "Background color", |ui| {
@@ -196,16 +204,9 @@ impl SettingsApp {
             form_row(ui, "Auto-open when idle", |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
-                    let mut mins = self.cfg.screensaver.auto_idle_mins as f32;
-                    let resp = ui.add(
-                        egui::Slider::new(&mut mins, 0.0..=60.0)
-                            .step_by(1.0)
-                            .show_value(false),
-                    );
-                    if resp.changed() {
-                        self.cfg.screensaver.auto_idle_mins = mins.round() as u32;
-                        changed = true;
-                    }
+                    changed |=
+                        themed_slider_u32(ui, &mut self.cfg.screensaver.auto_idle_mins, 0..=60)
+                            .changed();
                     let label = if self.cfg.screensaver.auto_idle_mins == 0 {
                         "Off".to_owned()
                     } else {

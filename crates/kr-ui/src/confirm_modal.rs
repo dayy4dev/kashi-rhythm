@@ -23,97 +23,82 @@ pub(crate) enum ConfirmAction {
 }
 
 impl ConfirmAction {
-    fn copy(self) -> (&'static str, &'static str, &'static str, bool) {
+    fn copy(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::ResetDefaults => (
                 "Reset all defaults?",
                 "This restores every setting to default values except your app language.",
                 "Reset Defaults",
-                true,
             ),
             Self::ResetTextColor => (
                 "Reset text color?",
                 "This restores lyric color mode to Album colors and custom color to white.",
                 "Reset Color",
-                false,
             ),
             Self::ResetShadow => (
                 "Reset shadow settings?",
                 "This restores shadow opacity, blur, offsets, and color to defaults.",
                 "Reset Shadow",
-                false,
             ),
             Self::ResetGlow => (
                 "Reset glow settings?",
                 "This restores soft glow intensity to default.",
                 "Reset Glow",
-                false,
             ),
             Self::ResetOutline => (
                 "Reset outline settings?",
                 "This restores outline width and color to defaults.",
                 "Reset Outline",
-                false,
             ),
             Self::ResetDepth => (
                 "Reset text depth?",
                 "This disables 3D text depth and restores layers, offsets, and color to defaults.",
                 "Reset Depth",
-                false,
             ),
             Self::ResetRomanization => (
                 "Reset romanization settings?",
                 "This restores Japanese/Korean romanization style and scale to defaults.",
                 "Reset",
-                false,
             ),
             Self::ResetTranslation => (
                 "Reset translation settings?",
                 "This restores lyrics translation options to defaults and clears any saved LLM endpoint, model, and API key.",
                 "Reset",
-                false,
             ),
             Self::ResetCoverCard => (
                 "Reset cover card settings?",
                 "This restores Dynamic Island notch blur, opacity, and duration to defaults.",
                 "Reset",
-                false,
             ),
             Self::ApplyDiscordSmallIconUrl => (
                 "Use custom image URL?",
                 "Do not use inappropriate, NSFW, illegal, or misleading images. You are solely responsible for any image shown on your Discord profile, and misuse may violate Discord Terms of Service.",
                 "I Understand, Apply",
-                false,
             ),
             Self::ResetDiscordSmallIcon => (
                 "Reset Discord small icon?",
                 "This clears your custom icon URL and restores the default Kashi Rhythm icon.",
                 "Reset Icon",
-                true,
             ),
             Self::ClearLogs => (
                 "Clear diagnostic logs?",
                 "This permanently deletes all saved log entries from kashi-rhythm.log.",
                 "Clear Log",
-                true,
             ),
             Self::ClearLyricsCache => (
                 "Clear lyrics cache?",
                 "This permanently deletes all cached lyrics and translations. Active and future tracks will be fetched fresh.",
                 "Clear Cache",
-                true,
             ),
             Self::DeleteZoneProfile => (
                 "Delete game profile?",
                 "This permanently removes the selected custom game profile and all of its HUD zones.",
                 "Delete Profile",
-                true,
             ),
             Self::ClearZones => (
                 "Clear all zones?",
                 "This removes every forbidden HUD zone from the selected profile. You can still undo during this session.",
                 "Clear All",
-                true,
             ),
         }
     }
@@ -234,7 +219,7 @@ impl SettingsApp {
         let Some(action) = self.confirm_action else {
             return;
         };
-        let (title, body, confirm_label, is_danger) = action.copy();
+        let (title, body, confirm_label) = action.copy();
         let screen = ui.ctx().content_rect();
         egui::Area::new(egui::Id::unique("kr_confirm_backdrop"))
             .order(egui::Order::Foreground)
@@ -275,11 +260,7 @@ impl SettingsApp {
                         ui.add_space(16.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let confirm_resp = if is_danger {
-                                crate::theme::danger_ghost_button(ui, confirm_label)
-                            } else {
-                                accent_button(ui, confirm_label)
-                            };
+                            let confirm_resp = accent_button(ui, confirm_label);
                             if ui.ctx().memory(|m| m.focused().is_none()) {
                                 confirm_resp.request_focus();
                             }

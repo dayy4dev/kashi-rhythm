@@ -1,13 +1,13 @@
 use kr_core::config::{
-    AnimationStyle, ColorMode, DisplayMode, HeldStyle, InterludeStyle, Position, RECOMMENDED_FONTS,
-    TitleDropMode,
+    AnimationStyle, ColorMode, DisplayMode, HeldStyle, Position, RECOMMENDED_FONTS, TitleDropMode,
 };
 
 use crate::SettingsApp;
 use crate::hotkeys_ui::render_hotkeys_card;
+use crate::tabs::visual_tiles::{display_mode_tiles, interlude_style_tiles};
 use crate::theme::{
-    chip_button, divider, form_row, offset_value_editor, pill_tag, section_card, segmented_bar,
-    slider_value_badge, text_muted, toggle_row,
+    chip_button, divider, form_row, offset_value_editor, section_card, segmented_bar,
+    slider_value_badge, status_badge_dot, status_ok_dot, text_muted, themed_slider_f32, toggle_row,
 };
 
 impl SettingsApp {
@@ -19,17 +19,9 @@ impl SettingsApp {
         ui.add_space(14.0);
         section_card(ui, tr.overlay_layout, |ui| {
             form_row(ui, "Display mode", |ui| {
-                changed |= segmented_bar(
-                    ui,
-                    &mut self.cfg.mode,
-                    &[
-                        (DisplayMode::Classic, "Classic"),
-                        (DisplayMode::Edit, "Edit"),
-                        (DisplayMode::Typewriter, "Typewriter"),
-                    ],
-                );
+                changed |= display_mode_tiles(ui, &mut self.cfg.mode);
             });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
 
             form_row(ui, "Position", |ui| {
                 changed |= segmented_bar(
@@ -151,9 +143,8 @@ impl SettingsApp {
             form_row(ui, "Text scale", |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
-                    changed |= ui
-                        .add(egui::Slider::new(&mut self.cfg.scale, 0.4..=1.6).show_value(false))
-                        .changed();
+                    changed |=
+                        themed_slider_f32(ui, &mut self.cfg.scale, 0.4..=1.6, None).changed();
                     slider_value_badge(ui, &format!("{:.2}x", self.cfg.scale));
                 });
             });
@@ -163,12 +154,7 @@ impl SettingsApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width =
                         crate::theme::responsive_slider_width(ui, 154.0);
-                    changed |= ui
-                        .add(
-                            egui::Slider::new(&mut self.cfg.offset, -5.0..=5.0)
-                                .step_by(0.05)
-                                .show_value(false),
-                        )
+                    changed |= themed_slider_f32(ui, &mut self.cfg.offset, -5.0..=5.0, Some(0.05))
                         .changed();
                     let (ed_changed, _) = offset_value_editor(
                         ui,
@@ -188,7 +174,7 @@ impl SettingsApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                         if self.monitors.len() == 1 && self.cfg.screen.is_empty() {
-                            pill_tag(ui, "Primary");
+                            status_badge_dot(ui, "Primary", status_ok_dot());
                             ui.label(
                                 egui::RichText::new(&self.monitors[0].label)
                                     .size(12.0)
@@ -243,14 +229,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = (self.cfg.tilt_strength * 100.0).round();
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut pct, 0.0..=200.0)
-                                    .step_by(5.0)
-                                    .show_value(false),
-                            )
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 0.0..=200.0, Some(5.0)).changed() {
                             self.cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
                             changed = true;
                         }
@@ -263,14 +242,7 @@ impl SettingsApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
                     let mut pct = (self.cfg.tilt_rotation * 100.0).round();
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut pct, 0.0..=250.0)
-                                .step_by(5.0)
-                                .show_value(false),
-                        )
-                        .changed()
-                    {
+                    if themed_slider_f32(ui, &mut pct, 0.0..=250.0, Some(5.0)).changed() {
                         self.cfg.tilt_rotation = (pct / 100.0).clamp(0.0, 2.5);
                         changed = true;
                     }
@@ -320,17 +292,7 @@ impl SettingsApp {
             });
             ui.add_space(8.0);
             form_row(ui, "Interlude style", |ui| {
-                changed |= segmented_bar(
-                    ui,
-                    &mut self.cfg.interlude_style,
-                    &[
-                        (InterludeStyle::Dots, "Dots"),
-                        (InterludeStyle::CountdownRing, "Ring"),
-                        (InterludeStyle::Waveform, "Wave"),
-                        (InterludeStyle::Spectrum, "Spectrum"),
-                        (InterludeStyle::Spark, "Spark"),
-                    ],
-                );
+                changed |= interlude_style_tiles(ui, &mut self.cfg.interlude_style);
             });
             ui.add_space(8.0);
             form_row(ui, "Title drop flash", |ui| {

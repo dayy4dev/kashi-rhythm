@@ -1,3 +1,4 @@
+mod paint;
 mod palette;
 mod widgets;
 
@@ -5,6 +6,7 @@ use std::sync::atomic::Ordering;
 
 use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Vec2};
 
+pub use self::paint::*;
 pub use self::palette::*;
 pub use self::widgets::*;
 
@@ -140,10 +142,10 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
 
     visuals.panel_fill = bg;
     visuals.window_fill = card;
-    visuals.extreme_bg_color = bg;
+    visuals.extreme_bg_color = field_bg();
     visuals.faint_bg_color = elev;
     visuals.window_stroke = Stroke::new(1.0, b_sub);
-    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.window_corner_radius = CornerRadius::same(CARD_RADIUS as u8);
     visuals.selection.bg_fill = selection_bg();
     visuals.selection.stroke = Stroke::new(1.0, tx_p);
 
@@ -152,7 +154,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, tx_s);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(CONTROL_RADIUS as u8);
 
-    visuals.widgets.inactive.bg_fill = bg;
+    visuals.widgets.inactive.bg_fill = field_bg();
     visuals.widgets.inactive.weak_bg_fill = elev;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, b_sub);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, tx_p);

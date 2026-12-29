@@ -396,7 +396,7 @@ fn draw_download_progress_bar(ui: &mut egui::Ui, frac: f32, label: &str) {
     let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
     let radius = rect.height() * 0.5;
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, crate::theme::surface_elevated());
+    painter.rect_filled(rect, radius, crate::theme::field_bg());
     painter.rect_stroke(
         rect,
         radius,
@@ -408,18 +408,20 @@ fn draw_download_progress_bar(ui: &mut egui::Ui, frac: f32, label: &str) {
         (rect.width() * frac.clamp(0.0, 1.0)).max(if frac > 0.0 { rect.height() } else { 0.0 });
     if fill_w > 0.0 {
         let fill_rect = egui::Rect::from_min_size(rect.min, egui::vec2(fill_w, rect.height()));
-        painter.rect_filled(fill_rect, radius, crate::theme::text_primary());
+        let acc = crate::theme::accent();
+        let left = crate::theme::mix_color(crate::theme::accent_2(), acc, 0.38);
+        crate::theme::paint_hgrad_bar(painter, fill_rect, left, acc);
     }
 
     let font = bold_font_id(11.0);
     let text_galley =
-        painter.layout_no_wrap(label.to_owned(), font.clone(), crate::theme::bg_base());
+        painter.layout_no_wrap(label.to_owned(), font.clone(), crate::theme::accent_ink());
     let pad_x = 9.0;
     let inside = fill_w >= text_galley.size().x + pad_x * 2.0;
     let (text_x, text_color) = if inside {
         (
             rect.min.x + fill_w - pad_x - text_galley.size().x,
-            crate::theme::bg_base(),
+            crate::theme::accent_ink(),
         )
     } else {
         (rect.min.x + fill_w + 8.0, crate::theme::text_primary())

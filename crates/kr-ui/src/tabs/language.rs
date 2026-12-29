@@ -3,7 +3,7 @@ use kr_core::config::TranslationTarget;
 use crate::SettingsApp;
 use crate::theme::{
     border_subtle, chip_button, color_row, form_row, section_card, section_card_toggle,
-    slider_value_badge, text_muted,
+    slider_value_badge, text_muted, themed_slider_f32, themed_slider_i32,
 };
 
 const APP_LANGS: &[(&str, &str)] = &[
@@ -171,10 +171,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.romaji.scale * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 20.0..=60.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 20.0..=60.0, None).changed() {
                             self.cfg.romaji.scale = pct / 100.0;
                             changed = true;
                         }
@@ -186,12 +183,8 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.romaji.gap, -6..=16)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_i32(ui, &mut self.cfg.romaji.gap, -6..=16).changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.romaji.gap));
                     });
                 });
@@ -201,10 +194,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.romaji.opacity * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 20.0..=100.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 20.0..=100.0, None).changed() {
                             self.cfg.romaji.opacity = pct / 100.0;
                             changed = true;
                         }
@@ -278,10 +268,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.translation.scale * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 15.0..=80.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 15.0..=80.0, None).changed() {
                             self.cfg.translation.scale = pct / 100.0;
                             changed = true;
                         }
@@ -293,12 +280,8 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.translation.gap, -4..=24)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_i32(ui, &mut self.cfg.translation.gap, -4..=24).changed();
                         slider_value_badge(ui, &format!("{} px", self.cfg.translation.gap));
                     });
                 });
@@ -308,10 +291,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.translation.opacity * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 20.0..=100.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 20.0..=100.0, None).changed() {
                             self.cfg.translation.opacity = pct / 100.0;
                             changed = true;
                         }

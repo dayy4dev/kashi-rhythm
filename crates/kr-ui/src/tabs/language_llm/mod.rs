@@ -11,10 +11,10 @@ use kr_core::lyrics::providers::{
 };
 
 use crate::theme::{
-    CONTROL_RADIUS, INNER_RADIUS, accent_button_sm, bg_base, border_focus, border_hover,
-    border_subtle, chip_button, danger_ghost_button_sm, danger_text, divider, form_row,
-    ghost_button_sm, segmented_bar, success, surface_card, surface_elevated, text_muted,
-    text_primary, text_secondary, warn,
+    CONTROL_RADIUS, INNER_RADIUS, accent_button_sm, border_focus, border_hover, border_subtle,
+    chip_button, danger_ghost_button_sm, danger_text, divider, field_bg, form_row, ghost_button_sm,
+    note_bg, segmented_bar, success, surface_card, surface_elevated, text_muted, text_primary,
+    text_secondary, warn,
 };
 
 use self::saved_models::SavedModelDialog;
@@ -324,7 +324,7 @@ impl TranslationLlmUiState {
         let fill = if open || resp.hovered() {
             surface_elevated()
         } else {
-            bg_base()
+            field_bg()
         };
         let stroke = if open || resp.hovered() {
             border_hover()
@@ -827,7 +827,7 @@ impl TranslationLlmUiState {
 
         ui.add_space(8.0);
         egui::Frame::new()
-            .fill(bg_base())
+            .fill(note_bg())
             .stroke(egui::Stroke::new(1.0, border_subtle()))
             .corner_radius(INNER_RADIUS)
             .inner_margin(egui::Margin::symmetric(12, 8))

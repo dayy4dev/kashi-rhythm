@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::theme::{
-    danger_ghost_button, ghost_button, section_card_with_desc, text_muted, text_primary,
-    text_secondary,
+    accent_button, danger_ghost_button, ghost_button, section_card_with_desc, text_muted,
+    text_primary, text_secondary, themed_checkbox,
 };
 
 #[cfg(windows)]
@@ -95,7 +95,8 @@ impl UninstallState {
                             .color(text_secondary()),
                         );
                         ui.add_space(12.0);
-                        ui.checkbox(
+                        themed_checkbox(
+                            ui,
                             &mut self.remove_data,
                             "Also delete saved data (%APPDATA%\\KashiRhythm)",
                         );
@@ -112,7 +113,7 @@ impl UninstallState {
                         ui.add_space(16.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            if danger_ghost_button(ui, "Uninstall").clicked() {
+                            if accent_button(ui, "Uninstall").clicked() {
                                 confirm = true;
                             }
                             if ghost_button(ui, "Cancel").clicked() {

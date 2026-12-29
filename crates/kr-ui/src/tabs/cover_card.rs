@@ -1,7 +1,7 @@
 use crate::SettingsApp;
 use crate::theme::{
     divider, form_row, ghost_button, preview_stage_frame, section_card_toggle, slider_value_badge,
-    toggle_row,
+    themed_slider_f32, themed_slider_i32, toggle_row,
 };
 
 impl SettingsApp {
@@ -79,13 +79,9 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
-                        changed |= ui
-                            .add(
-                                egui::Slider::new(&mut self.cfg.card.scale, 0.6..=1.6)
-                                    .step_by(0.05)
-                                    .show_value(false),
-                            )
-                            .changed();
+                        changed |=
+                            themed_slider_f32(ui, &mut self.cfg.card.scale, 0.6..=1.6, Some(0.05))
+                                .changed();
                         slider_value_badge(ui, &format!("{:.2}x", self.cfg.card.scale));
                     });
                 });
@@ -95,12 +91,9 @@ impl SettingsApp {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().slider_width =
                                 crate::theme::responsive_slider_width(ui, 76.0);
-                            changed |= ui
-                                .add(
-                                    egui::Slider::new(&mut self.cfg.card.blur_radius, 0..=32)
-                                        .show_value(false),
-                                )
-                                .changed();
+                            changed |=
+                                themed_slider_i32(ui, &mut self.cfg.card.blur_radius, 0..=32)
+                                    .changed();
                             slider_value_badge(ui, &format!("{} px", self.cfg.card.blur_radius));
                         });
                     });
@@ -111,10 +104,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.card.opacity * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 35.0..=100.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 35.0..=100.0, None).changed() {
                             self.cfg.card.opacity = pct / 100.0;
                             changed = true;
                         }
@@ -127,10 +117,7 @@ impl SettingsApp {
                         ui.spacing_mut().slider_width =
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.card.frost * 100.0;
-                        if ui
-                            .add(egui::Slider::new(&mut pct, 0.0..=40.0).show_value(false))
-                            .changed()
-                        {
+                        if themed_slider_f32(ui, &mut pct, 0.0..=40.0, None).changed() {
                             self.cfg.card.frost = pct / 100.0;
                             changed = true;
                         }
@@ -143,13 +130,13 @@ impl SettingsApp {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().slider_width =
                                 crate::theme::responsive_slider_width(ui, 76.0);
-                            changed |= ui
-                                .add(
-                                    egui::Slider::new(&mut self.cfg.card.duration, 2.0..=15.0)
-                                        .step_by(0.5)
-                                        .show_value(false),
-                                )
-                                .changed();
+                            changed |= themed_slider_f32(
+                                ui,
+                                &mut self.cfg.card.duration,
+                                2.0..=15.0,
+                                Some(0.5),
+                            )
+                            .changed();
                             slider_value_badge(ui, &format!("{:.1} s", self.cfg.card.duration));
                         });
                     });

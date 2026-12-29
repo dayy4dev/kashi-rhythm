@@ -4,9 +4,8 @@ use kr_core::backup::{BackupBundle, DEFAULT_BACKUP_FILE};
 
 use crate::SettingsApp;
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, apply_visuals, bg_base, border_subtle, card_frame,
-    danger_ghost_button, danger_text, ghost_button, ghost_button_sm, status_badge, text_muted,
-    text_primary,
+    CONTROL_RADIUS, accent_button, apply_visuals, border_subtle, card_frame, danger_ghost_button,
+    danger_text, ghost_button, ghost_button_sm, note_bg, status_badge, text_muted, text_primary,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,7 +48,7 @@ pub(crate) enum PresetDialog {
 fn inline_prompt_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(12.0);
     egui::Frame::new()
-        .fill(bg_base())
+        .fill(note_bg())
         .stroke(egui::Stroke::new(1.0, border_subtle()))
         .corner_radius(CONTROL_RADIUS)
         .inner_margin(egui::Margin::symmetric(16, 12))

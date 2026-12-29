@@ -4,9 +4,10 @@ use kr_core::sites::SITES;
 
 use crate::SettingsApp;
 use crate::theme::{
-    INNER_RADIUS, accent_button_sm, bg_base, border_subtle, chip_button, danger_ghost_button_sm,
-    danger_text, divider, form_row, section_card, section_card_with_desc, success,
-    surface_elevated, text_muted, text_secondary, toggle_row, warn,
+    INNER_RADIUS, accent_button_sm, border_subtle, chip_button_hide, danger_ghost_button_sm,
+    danger_text, divider, form_row, note_bg, section_card, section_card_with_desc,
+    status_badge_dot, status_err_dot, status_ok_dot, status_warn_dot, text_muted, text_secondary,
+    toggle_row,
 };
 
 fn status_badge_view(enabled: bool, raw_state: Option<&str>) -> (&'static str, egui::Color32) {
@@ -14,11 +15,11 @@ fn status_badge_view(enabled: bool, raw_state: Option<&str>) -> (&'static str, e
         return ("Off", text_muted());
     }
     match raw_state {
-        Some("connected") => ("Connected", success()),
-        Some("waiting") => ("Waiting for Discord", warn()),
-        Some("error") => ("Connection error", danger_text()),
-        Some("off") | None => ("Starting", warn()),
-        _ => ("Active", success()),
+        Some("connected") => ("Connected", status_ok_dot()),
+        Some("waiting") => ("Waiting for Discord", status_warn_dot()),
+        Some("error") => ("Connection error", status_err_dot()),
+        Some("off") | None => ("Starting", status_warn_dot()),
+        _ => ("Active", status_ok_dot()),
     }
 }
 
@@ -43,28 +44,7 @@ impl SettingsApp {
             |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    egui::Frame::new()
-                        .fill(surface_elevated())
-                        .stroke(egui::Stroke::new(1.0, border_subtle()))
-                        .corner_radius(INNER_RADIUS)
-                        .inner_margin(egui::Margin::symmetric(9, 4))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                let (dot_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(7.0, 7.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter()
-                                    .circle_filled(dot_rect.center(), 3.2, status_color);
-                                ui.label(
-                                    egui::RichText::new(status_label)
-                                        .size(11.5)
-                                        .strong()
-                                        .color(text_secondary()),
-                                );
-                            });
-                        });
+                    status_badge_dot(ui, status_label, status_color);
                     if self.cfg.discord.enabled && discord_state.as_deref() == Some("waiting") {
                         ui.label(
                             egui::RichText::new("Open Discord desktop to connect automatically.")
@@ -149,7 +129,7 @@ impl SettingsApp {
 
                         ui.add_space(8.0);
                         egui::Frame::new()
-                            .fill(bg_base())
+                            .fill(note_bg())
                             .stroke(egui::Stroke::new(1.0, border_subtle()))
                             .corner_radius(INNER_RADIUS)
                             .inner_margin(egui::Margin::symmetric(12, 9))
@@ -222,7 +202,7 @@ impl SettingsApp {
                             .hidden_sites
                             .iter()
                             .any(|s| s.eq_ignore_ascii_case(id));
-                        if chip_button(ui, label, hidden).clicked() {
+                        if chip_button_hide(ui, label, hidden).clicked() {
                             if hidden {
                                 self.cfg
                                     .discord

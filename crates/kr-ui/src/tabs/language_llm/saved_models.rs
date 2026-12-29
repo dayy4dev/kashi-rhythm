@@ -2,8 +2,8 @@ use kr_core::config::{LlmApiMode, LlmSavedModel, TranslationSettings};
 use kr_core::lyrics::providers::normalize_llm_endpoint;
 
 use crate::theme::{
-    CONTROL_RADIUS, accent_button_sm, bg_base, border_subtle, danger_ghost_button_sm, danger_text,
-    form_row, ghost_button_sm, status_badge, text_muted, text_primary,
+    CONTROL_RADIUS, accent_button_sm, border_subtle, danger_ghost_button_sm, danger_text, form_row,
+    ghost_button_sm, note_bg, status_badge, text_muted, text_primary,
 };
 
 use super::{ModelsStatus, TestStatus, TranslationLlmUiState, find_preset};
@@ -29,7 +29,7 @@ pub(super) enum SavedModelDialog {
 fn prompt_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(6.0);
     egui::Frame::new()
-        .fill(bg_base())
+        .fill(note_bg())
         .stroke(egui::Stroke::new(1.0, border_subtle()))
         .corner_radius(CONTROL_RADIUS)
         .inner_margin(egui::Margin::symmetric(12, 10))
