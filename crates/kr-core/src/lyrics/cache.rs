@@ -237,6 +237,43 @@ pub fn cache_save_meta(
     write_atomic(&path, &json)
 }
 
+pub fn cache_stats(cache_dir: &Path) -> (usize, u64) {
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return (0, 0);
+    };
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("json")
+            && let Ok(meta) = entry.metadata()
+            && meta.is_file()
+        {
+            count += 1;
+            bytes = bytes.saturating_add(meta.len());
+        }
+    }
+    (count, bytes)
+}
+
+pub fn cache_clear(cache_dir: &Path) -> io::Result<usize> {
+    let entries = match fs::read_dir(cache_dir) {
+        Ok(e) => e,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("json")
+            && fs::remove_file(&path).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +323,26 @@ mod tests {
             cache_load(&dir, "Unknown", "Artist", 180.0),
             CacheLookup::MissingCached
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stats_and_clear_only_touch_json_cache_files() {
+        let dir = std::env::temp_dir().join(format!("kr-cache-clear-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("aaa.json"), b"{}").expect("write json");
+        fs::write(dir.join("keep.txt"), b"ok").expect("write txt");
+
+        let (count, bytes) = cache_stats(&dir);
+        assert_eq!(count, 1);
+        assert_eq!(bytes, 2);
+
+        let removed = cache_clear(&dir).expect("clear");
+        assert_eq!(removed, 1);
+        assert_eq!(cache_stats(&dir), (0, 0));
+        assert!(dir.join("keep.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

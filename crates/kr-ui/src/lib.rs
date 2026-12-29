@@ -650,6 +650,62 @@ impl eframe::App for SettingsApp {
                                             }
                                         });
                                         ui.add_space(14.0);
+                                        let cache_dir = self.data_dir.join("cache");
+                                        let cache_id = egui::Id::unique("kr_cache_stats");
+                                        let (cached_count, cached_bytes) = ui
+                                            .ctx()
+                                            .data(|d| {
+                                                d.get_temp::<(Instant, usize, u64)>(cache_id)
+                                            })
+                                            .filter(|(at, _, _)| {
+                                                at.elapsed() < Duration::from_secs(3)
+                                            })
+                                            .map(|(_, c, b)| (c, b))
+                                            .unwrap_or_else(|| {
+                                                let (c, b) =
+                                                    kr_core::lyrics::cache::cache_stats(&cache_dir);
+                                                ui.ctx().data_mut(|d| {
+                                                    d.insert_temp(cache_id, (Instant::now(), c, b));
+                                                });
+                                                (c, b)
+                                            });
+                                        crate::theme::section_card_with_desc(
+                                            ui,
+                                            "Lyrics Cache",
+                                            Some(
+                                                "Delete all cached lyrics and translations so tracks are fetched fresh next time they play.",
+                                            ),
+                                            |ui| {
+                                                let size_kb = cached_bytes as f64 / 1024.0;
+                                                let summary = if cached_count == 0 {
+                                                    "Cache is empty.".to_owned()
+                                                } else {
+                                                    format!(
+                                                        "{cached_count} cached track(s) ({size_kb:.1} KB)"
+                                                    )
+                                                };
+                                                ui.label(
+                                                    egui::RichText::new(summary)
+                                                        .size(11.5)
+                                                        .color(text_muted()),
+                                                );
+                                                ui.add_space(10.0);
+                                                if ui
+                                                    .add_enabled_ui(cached_count > 0, |ui| {
+                                                        crate::theme::danger_ghost_button(
+                                                            ui,
+                                                            "Clear Lyrics Cache",
+                                                        )
+                                                    })
+                                                    .inner
+                                                    .clicked()
+                                                {
+                                                    self.confirm_action =
+                                                        Some(ConfirmAction::ClearLyricsCache);
+                                                }
+                                            },
+                                        );
+                                        ui.add_space(14.0);
                                         self.uninstall.show_card(ui);
                                     }
                                 }

@@ -17,6 +17,7 @@ pub(crate) enum ConfirmAction {
     ApplyDiscordSmallIconUrl,
     ResetDiscordSmallIcon,
     ClearLogs,
+    ClearLyricsCache,
     DeleteZoneProfile,
     ClearZones,
 }
@@ -94,6 +95,12 @@ impl ConfirmAction {
                 "Clear diagnostic logs?",
                 "This permanently deletes all saved log entries from kashi-rhythm.log.",
                 "Clear Log",
+                true,
+            ),
+            Self::ClearLyricsCache => (
+                "Clear lyrics cache?",
+                "This permanently deletes all cached lyrics and translations. Active and future tracks will be fetched fresh.",
+                "Clear Cache",
                 true,
             ),
             Self::DeleteZoneProfile => (
@@ -186,6 +193,24 @@ impl SettingsApp {
                 self.logs_panel.clear_and_refresh(&self.data_dir);
                 self.status = "Logs cleared".to_owned();
                 self.status_error = false;
+            }
+            ConfirmAction::ClearLyricsCache => {
+                match kr_core::lyrics::cache::cache_clear(&self.data_dir.join("cache")) {
+                    Ok(removed) => {
+                        ctx.data_mut(|d| {
+                            d.remove::<(std::time::Instant, usize, u64)>(egui::Id::unique(
+                                "kr_cache_stats",
+                            ));
+                        });
+                        let _ = kr_core::ipc::send_reload_signal(&self.data_dir);
+                        self.status = format!("Cleared {removed} cached track(s)");
+                        self.status_error = false;
+                    }
+                    Err(err) => {
+                        self.status = format!("Failed to clear cache: {err}");
+                        self.status_error = true;
+                    }
+                }
             }
             ConfirmAction::DeleteZoneProfile => {
                 if let Some(msg) = self
