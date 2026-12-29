@@ -12,7 +12,8 @@ use super::translate::{apply_translations, collect_translatable_lines};
 
 const MAX_LLM_CHUNK_LINES: usize = 80;
 const MAX_LLM_CHUNK_CHARS: usize = 5500;
-const LLM_TIMEOUT_SECS: u64 = 25;
+const LLM_TIMEOUT_SECS: u64 = 90;
+const LLM_TEST_TIMEOUT_SECS: u64 = 45;
 const MODELS_TIMEOUT_SECS: u64 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,7 +222,7 @@ pub fn test_llm_connection(cfg: &LlmTranslateConfig, target: &str) -> Result<Str
     } else {
         vec!["Even in the darkest night, I hear you".to_owned()]
     };
-    let agent = build_agent(LLM_TIMEOUT_SECS);
+    let agent = build_agent(LLM_TEST_TIMEOUT_SECS);
     let out = request_llm_chunk(
         &agent,
         &LlmChunkRequest {
