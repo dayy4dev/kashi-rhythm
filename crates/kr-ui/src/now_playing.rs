@@ -7,7 +7,8 @@ use egui::{Margin, Stroke, TextureHandle, Vec2};
 use kr_core::ipc::{read_overlay_enabled, send_overlay_enabled};
 
 use crate::theme::{
-    CARD_RADIUS, accent, bold_text, border_subtle, draw_app_icon, set_album_accent, surface_card,
+    CARD_RADIUS, StageGradKind, accent, accent_2, bold_text, border_hover, border_subtle,
+    draw_app_icon, is_dark, mix_color, paint_hgrad_bar, paint_stage_gradient, set_album_accent,
     surface_strong, text_muted, text_primary, toggle_switch,
 };
 
@@ -36,6 +37,7 @@ pub(crate) struct NowPlayingCard {
     cover_tex: Option<TextureHandle>,
     overlay_enabled: bool,
     last_ipc_poll: Instant,
+    card_height: f32,
 }
 
 impl NowPlayingCard {
@@ -110,6 +112,7 @@ impl NowPlayingCard {
             cover_tex: None,
             overlay_enabled,
             last_ipc_poll: Instant::now(),
+            card_height: 109.0,
         }
     }
 
@@ -189,12 +192,27 @@ impl NowPlayingCard {
     ) -> (Option<(String, bool)>, f32) {
         let mut feedback = None;
         let frame_resp = egui::Frame::new()
-            .fill(surface_card())
-            .stroke(Stroke::new(1.0, border_subtle()))
             .corner_radius(CARD_RADIUS)
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                let inner_w = ui.available_width();
+                ui.set_width(inner_w);
+                let full_rect = egui::Rect::from_min_size(
+                    ui.cursor().min - Vec2::splat(12.0),
+                    Vec2::new(inner_w + 24.0, self.card_height),
+                );
+                let grad_kind = if is_dark() {
+                    StageGradKind::HeroDark
+                } else {
+                    StageGradKind::HeroLight
+                };
+                paint_stage_gradient(ui, full_rect, CARD_RADIUS, grad_kind);
+                ui.painter().rect_stroke(
+                    full_rect,
+                    CARD_RADIUS,
+                    Stroke::new(1.0, border_hover()),
+                    egui::StrokeKind::Inside,
+                );
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.horizontal(|ui| {
@@ -257,7 +275,12 @@ impl NowPlayingCard {
                             prog_rect.min,
                             Vec2::new(fw, prog_rect.height()),
                         );
-                        ui.painter().rect_filled(fill, 1.5, accent());
+                        paint_hgrad_bar(
+                            ui.painter(),
+                            fill,
+                            mix_color(accent_2(), accent(), 0.38),
+                            accent(),
+                        );
                     }
                     ui.add_space(10.0);
 
@@ -294,6 +317,11 @@ impl NowPlayingCard {
                     });
                 });
             });
-        (feedback, frame_resp.response.rect.height())
+        let h = frame_resp.response.rect.height();
+        if (h - self.card_height).abs() > 0.5 {
+            self.card_height = h;
+            ui.ctx().request_repaint();
+        }
+        (feedback, h)
     }
 }
