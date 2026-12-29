@@ -279,7 +279,7 @@ impl SettingsApp {
                             crate::theme::responsive_slider_width(ui, 76.0);
                         let mut pct = self.cfg.translation.scale * 100.0;
                         if ui
-                            .add(egui::Slider::new(&mut pct, 30.0..=80.0).show_value(false))
+                            .add(egui::Slider::new(&mut pct, 15.0..=80.0).show_value(false))
                             .changed()
                         {
                             self.cfg.translation.scale = pct / 100.0;

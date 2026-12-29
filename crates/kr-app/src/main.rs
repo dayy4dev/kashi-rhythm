@@ -433,7 +433,7 @@ fn main() {
             pos_secs
         };
         let eff_scale = cfg.scale * cur_scale;
-        let main_lh = (34.0 * eff_scale).max(14.0) * 1.05;
+        let main_lh = (34.0 * eff_scale).max(11.0) * 1.05;
         let active_idx = if demo_storage.is_some() {
             Some(0)
         } else {

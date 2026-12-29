@@ -209,7 +209,7 @@ impl SoftwareRenderer {
         let s = cfg.scale * self.scale_factor;
         let main_px = (44.0 * s).max(16.0);
         let main_lh = main_px * 1.18;
-        let tr_px = (main_px * cfg.translation.scale).max(12.0);
+        let tr_px = (main_px * cfg.translation.scale).max(8.0);
         let tr_lh = tr_px * 1.25;
         let ruby_px = (main_px * cfg.romaji.scale).max(9.0);
         let ruby_lh = ruby_px * 1.2;

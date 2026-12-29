@@ -111,7 +111,7 @@ impl Default for Config {
 
 impl Config {
     pub fn clamp(&mut self) {
-        self.scale = self.scale.clamp(0.7, 1.6);
+        self.scale = self.scale.clamp(0.4, 1.6);
         self.column_x = if self.column_x.is_finite() {
             self.column_x.clamp(0.0, 1.0)
         } else {
@@ -139,7 +139,7 @@ impl Config {
         self.romaji.scale = self.romaji.scale.clamp(0.2, 0.6);
         self.romaji.gap = self.romaji.gap.clamp(-6, 16);
         self.romaji.opacity = self.romaji.opacity.clamp(0.2, 1.0);
-        self.translation.scale = self.translation.scale.clamp(0.3, 0.8);
+        self.translation.scale = self.translation.scale.clamp(0.15, 0.8);
         self.translation.gap = self.translation.gap.clamp(-4, 24);
         self.translation.opacity = self.translation.opacity.clamp(0.2, 1.0);
         self.card.scale = self.card.scale.clamp(0.6, 1.6);
@@ -272,6 +272,17 @@ mod tests {
         assert_eq!(cfg.tilt_strength, 2.0);
         assert_eq!(cfg.tilt_rotation, 0.0);
         assert_eq!(cfg.translation.target.code(), "id");
+        let mut small = Config {
+            scale: 0.1,
+            translation: TranslationSettings {
+                scale: 0.05,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        small.clamp();
+        assert_eq!(small.scale, 0.4);
+        assert_eq!(small.translation.scale, 0.15);
     }
 
     #[test]

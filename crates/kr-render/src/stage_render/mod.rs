@@ -161,7 +161,7 @@ impl StageRenderer {
         line: &Line,
         maxw: f32,
     ) -> (f32, f32) {
-        let base_main_px = (34.0 * scale).max(14.0);
+        let base_main_px = (34.0 * scale).max(11.0);
         let (rows, main_px) = wrap_words_capped(
             font_system,
             &line.text,
@@ -200,7 +200,7 @@ impl StageRenderer {
             h += main_lh + if has_ruby { ruby_h } else { 0.0 };
         }
         if cfg.translation.enabled && !line.translation.is_empty() {
-            let tr_px = (main_px * cfg.translation.scale).max(9.0);
+            let tr_px = (main_px * cfg.translation.scale).max(8.0);
             let tr_rows = wrap_translation(
                 font_system,
                 &line.translation,
@@ -244,10 +244,10 @@ impl StageRenderer {
         input: &mut StageRenderInput<'_>,
     ) -> Option<LayerFrame> {
         let cfg = input.cfg;
-        let s = (cfg.scale * input.scale_factor).max(0.5);
+        let s = (cfg.scale * input.scale_factor).max(0.35);
         let sw = input.screen_w.max(1) as f32;
         let sh = input.screen_h.max(1) as f32;
-        let main_px = (34.0 * s).max(14.0);
+        let main_px = (34.0 * s).max(11.0);
         let main_lh = main_px * 1.05;
         let cols = match cfg.color {
             ColorMode::White => WHITE_PALETTE,

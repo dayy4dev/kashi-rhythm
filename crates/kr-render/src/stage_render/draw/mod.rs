@@ -68,7 +68,7 @@ impl StageRenderer {
             return;
         }
 
-        let base_main_px = (34.0 * s).max(14.0);
+        let base_main_px = (34.0 * s).max(11.0);
         let (rows, main_px) = wrap_words_capped(
             font_system,
             &line.text,
@@ -107,7 +107,7 @@ impl StageRenderer {
             })
             .collect();
 
-        let tr_px = (main_px * cfg.translation.scale).max(9.0);
+        let tr_px = (main_px * cfg.translation.scale).max(8.0);
         let tr_gap = (cfg.translation.gap as f32 * s).max(0.0);
         let tr_texts = if is_current && cfg.translation.enabled && !line.translation.is_empty() {
             wrap_translation(

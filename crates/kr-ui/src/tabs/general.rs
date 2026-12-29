@@ -152,7 +152,7 @@ impl SettingsApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width = crate::theme::responsive_slider_width(ui, 76.0);
                     changed |= ui
-                        .add(egui::Slider::new(&mut self.cfg.scale, 0.7..=1.6).show_value(false))
+                        .add(egui::Slider::new(&mut self.cfg.scale, 0.4..=1.6).show_value(false))
                         .changed();
                     slider_value_badge(ui, &format!("{:.2}x", self.cfg.scale));
                 });
