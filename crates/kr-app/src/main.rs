@@ -424,6 +424,10 @@ fn main() {
         } else {
             (0.0, false)
         };
+        let stage_end = (duration_secs > 0.0)
+            .then_some((duration_secs + cfg.offset as f64 + active_track_offset as f64).max(0.0));
+        stage.track_duration_secs = stage_end;
+        screensaver.stage.track_duration_secs = stage_end;
 
         let raw_pos_secs = if track_opt.is_some() {
             (clock.position(now_secs) + cfg.offset as f64 + active_track_offset as f64).max(0.0)

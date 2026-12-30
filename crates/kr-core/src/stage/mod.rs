@@ -28,6 +28,7 @@ pub struct Stage {
     pub word_lines: HashMap<String, usize>,
     pub zones: Vec<RectF>,
     pub screensaver: bool,
+    pub track_duration_secs: Option<f64>,
     pub(crate) places: HashMap<usize, Placement>,
     pub(crate) hero_cache: HashMap<(u64, usize), usize>,
     pub(crate) band_cache: Option<(types::BandCacheKey, RectF)>,
@@ -55,6 +56,7 @@ impl Stage {
             word_lines: HashMap::new(),
             zones: Vec::new(),
             screensaver: false,
+            track_duration_secs: None,
             places: HashMap::new(),
             hero_cache: HashMap::new(),
             band_cache: None,
@@ -70,6 +72,7 @@ impl Stage {
         self.particles.clear();
         self.places.clear();
         self.hero_cache.clear();
+        self.track_duration_secs = None;
         self.word_lines = word_lines;
     }
 

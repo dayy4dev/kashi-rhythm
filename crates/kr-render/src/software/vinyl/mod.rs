@@ -216,6 +216,7 @@ impl VinylCache {
         palette: [[u8; 3]; 3],
         now_secs: f64,
         pos_secs: f64,
+        track_duration_secs: Option<f64>,
         beat_pulse: f32,
     ) {
         let Some(cur) = active_idx.filter(|i| *i < lines.len()) else {
@@ -297,6 +298,7 @@ impl VinylCache {
                     palette,
                     now_secs,
                     pos_secs,
+                    track_duration_secs,
                     beat_pulse,
                     s * 1.15,
                     0.95,

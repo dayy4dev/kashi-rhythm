@@ -216,6 +216,7 @@ impl SoftwareRenderer {
                 self.palette,
                 now_secs,
                 pos_secs,
+                stage.track_duration_secs,
                 pulse,
             );
         } else if let Some(frame) =

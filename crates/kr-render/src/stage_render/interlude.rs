@@ -6,23 +6,30 @@ use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke,
 
 use crate::colors::mix_rgb;
 
-fn gap_progress(lines: &[Line], idx: usize, line: &Line, pos_secs: f64) -> (f32, Option<f64>) {
+fn gap_progress(
+    lines: &[Line],
+    idx: usize,
+    line: &Line,
+    pos_secs: f64,
+    track_duration_secs: Option<f64>,
+) -> (f32, Option<f64>, bool) {
     let start = line.time_secs;
     let next_start = lines
         .iter()
         .skip(idx.saturating_add(1))
         .find(|l| !l.text.trim().is_empty())
         .map(|l| l.time_secs)
-        .or(line.end_secs);
+        .or(line.end_secs)
+        .or_else(|| track_duration_secs.filter(|d| *d > start + 0.05));
 
     let Some(end) = next_start.filter(|e| *e > start + 0.05) else {
-        let p = ((pos_secs - start).max(0.0) % 4.0) / 4.0;
-        return (p as f32, None);
+        // Avoid snapping a fake countdown back to 0% when outro length is unknown.
+        return (0.0, None, true);
     };
 
     let dur = end - start;
     let p = ((pos_secs - start) / dur).clamp(0.0, 1.0) as f32;
-    (p, Some((end - pos_secs).max(0.0)))
+    (p, Some((end - pos_secs).max(0.0)), false)
 }
 
 fn anticipation_factors(remaining: Option<f64>) -> (f32, f32) {
@@ -53,11 +60,13 @@ pub(crate) fn draw_interlude(
     cols: [[u8; 3]; 3],
     now_secs: f64,
     pos_secs: f64,
+    track_duration_secs: Option<f64>,
     beat: f32,
     s: f32,
     alpha: f32,
 ) {
-    let (progress, remaining) = gap_progress(lines, idx, line, pos_secs);
+    let (progress, remaining, indeterminate) =
+        gap_progress(lines, idx, line, pos_secs, track_duration_secs);
     let (ant_scale, ant_fade) = anticipation_factors(remaining);
     let eff_alpha = (alpha * ant_fade).clamp(0.0, 1.0);
     if eff_alpha <= 0.01 {
@@ -70,7 +79,18 @@ pub(crate) fn draw_interlude(
             draw_dots(pixmap, transform, align, cols, now_secs, beat, s, eff_alpha)
         }
         InterludeStyle::CountdownRing => {
-            draw_countdown_ring(pixmap, transform, align, cols, progress, beat, s, eff_alpha);
+            draw_countdown_ring(
+                pixmap,
+                transform,
+                align,
+                cols,
+                progress,
+                now_secs,
+                indeterminate,
+                beat,
+                s,
+                eff_alpha,
+            );
         }
         InterludeStyle::Waveform => {
             draw_waveform(pixmap, transform, align, cols, now_secs, beat, s, eff_alpha);
@@ -135,6 +155,8 @@ fn draw_countdown_ring(
     align: Position,
     cols: [[u8; 3]; 3],
     progress: f32,
+    now_secs: f64,
+    indeterminate: bool,
     beat: f32,
     s: f32,
     alpha: f32,
@@ -160,12 +182,16 @@ fn draw_countdown_ring(
         pixmap.stroke_path(&track, &paint, &stroke, transform, None);
     }
 
-    let sweep = progress.clamp(0.02, 1.0) * TAU;
+    let (start_angle, sweep, mix_t) = if indeterminate {
+        (-FRAC_PI_2 + (now_secs as f32) * 2.4, 0.30 * TAU, 0.5)
+    } else {
+        (-FRAC_PI_2, progress.clamp(0.02, 1.0) * TAU, progress)
+    };
     let segs = ((sweep / TAU) * 48.0).ceil().max(4.0) as usize;
     let mut arc_pb = PathBuilder::new();
     for i in 0..=segs {
         let t = i as f32 / segs as f32;
-        let angle = -FRAC_PI_2 + sweep * t;
+        let angle = start_angle + sweep * t;
         let x = cx + angle.cos() * radius;
         let y = cy + angle.sin() * radius;
         if i == 0 {
@@ -175,7 +201,7 @@ fn draw_countdown_ring(
         }
     }
     if let Some(arc) = arc_pb.finish() {
-        let col = mix_rgb(cols[0], cols[1], progress);
+        let col = mix_rgb(cols[0], cols[1], mix_t);
         let mut paint = Paint {
             anti_alias: true,
             ..Default::default()
@@ -470,6 +496,7 @@ mod tests {
                 cols,
                 2.0,
                 3.0,
+                None,
                 0.5,
                 1.0,
                 1.0,
@@ -477,5 +504,22 @@ mod tests {
             let drawn = pm.pixels().iter().any(|p| p.alpha() > 0);
             assert!(drawn, "style {style:?} rendered no visible pixels");
         }
+    }
+
+    #[test]
+    fn outro_uses_track_duration_instead_of_looping() {
+        let outro = Line::new(100.0, "");
+        let lines = [Line::new(90.0, "last"), outro.clone()];
+
+        let (p1, rem1, ind1) = gap_progress(&lines, 1, &outro, 105.0, Some(120.0));
+        let (p2, rem2, ind2) = gap_progress(&lines, 1, &outro, 110.0, Some(120.0));
+        assert!(!ind1 && !ind2);
+        assert!((p1 - 0.25).abs() < 0.001);
+        assert!((p2 - 0.50).abs() < 0.001);
+        assert!(rem1.unwrap() > rem2.unwrap());
+
+        let (_, rem_unknown, ind_unknown) = gap_progress(&lines, 1, &outro, 110.0, None);
+        assert!(ind_unknown);
+        assert!(rem_unknown.is_none());
     }
 }

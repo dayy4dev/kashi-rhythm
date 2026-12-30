@@ -60,6 +60,7 @@ impl StageRenderer {
                     interlude_cols,
                     now_secs,
                     pos_secs,
+                    stage.track_duration_secs,
                     stage.beat_pulse(now_secs),
                     s,
                     eff_alpha,
