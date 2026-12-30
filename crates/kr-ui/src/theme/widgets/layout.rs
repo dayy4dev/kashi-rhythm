@@ -290,35 +290,6 @@ pub fn section_card_with_desc(
     });
 }
 
-#[allow(dead_code)]
-pub fn section_card_toggle(
-    ui: &mut egui::Ui,
-    title: &str,
-    enabled: &mut bool,
-    reset_label: &str,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) -> (bool, bool) {
-    let mut toggled = false;
-    let mut reset = false;
-    card_frame(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(bold_text(title, 13.5, text_primary()));
-            ui.add_space(6.0);
-            toggled = toggle_switch(ui, enabled, false).changed();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button_sm(ui, reset_label).clicked() {
-                    reset = true;
-                }
-            });
-        });
-        ui.add_space(12.0);
-        ui.add_enabled_ui(*enabled, |ui| {
-            add_contents(ui);
-        });
-    });
-    (toggled, reset)
-}
-
 pub fn card_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(surface_card())
@@ -328,24 +299,6 @@ pub fn card_frame(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
         .show(ui, |ui| {
             ui.set_width((ui.available_width()).max(120.0));
             add_contents(ui);
-        });
-}
-
-#[allow(dead_code)]
-pub fn preview_stage_frame(
-    ui: &mut egui::Ui,
-    min_h: f32,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    egui::Frame::new()
-        .fill(preview_bg())
-        .stroke(Stroke::new(1.0, border_subtle()))
-        .corner_radius(CARD_RADIUS)
-        .inner_margin(Margin::symmetric(20, 16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(min_h);
-            ui.vertical_centered(add_contents);
         });
 }
 

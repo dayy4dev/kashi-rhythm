@@ -483,7 +483,6 @@ impl ZoneEditorState {
         if canvas_res.committed {
             need_save = true;
         }
-        let _ = canvas_res.changed_now;
 
         if !ui.ctx().egui_wants_keyboard_input()
             && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))

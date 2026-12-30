@@ -155,10 +155,6 @@ pub fn stage_dark() -> Color32 {
     Color32::from_rgb(0x10, 0x10, 0x14)
 }
 
-pub fn preview_bg() -> Color32 {
-    Color32::from_rgb(0x12, 0x12, 0x18)
-}
-
 pub fn border_subtle() -> Color32 {
     if is_dark() {
         Color32::from_rgba_unmultiplied(255, 255, 255, 22)

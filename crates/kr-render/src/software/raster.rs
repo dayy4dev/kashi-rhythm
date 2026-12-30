@@ -1,6 +1,8 @@
 use cosmic_text::{Buffer, FontSystem, SwashCache, SwashContent};
 use tiny_skia::{PathBuilder, Pixmap};
 
+pub(crate) use crate::stage_render::{box_blur_3pass, dilate_mask, prefix_chars, round_rect_path};
+
 pub(crate) fn rgba_to_bgra_in_place(buf: &mut [u8]) {
     for px in buf.chunks_exact_mut(4) {
         px.swap(0, 2);
@@ -44,24 +46,6 @@ pub(crate) fn build_notch_path(
     pb.finish()
 }
 
-pub(crate) fn round_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
-    let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
-    let right = x + w;
-    let bottom = y + h;
-    let mut pb = PathBuilder::new();
-    pb.move_to(x + r, y);
-    pb.line_to(right - r, y);
-    pb.quad_to(right, y, right, y + r);
-    pb.line_to(right, bottom - r);
-    pb.quad_to(right, bottom, right - r, bottom);
-    pb.line_to(x + r, bottom);
-    pb.quad_to(x, bottom, x, bottom - r);
-    pb.line_to(x, y + r);
-    pb.quad_to(x, y, x + r, y);
-    pb.close();
-    pb.finish()
-}
-
 pub(crate) fn find_span_anchor(
     buffer: &Buffer,
     byte_start: usize,
@@ -87,13 +71,6 @@ pub(crate) fn find_span_anchor(
     min_x
         .is_finite()
         .then_some(((min_x + max_x) * 0.5, best_line_top))
-}
-
-pub(crate) fn prefix_chars(text: &str, count: usize) -> &str {
-    match text.char_indices().nth(count) {
-        Some((byte_idx, _)) => &text[..byte_idx],
-        None => text,
-    }
 }
 
 pub(crate) fn fmt_time(total_secs: i64) -> String {
@@ -335,85 +312,4 @@ pub(crate) fn composite_tinted_mask(
                 .clamp(0.0, 255.0) as u8;
         }
     }
-}
-
-/// Fast O(W*H) 3-pass separable box blur (approximates a smooth isotropic Gaussian).
-pub(crate) fn box_blur_3pass(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
-    if radius == 0 || w == 0 || h == 0 {
-        return src.to_vec();
-    }
-    let mut a = src.to_vec();
-    let mut b = vec![0u8; w * h];
-    let r = (radius / 2).max(1);
-    for _ in 0..3 {
-        box_blur_h(&a, &mut b, w, h, r);
-        box_blur_v(&b, &mut a, w, h, r);
-    }
-    a
-}
-
-pub(crate) fn box_blur_h(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
-    let win = (r * 2 + 1) as u32;
-    for y in 0..h {
-        let row = y * w;
-        let mut sum: u32 = src[row] as u32 * (r as u32 + 1);
-        for x in 1..=r {
-            sum += src[row + x.min(w - 1)] as u32;
-        }
-        for x in 0..w {
-            dst[row + x] = (sum / win) as u8;
-            let add_idx = (x + r + 1).min(w - 1);
-            let sub_idx = x.saturating_sub(r);
-            sum += src[row + add_idx] as u32;
-            sum -= src[row + sub_idx] as u32;
-        }
-    }
-}
-
-pub(crate) fn box_blur_v(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
-    let win = (r * 2 + 1) as u32;
-    for x in 0..w {
-        let mut sum: u32 = src[x] as u32 * (r as u32 + 1);
-        for y in 1..=r {
-            sum += src[y.min(h - 1) * w + x] as u32;
-        }
-        for y in 0..h {
-            dst[y * w + x] = (sum / win) as u8;
-            let add_idx = (y + r + 1).min(h - 1) * w + x;
-            let sub_idx = y.saturating_sub(r) * w + x;
-            sum += src[add_idx] as u32;
-            sum -= src[sub_idx] as u32;
-        }
-    }
-}
-
-pub(crate) fn dilate_mask(src: &[u8], w: usize, h: usize, radius: i32) -> Vec<u8> {
-    let mut out = vec![0u8; w * h];
-    let r2 = radius * radius;
-    for y in 0..h as i32 {
-        for x in 0..w as i32 {
-            let mut m = 0u8;
-            for dy in -radius..=radius {
-                let sy = y + dy;
-                if sy < 0 || sy >= h as i32 {
-                    continue;
-                }
-                for dx in -radius..=radius {
-                    if dx * dx + dy * dy > r2 {
-                        continue;
-                    }
-                    let sx = x + dx;
-                    if sx < 0 || sx >= w as i32 {
-                        continue;
-                    }
-                    let v = src[sy as usize * w + sx as usize];
-                    if v > m {
-                        m = v;
-                    }
-                }
-            }
-            out[y as usize * w + x as usize] = m;
-        }
-    }
-    out
 }

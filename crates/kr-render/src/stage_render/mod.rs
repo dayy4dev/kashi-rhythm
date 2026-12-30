@@ -1,5 +1,7 @@
 mod draw;
 mod helpers;
+
+pub(crate) use helpers::{box_blur_3pass, dilate_mask, prefix_chars, round_rect_path};
 pub(crate) mod interlude;
 mod sprite;
 mod templates;

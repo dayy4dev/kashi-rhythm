@@ -157,7 +157,6 @@ pub(crate) fn handle_hotkey(
             );
             *needs_redraw = true;
         }
-        "capture" => {}
         _ => {}
     }
 }

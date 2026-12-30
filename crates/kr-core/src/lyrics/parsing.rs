@@ -662,40 +662,6 @@ pub fn candidates(title: &str, artist: &str) -> Vec<(String, String)> {
     out
 }
 
-pub fn mark_title_lines(lines: &mut [Line], title: &str, artist: &str, cooldown_secs: f64) {
-    let mut wanted: Vec<Vec<String>> = Vec::new();
-    for (t, _) in candidates(title, artist) {
-        let words: Vec<String> = simplify(&t).split_whitespace().map(str::to_owned).collect();
-        if !words.is_empty() && !wanted.contains(&words) {
-            wanted.push(words);
-        }
-    }
-
-    let mut last = -1e9_f64;
-    for line in lines.iter_mut() {
-        line.title_span = None;
-        line.title_drop = false;
-        if line.text.is_empty() {
-            continue;
-        }
-        let words: Vec<String> = line.text.split_whitespace().map(simplify).collect();
-        for tw in &wanted {
-            let n = tw.len();
-            if n > 7 || (n == 1 && tw[0].chars().count() < 4) || words.len() < n {
-                continue;
-            }
-            if let Some(pos) = (0..=words.len() - n).find(|&i| words[i..i + n] == tw[..]) {
-                line.title_span = Some((pos, n));
-                break;
-            }
-        }
-        if line.title_span.is_some() && line.time_secs - last >= cooldown_secs {
-            line.title_drop = true;
-            last = line.time_secs;
-        }
-    }
-}
-
 fn is_han(c: char) -> bool {
     matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
 }

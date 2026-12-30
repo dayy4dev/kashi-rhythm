@@ -271,9 +271,8 @@ impl ProfileStore {
         window_title: &str,
         fullscreen: bool,
     ) -> (&'a str, &'a GameProfile) {
-        let exe_low = exe_name.to_lowercase();
         let title_low = window_title.to_lowercase();
-        if !exe_low.is_empty() {
+        if !exe_name.is_empty() {
             for (name, prof) in &self.jeux {
                 let matched = name.eq_ignore_ascii_case(exe_name)
                     || prof

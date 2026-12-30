@@ -52,7 +52,6 @@ pub(super) struct CanvasState<'a> {
 }
 
 pub(super) struct CanvasResult {
-    pub changed_now: bool,
     pub committed: bool,
     pub push_undo_snapshot: Option<Vec<ForbiddenZone>>,
 }
@@ -123,7 +122,6 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
         )
     };
 
-    let mut changed_now = false;
     let mut committed = false;
     let mut push_undo_snapshot = None;
 
@@ -187,7 +185,6 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
                     .clamp(0.0, (1.0 - state.zones[i].h).max(0.0));
                 state.zones[i].x = round3(nx);
                 state.zones[i].y = round3(ny);
-                changed_now = true;
             }
             Some(DragMode::Resize(i, mask)) if i < state.zones.len() => {
                 ui.ctx().set_cursor_icon(mask.cursor());
@@ -213,7 +210,6 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
                 state.zones[i].y = round3(top);
                 state.zones[i].l = round3((right - left).max(MIN_ZONE_SIZE));
                 state.zones[i].h = round3((bottom - top).max(MIN_ZONE_SIZE));
-                changed_now = true;
             }
             Some(DragMode::CreateNew) => {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -353,7 +349,6 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
     painter.galley(badge_pos, label_galley, egui::Color32::WHITE);
 
     CanvasResult {
-        changed_now,
         committed,
         push_undo_snapshot,
     }
