@@ -75,24 +75,55 @@ impl SettingsApp {
             let msg = format!(
                 "{tpl_name} is active. Text FX applies only to sublines; adjust Block and Editorial shadow and outline in General."
             );
-            egui::Frame::new()
-                .fill(crate::theme::surface_elevated())
-                .stroke(egui::Stroke::new(1.0, crate::theme::border_subtle()))
-                .corner_radius(crate::theme::CONTROL_RADIUS)
-                .inner_margin(egui::Margin::symmetric(14, 10))
+            let (grad_kind, msg_col) = if self.cfg.settings_dark {
+                (
+                    StageGradKind::HeroDark,
+                    egui::Color32::from_rgba_unmultiplied(245, 245, 248, 228),
+                )
+            } else {
+                (
+                    StageGradKind::HeroLight,
+                    egui::Color32::from_rgb(0x1E, 0x1E, 0x24),
+                )
+            };
+            let banner_h_id = egui::Id::unique("kr_fx_tpl_banner_h");
+            let prev_h = ui
+                .ctx()
+                .data(|d| d.get_temp::<f32>(banner_h_id))
+                .unwrap_or(38.0);
+            let resp = egui::Frame::new()
+                .corner_radius(CARD_RADIUS)
+                .inner_margin(egui::Margin::symmetric(16, 11))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (bar, _) =
-                            ui.allocate_exact_size(egui::vec2(3.0, 16.0), egui::Sense::hover());
-                        ui.painter().rect_filled(bar, 1.5, accent());
-                        ui.label(
-                            egui::RichText::new(msg)
-                                .size(12.5)
-                                .color(crate::theme::text_secondary()),
+                    let inner_w = ui.available_width().max(120.0);
+                    ui.set_width(inner_w);
+                    let full_rect = egui::Rect::from_min_size(
+                        ui.cursor().min - egui::vec2(16.0, 11.0),
+                        egui::vec2(inner_w + 32.0, prev_h),
+                    );
+                    paint_stage_gradient(ui, full_rect, CARD_RADIUS, grad_kind);
+                    ui.painter().rect_stroke(
+                        full_rect,
+                        CARD_RADIUS,
+                        egui::Stroke::new(1.0, border_hover()),
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let (dot_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_rect.center(), 3.5, accent());
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(msg).size(12.5).color(msg_col))
+                                .wrap(),
                         );
                     });
                 });
+            let actual_h = resp.response.rect.height();
+            if (actual_h - prev_h).abs() > 0.5 {
+                ui.ctx().data_mut(|d| d.insert_temp(banner_h_id, actual_h));
+                ui.ctx().request_repaint();
+            }
             ui.add_space(12.0);
         }
 
