@@ -6,7 +6,7 @@ use kr_core::config::{ColorMode, Config, PaperTranslationStyle};
 use kr_core::stage::edit_template::TemplatePlan;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
-use super::super::helpers::rgb_arr_u32;
+use super::super::helpers::{dilate_mask, rgb_arr_u32};
 use super::bounds::SAFE_PAD;
 use super::paper::{mask_ink_bbox, synthesize_torn_paper};
 use super::raster::rasterize_text_mask;
@@ -282,7 +282,14 @@ fn get_or_build_strip(
     is_romaji: bool,
     washi_rgb: [u8; 3],
     ink_opacity: f32,
+    outline_w: f32,
+    outline_rgb: [u8; 3],
 ) -> StripSprite {
+    let out_w = if outline_w >= 0.2 {
+        outline_w.clamp(0.2, 4.0)
+    } else {
+        0.0
+    };
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
     let key = StripKey {
         text: spec.rows.join("\n"),
@@ -296,6 +303,12 @@ fn get_or_build_strip(
         is_note: spec.is_note,
         washi_rgb: rgb_arr_u32(washi_rgb),
         op_x100: (ink_opacity.clamp(0.0, 1.0) * 100.0).round() as u8,
+        outline_w_x10: (out_w * 10.0).round() as u8,
+        outline_rgb: if out_w > 0.0 {
+            rgb_arr_u32(outline_rgb)
+        } else {
+            0
+        },
     };
     if let Some(hit) = renderer.paper_strips.get_mut(&key) {
         hit.last_used = renderer.lru_clock;
@@ -304,7 +317,12 @@ fn get_or_build_strip(
 
     // Render Torn Note at 2x SSAA so rotated small text and wavy edges stay razor-sharp.
     let ssaa = if spec.is_note { 2.0_f32 } else { 1.0_f32 };
-    let edge_pad = if spec.is_note { SHADOW_PAD * ssaa } else { 4.0 };
+    let out_pad = (out_w * ssaa).ceil();
+    let edge_pad = if spec.is_note {
+        SHADOW_PAD * ssaa + out_pad
+    } else {
+        4.0 + out_pad
+    };
     let sw_f = spec.strip_w * ssaa;
     let sh_f = spec.strip_h * ssaa;
     let fpx = spec.font_px * ssaa;
@@ -399,6 +417,31 @@ fn get_or_build_strip(
                 1.0,
             );
         }
+        if out_w > 0.0 {
+            let rad = (out_w * ssaa).round().clamp(1.0, 8.0) as i32;
+            let ring = dilate_mask(mask, *mw, mask.len() / (*mw).max(1), rad);
+            let ring_bb = (
+                bb.0.saturating_sub(rad as usize),
+                bb.1.saturating_sub(rad as usize),
+                (bb.2 + rad as usize).min(*mw),
+                (bb.3 + rad as usize).min(mask.len() / (*mw).max(1)),
+            );
+            let rdx = dx0 - (bb.0 - ring_bb.0) as isize;
+            let rdy = dy0 - (bb.1 - ring_bb.1) as isize;
+            paint_mask_into(
+                data,
+                bw,
+                bh,
+                &ring,
+                *mw,
+                ring_bb,
+                rdx,
+                rdy,
+                outline_rgb,
+                1.0,
+                1.0,
+            );
+        }
         paint_mask_into(
             data, bw, bh, mask, *mw, *bb, dx0, dy0, ink_rgb, ink_mul, 0.80,
         );
@@ -477,6 +520,33 @@ pub(super) fn draw_paper_strip(
     } else {
         cfg.translation.italic
     };
+    let (outline_w, outline_rgb) = if is_romaji {
+        (
+            if cfg.romaji.outline {
+                cfg.romaji.outline_width
+            } else {
+                0.0
+            },
+            [
+                cfg.romaji.outline_color.r,
+                cfg.romaji.outline_color.g,
+                cfg.romaji.outline_color.b,
+            ],
+        )
+    } else {
+        (
+            if cfg.translation.outline {
+                cfg.translation.outline_width
+            } else {
+                0.0
+            },
+            [
+                cfg.translation.outline_color.r,
+                cfg.translation.outline_color.g,
+                cfg.translation.outline_color.b,
+            ],
+        )
+    };
     let sprite = get_or_build_strip(
         renderer,
         fs,
@@ -488,6 +558,8 @@ pub(super) fn draw_paper_strip(
         is_romaji,
         washi_rgb,
         setting_op,
+        outline_w,
+        outline_rgb,
     );
     let dy = (1.0 - in_k) * 6.0 + out_k * out_k * 8.0;
     let ssaa_inv = if spec.is_note { 0.5_f32 } else { 1.0_f32 };

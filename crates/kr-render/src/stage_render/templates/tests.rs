@@ -721,3 +721,163 @@ fn editorial_header_footer_sublines_handle_edges_numbers_and_exit() {
         }
     }
 }
+
+#[test]
+fn edit_templates_fade_out_last_line_during_outro_instrumental() {
+    let mut fs = crate::fonts::create_font_system();
+    let mut sw = SwashCache::new();
+    let mut sr = StageRenderer::new();
+
+    let mut last = Line::new(10.0, "Last lyric before outro");
+    last.end_secs = Some(13.0);
+    let lines = vec![last];
+    let pal = [[240, 140, 160], [120, 190, 255], [255, 230, 190]];
+
+    for tpl in [
+        EditTemplate::Block,
+        EditTemplate::Paper,
+        EditTemplate::Editorial,
+    ] {
+        let mut cfg = Config {
+            mode: kr_core::config::DisplayMode::Edit,
+            edit_template: tpl,
+            ..Default::default()
+        };
+        cfg.clamp();
+        let mut stage = Stage::new(41);
+        stage.advance(
+            &lines,
+            Some(0),
+            10.0,
+            1280.0,
+            720.0,
+            cfg.effective_edit_scale(),
+            36.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (240.0, 56.0),
+        );
+
+        let mut active_in = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: 12.0,
+            pos_secs: 12.0,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        assert!(sr.render(&mut fs, &mut sw, &mut active_in).is_some());
+
+        let mut outro_in = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: 17.0,
+            pos_secs: 17.0,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        assert!(
+            sr.render(&mut fs, &mut sw, &mut outro_in).is_none(),
+            "template {tpl:?} should clear after last lyric ends"
+        );
+        assert!(!stage.is_animating(&lines, 17.0, 17.0, &cfg));
+    }
+}
+
+#[test]
+fn subline_outline_renders_across_templates_and_classic() {
+    let mut fs = crate::fonts::create_font_system();
+    let mut sw = SwashCache::new();
+    let mut sr = StageRenderer::new();
+
+    let mut line = Line::new(0.0, "みっつ まっすぐな気持ち");
+    line.romaji = "mittsu massugu na kimochi".to_owned();
+    line.translation = "Perasaan yang tulus ini".to_owned();
+    let lines = vec![line, Line::new(6.0, "Next")];
+    let pal = [[244, 134, 162], [116, 190, 255], [255, 224, 178]];
+    let vivid = kr_core::config::RgbColor {
+        r: 0,
+        g: 255,
+        b: 128,
+    };
+
+    for (mode, tpl) in [
+        (
+            kr_core::config::DisplayMode::Classic,
+            EditTemplate::Original,
+        ),
+        (kr_core::config::DisplayMode::Edit, EditTemplate::Block),
+        (kr_core::config::DisplayMode::Edit, EditTemplate::Paper),
+        (kr_core::config::DisplayMode::Edit, EditTemplate::Editorial),
+    ] {
+        let mut cfg = Config {
+            mode,
+            edit_template: tpl,
+            romaji: kr_core::config::RomajiSettings {
+                enabled: true,
+                outline: true,
+                outline_width: 2.5,
+                outline_color: vivid,
+                ..Default::default()
+            },
+            translation: kr_core::config::TranslationSettings {
+                enabled: true,
+                outline: true,
+                outline_width: 2.5,
+                outline_color: vivid,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.clamp();
+        let mut stage = Stage::new(53);
+        stage.advance(
+            &lines,
+            Some(0),
+            0.0,
+            1280.0,
+            720.0,
+            cfg.effective_edit_scale(),
+            36.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (240.0, 56.0),
+        );
+        let mut input = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: 2.0,
+            pos_secs: 2.0,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        let frame = sr
+            .render(&mut fs, &mut sw, &mut input)
+            .expect("outlined frame");
+        let has_vivid_outline = frame
+            .bgra_premul
+            .chunks_exact(4)
+            .any(|px| px[3] > 180 && px[1] > 180 && px[0] > 80 && px[2] < 40);
+        assert!(
+            has_vivid_outline,
+            "missing vivid outline pixels for {mode:?}/{tpl:?}"
+        );
+    }
+}

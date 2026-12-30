@@ -108,7 +108,16 @@ impl StageRenderer {
                 let r_rgb = [cfg.romaji.color.r, cfg.romaji.color.g, cfg.romaji.color.b];
                 for (reading, rx, _rw, _wi, seg_start) in items {
                     if seg_start < times.len() && times[seg_start] <= pos_secs {
-                        let rsp = self.get_or_build_sprite(
+                        let r_out = (
+                            cfg.romaji.outline,
+                            cfg.romaji.outline_width,
+                            [
+                                cfg.romaji.outline_color.r,
+                                cfg.romaji.outline_color.g,
+                                cfg.romaji.outline_color.b,
+                            ],
+                        );
+                        let rsp = self.get_or_build_sub_sprite(
                             font_system,
                             swash_cache,
                             &reading,
@@ -120,10 +129,8 @@ impl StageRenderer {
                             s,
                             r_rgb,
                             gc,
-                            0.0,
                             cfg.romaji.shadow,
-                            None,
-                            false,
+                            r_out,
                             white_mode,
                         );
                         blit_sprite(

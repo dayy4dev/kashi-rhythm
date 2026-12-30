@@ -231,9 +231,11 @@ impl Config {
         self.romaji.scale = cf(self.romaji.scale, 0.2, 0.6, 0.32);
         self.romaji.gap = self.romaji.gap.clamp(-6, 16);
         self.romaji.opacity = cf(self.romaji.opacity, 0.2, 1.0, 0.8);
+        self.romaji.outline_width = cf(self.romaji.outline_width, 0.5, 4.0, 1.5);
         self.translation.scale = cf(self.translation.scale, 0.15, 0.8, 0.5);
         self.translation.gap = self.translation.gap.clamp(-4, 24);
         self.translation.opacity = cf(self.translation.opacity, 0.2, 1.0, 0.82);
+        self.translation.outline_width = cf(self.translation.outline_width, 0.5, 4.0, 1.5);
         self.card.scale = cf(self.card.scale, 0.6, 1.6, 0.6);
         self.screensaver.font_scale = cf(self.screensaver.font_scale, 0.6, 2.2, 1.15);
         self.card.blur_radius = self.card.blur_radius.clamp(0, 32);
@@ -367,6 +369,22 @@ mod tests {
         small.clamp();
         assert_eq!(small.scale, 0.4);
         assert_eq!(small.translation.scale, 0.15);
+        let mut out_cfg = Config {
+            romaji: RomajiSettings {
+                outline: true,
+                outline_width: 9.0,
+                ..Default::default()
+            },
+            translation: TranslationSettings {
+                outline: true,
+                outline_width: 0.1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        out_cfg.clamp();
+        assert_eq!(out_cfg.romaji.outline_width, 4.0);
+        assert_eq!(out_cfg.translation.outline_width, 0.5);
     }
 
     #[test]

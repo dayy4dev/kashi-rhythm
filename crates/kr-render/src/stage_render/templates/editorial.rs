@@ -8,7 +8,7 @@ use tiny_skia::{
 };
 
 use super::super::interlude::push_kashi_star;
-use super::block_sub::{self, BlockSubSpec, SHADOW_PAD};
+use super::block_sub::{self, BlockSubSpec};
 use super::bounds::SAFE_PAD;
 use super::{TemplateRenderer, draw_tpl_sprite, get_or_build_tpl_sprite};
 use crate::colors::mix_rgb;
@@ -91,6 +91,16 @@ pub(super) fn measure_editorial_subs(
             } else {
                 0.0
             };
+            let outline_w = if cfg.romaji.outline {
+                cfg.romaji.outline_width
+            } else {
+                0.0
+            };
+            let outline_rgb = [
+                cfg.romaji.outline_color.r,
+                cfg.romaji.outline_color.g,
+                cfg.romaji.outline_color.b,
+            ];
             let opacity = (0.64 + 0.36 * cfg.romaji.opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
             let r_px = (13.0 * s.max(0.75)).clamp(11.0, 20.0);
             block_sub::build_spec(
@@ -104,6 +114,8 @@ pub(super) fn measure_editorial_subs(
                 max_r_w,
                 rgb,
                 shadow_alpha,
+                outline_w,
+                outline_rgb,
                 opacity,
             )
         } else {
@@ -128,6 +140,16 @@ pub(super) fn measure_editorial_subs(
         } else {
             0.0
         };
+        let outline_w = if cfg.translation.outline {
+            cfg.translation.outline_width
+        } else {
+            0.0
+        };
+        let outline_rgb = [
+            cfg.translation.outline_color.r,
+            cfg.translation.outline_color.g,
+            cfg.translation.outline_color.b,
+        ];
         let opacity = (0.62 + 0.38 * cfg.translation.opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
         let tr_px = (15.0 * s.max(0.75)).clamp(12.5, 25.0);
         block_sub::build_spec(
@@ -141,6 +163,8 @@ pub(super) fn measure_editorial_subs(
             max_tr_w,
             rgb,
             shadow_alpha,
+            outline_w,
+            outline_rgb,
             opacity,
         )
     } else {
@@ -174,25 +198,26 @@ pub(super) fn expand_editorial_extents(
     };
     let u = plan.unit * beat_mul;
     let left_from_cx = (plan.bounds.w * 0.5 + 0.35) * u;
-    let pad = 10.0_f32;
     let mut ext = base_ext;
     if let Some(ref r) = bundle.romaji {
+        let r_pad = 10.0 + r.outline_w.ceil();
         let prefix = if cfg.editorial_numbers {
             bundle.num_w_px * beat_mul + bundle.dot_gap * 2.0 + bundle.dot_r * 2.0
         } else {
             0.0
         };
-        ext.2 = ext.2.max((prefix + r.width_px + pad) - left_from_cx);
+        ext.2 = ext.2.max((prefix + r.width_px + r_pad) - left_from_cx);
         let top = if cfg.editorial_numbers {
-            (plan.bounds.h * 0.5 + 0.41) * u + (r.height_px - r.line_h * 0.5) + pad
+            (plan.bounds.h * 0.5 + 0.41) * u + (r.height_px - r.line_h * 0.5) + r_pad
         } else {
-            (plan.bounds.h * 0.5 + 0.42) * u + bundle.top_gap_px + r.height_px + pad
+            (plan.bounds.h * 0.5 + 0.42) * u + bundle.top_gap_px + r.height_px + r_pad
         };
         ext.1 = ext.1.max(top);
     }
     if let Some(ref tr) = bundle.translation {
-        ext.2 = ext.2.max((tr.width_px + pad) - left_from_cx);
-        let bot = (plan.bounds.h * 0.5 + 0.38) * u + bundle.bot_gap_px + tr.height_px + pad;
+        let t_pad = 10.0 + tr.outline_w.ceil();
+        ext.2 = ext.2.max((tr.width_px + t_pad) - left_from_cx);
+        let bot = (plan.bounds.h * 0.5 + 0.38) * u + bundle.bot_gap_px + tr.height_px + t_pad;
         ext.3 = ext.3.max(bot);
     }
     ext
@@ -230,7 +255,8 @@ fn draw_editorial_subs(
             return;
         }
         let sprite = block_sub::get_or_build_sub(renderer, fs, sw, spec, &cfg.font, 1);
-        let tr = Transform::from_translate((x - SHADOW_PAD).round(), (y - SHADOW_PAD).round());
+        let pad_px = block_sub::sub_edge_pad(spec.outline_w, 1);
+        let tr = Transform::from_translate((x - pad_px).round(), (y - pad_px).round());
         pixmap.draw_pixmap(
             0,
             0,

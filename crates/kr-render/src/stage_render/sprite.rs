@@ -138,6 +138,7 @@ pub(crate) fn build_sprite(
     grad: Option<([[u8; 3]; 3], f32, f32)>,
     is_hero: bool,
     white_mode: bool,
+    outline_override: Option<(bool, f32, [u8; 3])>,
     last_used: u64,
 ) -> CachedSprite {
     // Rasterize at the effective on-screen pixel size to keep Edit/scaled text crisp.
@@ -294,14 +295,18 @@ pub(crate) fn build_sprite(
         }
     }
 
-    if cfg.outline.enabled && cfg.outline.width >= 0.3 {
-        let rad = (cfg.outline.width * eff_scale).round().max(1.0) as i32;
-        let o_mask = dilate_mask(&mask, bw, bh, rad.min(10));
-        let o_rgb = [
+    let (outline_on, outline_w, o_rgb) = outline_override.unwrap_or((
+        cfg.outline.enabled,
+        cfg.outline.width,
+        [
             cfg.outline.color.r,
             cfg.outline.color.g,
             cfg.outline.color.b,
-        ];
+        ],
+    ));
+    if outline_on && outline_w >= 0.3 {
+        let rad = (outline_w * eff_scale).round().max(1.0) as i32;
+        let o_mask = dilate_mask(&mask, bw, bh, rad.min(10));
         composite_mask_rgba(&mut rgba, bw, bh, &o_mask, 0, 0, o_rgb, 1.0);
     }
 

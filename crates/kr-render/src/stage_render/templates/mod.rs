@@ -69,7 +69,7 @@ impl TemplateRenderer {
         let toast_on = input.stage.toast_active(input.now_secs);
         let show_lyrics = input.overlay_alpha > 0.003 && !input.lines.is_empty();
 
-        let mut items: Vec<(StageEntry, TemplatePlan, f64, bool)> = Vec::new();
+        let mut items: Vec<(StageEntry, TemplatePlan, f64, bool, f32)> = Vec::new();
         let mut interlude_cur: Option<StageEntry> = None;
         if show_lyrics {
             let exit_secs = cfg.effective_exit_secs();
@@ -94,7 +94,7 @@ impl TemplateRenderer {
                     &cfg.font,
                     cfg.romaji.italic,
                 ) {
-                    items.push((e.clone(), plan, gone, false));
+                    items.push((e.clone(), plan, gone, false, 1.0));
                 }
             }
             if let Some(cur) = input.stage.cur.clone() {
@@ -112,23 +112,29 @@ impl TemplateRenderer {
                         );
                     }
                     interlude_cur = Some(cur);
-                } else if let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
-                    font_system,
-                    swash_cache,
-                    template,
-                    input.lines,
-                    &input.stage.word_lines,
-                    cur.idx,
-                    cur.place.align,
-                    sw,
-                    sh,
-                    s,
-                    cfg.block_pillars,
-                    cfg.romaji.enabled,
-                    &cfg.font,
-                    cfg.romaji.italic,
-                ) {
-                    items.push((cur, plan, 0.0, true));
+                } else {
+                    let fade =
+                        kr_core::stage::Stage::done_fade(input.lines, cur.idx, input.pos_secs);
+                    if fade > 0.004
+                        && let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
+                            font_system,
+                            swash_cache,
+                            template,
+                            input.lines,
+                            &input.stage.word_lines,
+                            cur.idx,
+                            cur.place.align,
+                            sw,
+                            sh,
+                            s,
+                            cfg.block_pillars,
+                            cfg.romaji.enabled,
+                            &cfg.font,
+                            cfg.romaji.italic,
+                        )
+                    {
+                        items.push((cur, plan, 0.0, true, fade));
+                    }
                 }
             }
         }
@@ -158,7 +164,7 @@ impl TemplateRenderer {
             });
         };
         let tilt_mul = cfg.paper_tilt.clamp(0.0, 1.6);
-        for (e, plan, gone, _) in &items {
+        for (e, plan, gone, _, _) in &items {
             let line_ref = input.lines.get(e.idx);
             let base_ext = bounds::worst_case_extents(template, plan, cfg, sw);
             let mut b_sub: Option<block_sub::BlockSubBundle> = None;
@@ -521,7 +527,7 @@ impl TemplateRenderer {
         let mut pixmap = Pixmap::new(buf_w, buf_h)?;
         let origin = (x0 as f32, y0 as f32);
 
-        for ((((((e, plan, gone, is_cur), &center), p_sub), b_sub), b_cam), e_sub) in items
+        for ((((((e, plan, gone, is_cur, fade), &center), p_sub), b_sub), b_cam), e_sub) in items
             .iter()
             .zip(&clamped_centers)
             .zip(&paper_subs)
@@ -530,7 +536,7 @@ impl TemplateRenderer {
             .zip(&editorial_subs)
         {
             let eff_alpha = if *is_cur {
-                input.overlay_alpha
+                input.overlay_alpha * *fade
             } else {
                 input.overlay_alpha * 0.96
             };

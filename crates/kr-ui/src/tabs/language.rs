@@ -241,7 +241,29 @@ impl SettingsApp {
                         self.cfg.romaji.shadow = !self.cfg.romaji.shadow;
                         changed = true;
                     }
+                    if chip_button(ui, tr.outline_title, self.cfg.romaji.outline).clicked() {
+                        self.cfg.romaji.outline = !self.cfg.romaji.outline;
+                        changed = true;
+                    }
                 });
+                if self.cfg.romaji.outline {
+                    card_row_sep(ui);
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "romaji_outline_w",
+                        "Outline width",
+                        None,
+                        &mut self.cfg.romaji.outline_width,
+                        0.5..=4.0,
+                        Some(0.25),
+                        1.5,
+                        |v| format!("{v:.1} px"),
+                    );
+                    card_row_sep(ui);
+                    card_row(ui, "Outline color", None, |ui| {
+                        changed |= color_row(ui, &mut self.cfg.romaji.outline_color);
+                    });
+                }
                 card_row_sep(ui);
                 card_row(ui, tr.color, None, |ui| {
                     changed |= color_row(ui, &mut self.cfg.romaji.color);
@@ -350,7 +372,29 @@ impl SettingsApp {
                         self.cfg.translation.shadow = !self.cfg.translation.shadow;
                         changed = true;
                     }
+                    if chip_button(ui, tr.outline_title, self.cfg.translation.outline).clicked() {
+                        self.cfg.translation.outline = !self.cfg.translation.outline;
+                        changed = true;
+                    }
                 });
+                if self.cfg.translation.outline {
+                    card_row_sep(ui);
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "tr_outline_w",
+                        "Outline width",
+                        None,
+                        &mut self.cfg.translation.outline_width,
+                        0.5..=4.0,
+                        Some(0.25),
+                        1.5,
+                        |v| format!("{v:.1} px"),
+                    );
+                    card_row_sep(ui);
+                    card_row(ui, "Outline color", None, |ui| {
+                        changed |= color_row(ui, &mut self.cfg.translation.outline_color);
+                    });
+                }
                 card_row_sep(ui);
                 card_row(ui, tr.color, None, |ui| {
                     changed |= color_row(ui, &mut self.cfg.translation.color);

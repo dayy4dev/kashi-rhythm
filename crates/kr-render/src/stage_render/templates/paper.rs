@@ -12,7 +12,7 @@ use tiny_skia::{
     Transform,
 };
 
-use super::super::helpers::{box_blur_3pass, rgb_arr_u32};
+use super::super::helpers::{box_blur_3pass, dilate_mask, rgb_arr_u32};
 use super::{PAPER_CACHE_CAP, PaperKey, PaperSprite, TemplateRenderer, rasterize_text_mask};
 use crate::colors::mix_rgb;
 
@@ -177,6 +177,16 @@ pub(super) fn draw(
             cfg.romaji.enabled,
             cfg.romaji.italic,
             cfg.romaji.opacity,
+            if cfg.romaji.outline {
+                cfg.romaji.outline_width
+            } else {
+                0.0
+            },
+            [
+                cfg.romaji.outline_color.r,
+                cfg.romaji.outline_color.g,
+                cfg.romaji.outline_color.b,
+            ],
             unit,
             cfg.paper_dark,
             cfg.paper_washi && piece.washi,
@@ -296,6 +306,8 @@ fn get_or_build_paper(
     romaji_enabled: bool,
     romaji_italic: bool,
     romaji_opacity: f32,
+    romaji_outline_w: f32,
+    romaji_outline_rgb: [u8; 3],
     unit: f32,
     dark: bool,
     washi: bool,
@@ -309,6 +321,11 @@ fn get_or_build_paper(
     } else {
         ""
     };
+    let out_w = if !romaji_text.is_empty() && romaji_outline_w >= 0.2 {
+        romaji_outline_w.clamp(0.2, 4.0)
+    } else {
+        0.0
+    };
     let op_x100 = (romaji_opacity.clamp(0.0, 1.0) * 100.0).round() as u8;
     let key = PaperKey {
         text: piece.word.text.clone(),
@@ -320,6 +337,12 @@ fn get_or_build_paper(
         },
         romaji_italic: !romaji_text.is_empty() && romaji_italic,
         romaji_op_x100: if romaji_text.is_empty() { 0 } else { op_x100 },
+        romaji_outline_w_x10: (out_w * 10.0).round() as u8,
+        romaji_outline_rgb: if out_w > 0.0 {
+            rgb_arr_u32(romaji_outline_rgb)
+        } else {
+            0
+        },
         family,
         px_q,
         seed: piece.seed,
@@ -453,6 +476,27 @@ fn get_or_build_paper(
             [72, 62, 56]
         };
         let op_mul = (0.58 + 0.42 * romaji_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        if out_w > 0.0 {
+            let rad = (out_w * (px_q as f32 / 64.0).clamp(0.7, 2.0))
+                .round()
+                .clamp(1.0, 6.0) as i32;
+            let ring = dilate_mask(&sub_mask, bw, bh, rad);
+            for (i, &raw_a) in ring.iter().enumerate().take(bw * bh) {
+                if raw_a == 0 {
+                    continue;
+                }
+                let a = (raw_a as f32 / 255.0).clamp(0.0, 1.0);
+                let inv = 1.0 - a;
+                let idx = i * 4;
+                data[idx] =
+                    (romaji_outline_rgb[0] as f32 * a + data[idx] as f32 * inv).round() as u8;
+                data[idx + 1] =
+                    (romaji_outline_rgb[1] as f32 * a + data[idx + 1] as f32 * inv).round() as u8;
+                data[idx + 2] =
+                    (romaji_outline_rgb[2] as f32 * a + data[idx + 2] as f32 * inv).round() as u8;
+                data[idx + 3] = (255.0 * a + data[idx + 3] as f32 * inv).round() as u8;
+            }
+        }
         for (i, &raw_a) in sub_mask.iter().enumerate().take(bw * bh) {
             if raw_a == 0 {
                 continue;

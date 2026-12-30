@@ -93,6 +93,9 @@ pub struct RomajiSettings {
     pub italic: bool,
     pub color: RgbColor,
     pub shadow: bool,
+    pub outline: bool,
+    pub outline_width: f32,
+    pub outline_color: RgbColor,
 }
 
 impl Default for RomajiSettings {
@@ -107,6 +110,9 @@ impl Default for RomajiSettings {
             italic: false,
             color: RgbColor::WHITE,
             shadow: true,
+            outline: false,
+            outline_width: 1.5,
+            outline_color: RgbColor::BLACK,
         }
     }
 }
@@ -209,6 +215,9 @@ pub struct TranslationSettings {
     pub italic: bool,
     pub color: RgbColor,
     pub shadow: bool,
+    pub outline: bool,
+    pub outline_width: f32,
+    pub outline_color: RgbColor,
 }
 
 impl Default for TranslationSettings {
@@ -229,6 +238,9 @@ impl Default for TranslationSettings {
             italic: true,
             color: RgbColor::WHITE,
             shadow: true,
+            outline: false,
+            outline_width: 1.5,
+            outline_color: RgbColor::BLACK,
         }
     }
 }

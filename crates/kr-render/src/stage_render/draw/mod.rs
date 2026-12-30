@@ -585,7 +585,16 @@ impl StageRenderer {
                             }
                             _ => 1.0,
                         };
-                        let rsp = self.get_or_build_sprite(
+                        let r_out = (
+                            cfg.romaji.outline,
+                            cfg.romaji.outline_width,
+                            [
+                                cfg.romaji.outline_color.r,
+                                cfg.romaji.outline_color.g,
+                                cfg.romaji.outline_color.b,
+                            ],
+                        );
+                        let rsp = self.get_or_build_sub_sprite(
                             font_system,
                             swash_cache,
                             &reading,
@@ -597,10 +606,8 @@ impl StageRenderer {
                             s,
                             r_rgb,
                             gc,
-                            0.0,
                             r_shadow,
-                            None,
-                            false,
+                            r_out,
                             white_mode,
                         );
                         blit_sprite(
@@ -690,7 +697,16 @@ impl StageRenderer {
                 if cfg.romaji.enabled && !line.adlib_romaji.is_empty() {
                     let ar_px = (ruby_px * 0.78).max(8.0);
                     let r_rgb = [cfg.romaji.color.r, cfg.romaji.color.g, cfg.romaji.color.b];
-                    let ar_sp = self.get_or_build_sprite(
+                    let r_out = (
+                        cfg.romaji.outline,
+                        cfg.romaji.outline_width,
+                        [
+                            cfg.romaji.outline_color.r,
+                            cfg.romaji.outline_color.g,
+                            cfg.romaji.outline_color.b,
+                        ],
+                    );
+                    let ar_sp = self.get_or_build_sub_sprite(
                         font_system,
                         swash_cache,
                         &line.adlib_romaji,
@@ -702,10 +718,8 @@ impl StageRenderer {
                         s,
                         r_rgb,
                         gc,
-                        0.0,
                         cfg.romaji.shadow,
-                        None,
-                        false,
+                        r_out,
                         white_mode,
                     );
                     let ar_x = (asp.text_w - ar_sp.text_w) * 0.5;
@@ -741,7 +755,16 @@ impl StageRenderer {
                     Position::Center => -tw * 0.5,
                 };
                 let ty = rows_h + tr_gap + tr_px * 0.85 + i as f32 * tr_px * 1.15;
-                let tsp = self.get_or_build_sprite(
+                let tr_out = (
+                    cfg.translation.outline,
+                    cfg.translation.outline_width,
+                    [
+                        cfg.translation.outline_color.r,
+                        cfg.translation.outline_color.g,
+                        cfg.translation.outline_color.b,
+                    ],
+                );
+                let tsp = self.get_or_build_sub_sprite(
                     font_system,
                     swash_cache,
                     text,
@@ -753,10 +776,8 @@ impl StageRenderer {
                     s,
                     tr_rgb,
                     gc,
-                    0.0,
                     cfg.translation.shadow,
-                    None,
-                    false,
+                    tr_out,
                     white_mode,
                 );
                 blit_sprite(

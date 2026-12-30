@@ -85,6 +85,8 @@ pub(super) struct PaperKey {
     pub(super) romaji_font: String,
     pub(super) romaji_italic: bool,
     pub(super) romaji_op_x100: u8,
+    pub(super) romaji_outline_w_x10: u8,
+    pub(super) romaji_outline_rgb: u32,
     pub(super) family: &'static str,
     pub(super) px_q: u32,
     pub(super) seed: u64,
@@ -114,6 +116,8 @@ pub(super) struct StripKey {
     pub(super) is_note: bool,
     pub(super) washi_rgb: u32,
     pub(super) op_x100: u8,
+    pub(super) outline_w_x10: u8,
+    pub(super) outline_rgb: u32,
 }
 
 #[derive(Clone)]
@@ -132,6 +136,8 @@ pub(super) struct BlockSubKey {
     pub(super) italic: bool,
     pub(super) fill_u32: u32,
     pub(super) shadow_x100: u8,
+    pub(super) outline_w_x10: u8,
+    pub(super) outline_u32: u32,
     pub(super) ssaa: u8,
 }
 
