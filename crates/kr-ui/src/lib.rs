@@ -776,8 +776,7 @@ impl eframe::App for SettingsApp {
                                                 ui,
                                                 &self.data_dir,
                                                 &self.profiles_path,
-                                                self.cfg.mode,
-                                                self.cfg.edit_allow_bottom,
+                                                &self.cfg,
                                             );
                                         });
                                         if z_out.switch_to_edit {

@@ -534,6 +534,7 @@ impl TemplateRenderer {
         let show_lyrics = input.overlay_alpha > 0.003 && !input.lines.is_empty();
 
         let mut items: Vec<(StageEntry, TemplatePlan, f64, bool)> = Vec::new();
+        let mut interlude_cur: Option<StageEntry> = None;
         if show_lyrics {
             let exit_secs = cfg.effective_exit_secs();
             for (e, t_exit) in &input.stage.exiting {
@@ -560,18 +561,20 @@ impl TemplateRenderer {
             if let Some(cur) = input.stage.cur.clone() {
                 let line_opt = input.lines.get(cur.idx);
                 if line_opt.is_some_and(|l| l.text.is_empty()) {
-                    // Delegate empty interlude lines back to StageRenderer's shared interlude path.
-                    return render_interlude_only(
-                        font_system,
-                        swash_cache,
-                        input,
-                        &cur,
-                        cols,
-                        s,
-                        toast_on,
-                    );
-                }
-                if let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
+                    if items.is_empty() && input.stage.particles.is_empty() {
+                        // Fast path when no previous line or particles remain on screen.
+                        return render_interlude_only(
+                            font_system,
+                            swash_cache,
+                            input,
+                            &cur,
+                            cols,
+                            s,
+                            toast_on,
+                        );
+                    }
+                    interlude_cur = Some(cur);
+                } else if let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
                     font_system,
                     swash_cache,
                     template,
@@ -589,7 +592,11 @@ impl TemplateRenderer {
             }
         }
 
-        if items.is_empty() && !toast_on && input.stage.particles.is_empty() {
+        if items.is_empty()
+            && interlude_cur.is_none()
+            && !toast_on
+            && input.stage.particles.is_empty()
+        {
             return None;
         }
 
@@ -740,6 +747,15 @@ impl TemplateRenderer {
                 ));
             }
         }
+        if let Some(ref icur) = interlude_cur {
+            let pad = 72.0 * s.max(0.5);
+            expand(RectF::new(
+                icur.place.ax - pad,
+                icur.place.cy - pad,
+                pad * 2.0,
+                pad * 2.0,
+            ));
+        }
         for pt in &input.stage.particles {
             expand(RectF::new(
                 pt.x - pt.size - 2.0,
@@ -865,6 +881,26 @@ impl TemplateRenderer {
             }
         }
 
+        if let Some(ref icur) = interlude_cur
+            && let Some(line) = input.lines.get(icur.idx)
+        {
+            super::interlude::draw_interlude(
+                &mut pixmap,
+                Transform::from_translate(icur.place.ax - origin.0, icur.place.cy - origin.1),
+                cfg.interlude_style,
+                icur.place.align,
+                input.lines,
+                icur.idx,
+                line,
+                cols,
+                input.now_secs,
+                input.pos_secs,
+                input.stage.track_duration_secs,
+                input.stage.beat_pulse(input.now_secs),
+                s.max(0.55),
+                input.overlay_alpha,
+            );
+        }
         draw_particles(
             &mut pixmap,
             origin,

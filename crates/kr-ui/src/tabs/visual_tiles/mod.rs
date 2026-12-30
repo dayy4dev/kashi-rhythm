@@ -219,11 +219,13 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
                 text_muted(),
             );
 
-            if resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-                && !selected
-            {
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let activated = resp.clicked()
+                || (resp.has_focus()
+                    && ui.input(|i| {
+                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)
+                    }));
+            if activated && !selected {
                 *current = mode;
                 changed = true;
             }
@@ -304,6 +306,14 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
             };
             p.rect_filled(rect, 10.0, fill);
             p.rect_stroke(rect, 10.0, stroke, egui::StrokeKind::Inside);
+            if crate::theme::show_focus_ring(&resp) {
+                p.rect_stroke(
+                    rect.expand(1.5),
+                    11.0,
+                    Stroke::new(1.5, crate::theme::border_focus()),
+                    egui::StrokeKind::Outside,
+                );
+            }
 
             let stage = Rect::from_min_size(
                 Pos2::new(rect.left() + 8.0, rect.top() + 8.0),
@@ -492,11 +502,13 @@ pub(crate) fn interlude_style_tiles(ui: &mut egui::Ui, current: &mut InterludeSt
                 text_muted(),
             );
 
-            if resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-                && !selected
-            {
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let activated = resp.clicked()
+                || (resp.has_focus()
+                    && ui.input(|i| {
+                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)
+                    }));
+            if activated && !selected {
                 *current = style;
                 changed = true;
             }

@@ -3,7 +3,7 @@ mod canvas;
 use std::path::Path;
 use std::time::SystemTime;
 
-use kr_core::config::DisplayMode;
+use kr_core::config::{Config, DisplayMode};
 use kr_core::profiles::{ForbiddenZone, GameProfile, ProfileStore, capture_path};
 
 use self::canvas::{CanvasState, DragMode, MIN_ZONE_SIZE, draw_canvas, round3};
@@ -234,9 +234,12 @@ impl ZoneEditorState {
         ui: &mut egui::Ui,
         data_dir: &Path,
         profiles_path: &Path,
-        display_mode: DisplayMode,
-        edit_allow_bottom: bool,
+        cfg: &Config,
     ) -> ZoneEditorOutput {
+        let display_mode = cfg.mode;
+        let edit_allow_bottom = cfg.edit_allow_bottom;
+        let screen_key = cfg.screen.as_str();
+        let hotkeys = &cfg.hotkeys;
         self.ensure_preview_texture(ui.ctx(), data_dir);
 
         let mut out = ZoneEditorOutput::default();
@@ -370,7 +373,7 @@ impl ZoneEditorState {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             if ghost_button_sm(ui, "Capture Screen").clicked() {
-                out.status = Some(self.capture_preview(ui.ctx(), data_dir));
+                out.status = Some(self.capture_preview(ui.ctx(), data_dir, screen_key));
             }
             if ui
                 .add_enabled_ui(self.can_undo(), |ui| ghost_button_sm(ui, "Undo"))
@@ -502,13 +505,28 @@ impl ZoneEditorState {
                     .size(11.5)
                     .color(text_muted()),
             );
-            kbd_badge(ui, "Ctrl+Alt+E");
+            let shortcut_for = |id: &str, fallback: &str| -> String {
+                hotkeys
+                    .get(id)
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned()
+                    .or_else(|| {
+                        kr_platform::traits::default_hotkeys()
+                            .into_iter()
+                            .find(|b| b.id == id)
+                            .map(|b| b.shortcut)
+                    })
+                    .unwrap_or_else(|| fallback.to_owned())
+            };
+            let capture_key = shortcut_for("capture", "Ctrl+Alt+E");
+            let zones_key = shortcut_for("zones", "Ctrl+Alt+Z");
+            kbd_badge(ui, &capture_key);
             ui.label(
                 egui::RichText::new("capture HUD,")
                     .size(11.5)
                     .color(text_muted()),
             );
-            kbd_badge(ui, "Ctrl+Alt+Z");
+            kbd_badge(ui, &zones_key);
             ui.label(
                 egui::RichText::new("preview. Auto-saves on every change.")
                     .size(11.5)
@@ -640,12 +658,18 @@ impl ZoneEditorState {
         out
     }
 
-    fn capture_preview(&mut self, ctx: &egui::Context, data_dir: &Path) -> String {
+    fn capture_preview(
+        &mut self,
+        ctx: &egui::Context,
+        data_dir: &Path,
+        screen_key: &str,
+    ) -> String {
         let platform = kr_platform::current_platform();
         let mons = platform.monitors();
         let rect = mons
             .iter()
-            .find(|m| m.primary)
+            .find(|m| !screen_key.is_empty() && m.key == screen_key)
+            .or_else(|| mons.iter().find(|m| m.primary))
             .or_else(|| mons.first())
             .map(|m| m.rect)
             .unwrap_or(kr_platform::WindowRect {

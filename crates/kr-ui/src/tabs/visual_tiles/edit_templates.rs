@@ -225,11 +225,13 @@ pub(crate) fn edit_template_tiles(
                 text_muted(),
             );
 
-            if resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-                && !selected
-            {
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let activated = resp.clicked()
+                || (resp.has_focus()
+                    && ui.input(|i| {
+                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)
+                    }));
+            if activated && !selected {
                 *current = tpl;
                 changed = true;
             }
