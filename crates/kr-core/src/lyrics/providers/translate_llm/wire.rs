@@ -4,7 +4,7 @@ use crate::config::LlmApiMode;
 
 use super::LlmTranslateConfig;
 
-const SYSTEM_PROMPT: &str = "You are a song lyric translator. Translate every line naturally into the target language, preserving meaning, emotion, idioms, and consistent pronouns across the whole song. Do not translate literally word-for-word. If a line is already in the target language or is only vocalization (like 'la la la'), return an empty string \"\". Reply with valid JSON only: {\"translations\":[...]} with the exact same array length and order as the input lines.";
+const SYSTEM_PROMPT: &str = "You are a song lyric translator. Translate every line naturally into the target language, keeping the original meaning, emotion, tone, idioms, and consistent pronouns across the whole song. Write like a real person, not a textbook or AI: avoid literal word-for-word translation, overly dramatic filler, clichés, and stiff phrasing. Never use em dashes or en dashes; use commas, periods, or spaces instead. Do not merge or split lines. If a line is already in the target language or is only vocalization (like 'la la la'), return an empty string \"\". Reply with valid JSON only: {\"translations\":[...]} with the exact same array length and order as the input lines.";
 
 pub(super) fn redact_secret(mut text: String, api_key: &str) -> String {
     let secret = api_key.trim();
@@ -241,7 +241,11 @@ pub(super) fn request_llm_chunk(
     let input_json = serde_json::to_string(&json!({ "lines": req_in.chunk }))
         .map_err(|e| format!("Failed to serialize lyric lines: {e}"))?;
 
-    let mut header = format!("Target language: {}", req_in.target_lang);
+    let mut header = format!(
+        "Target language: {}\nLine count: {}",
+        req_in.target_lang,
+        req_in.chunk.len()
+    );
     if !req_in.title.trim().is_empty() {
         header.push_str(&format!("\nSong title: {}", req_in.title.trim()));
     }
@@ -394,5 +398,14 @@ mod tests {
         assert!(msg.contains("HTTP 401"));
         assert!(!msg.contains("sk-top-secret"));
         assert!(msg.contains("[redacted]"));
+    }
+
+    #[test]
+    fn system_prompt_forbids_em_dashes_and_ai_slop() {
+        let lower = SYSTEM_PROMPT.to_ascii_lowercase();
+        assert!(lower.contains("em dash"));
+        assert!(lower.contains("do not merge or split"));
+        assert!(!SYSTEM_PROMPT.contains('\u{2014}'));
+        assert!(!SYSTEM_PROMPT.contains('\u{2013}'));
     }
 }

@@ -403,7 +403,14 @@ pub(crate) fn fetch_track_lyrics(
         fill_romaji_scripts(found, romaji, cfg.romaji.japanese, cfg.romaji.korean);
     }
 
+    let cached_tr_base = cached_tr_lang.split('|').next().unwrap_or("");
     let needs_translation = want_tr && !found.is_empty() && cached_tr_lang != desired_tr_tag;
+    if needs_translation && cached_tr_base != tr_target {
+        // Clear wrong-language cached lines in memory so the background fallback fetches the new target.
+        for line in found.iter_mut() {
+            line.translation.clear();
+        }
+    }
     FetchedLyrics {
         lines: lines.unwrap_or_default(),
         needs_translation,
