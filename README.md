@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/vinyl-preview.jpg" alt="Kashi Rhythm Stage in Vinyl Mode showing Remember Summer Days with spinning cover art, clean multi-line wipe, and blurred scrolling lyrics" width="820" />
+  <img src="assets/vinyl-preview.jpg" alt="Kashi Rhythm Stage in Vinyl Mode showing Remember Summer Days with spinning cover art, clean karaoke wipe, and blurred scrolling lyrics" width="820" />
 </p>
 
 <p align="center">
@@ -39,10 +39,33 @@
 
 Visual indicators rendered directly by Kashi Rhythm during instrumental intros, breaks, and outros:
 
-| Dots | Countdown Ring | Waveform | Spectrum | Spark |
-| :---: | :---: | :---: | :---: | :---: |
-| <img src="assets/interlude-dots.png" alt="Dots interlude style" width="160" height="84" /> | <img src="assets/interlude-ring.png" alt="Countdown Ring interlude style" width="160" height="84" /> | <img src="assets/interlude-waveform.png" alt="Waveform interlude style" width="160" height="84" /> | <img src="assets/interlude-spectrum.png" alt="Spectrum interlude style" width="160" height="84" /> | <img src="assets/interlude-spark.png" alt="Spark interlude style" width="160" height="84" /> |
-| Bouncing accent dots | Progress ring synced to gap or track end | Audio-reactive layered wave | 7-bar animated spectrum | Breathing star with beat pulse ring |
+<table>
+  <thead>
+    <tr>
+      <th width="20%" align="center">Dots</th>
+      <th width="20%" align="center">Countdown Ring</th>
+      <th width="20%" align="center">Waveform</th>
+      <th width="20%" align="center">Spectrum</th>
+      <th width="20%" align="center">Spark</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="20%" align="center"><img src="assets/interlude-dots.png" alt="Dots interlude style" width="144" /></td>
+      <td width="20%" align="center"><img src="assets/interlude-ring.png" alt="Countdown Ring interlude style" width="144" /></td>
+      <td width="20%" align="center"><img src="assets/interlude-waveform.png" alt="Waveform interlude style" width="144" /></td>
+      <td width="20%" align="center"><img src="assets/interlude-spectrum.png" alt="Spectrum interlude style" width="144" /></td>
+      <td width="20%" align="center"><img src="assets/interlude-spark.png" alt="Spark interlude style" width="144" /></td>
+    </tr>
+    <tr>
+      <td width="20%" align="center">Bouncing accent dots</td>
+      <td width="20%" align="center">Synced progress ring</td>
+      <td width="20%" align="center">Layered audio wave</td>
+      <td width="20%" align="center">7-bar live spectrum</td>
+      <td width="20%" align="center">Star with beat pulse</td>
+    </tr>
+  </tbody>
+</table>
 
 ## Download
 
