@@ -185,7 +185,7 @@ fn get_or_build_paper(
     washi_rgb: [u8; 3],
 ) -> PaperSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
-    let px = ((piece.size * unit * 1.18).round() as u32).clamp(18, 240);
+    let px = ((piece.size * unit * 1.28).round() as u32).clamp(18, 240);
     let px_q = (px / 2).max(6) * 2;
     let key = PaperKey {
         text: piece.word.text.clone(),

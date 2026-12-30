@@ -1,4 +1,5 @@
 mod block;
+mod bounds;
 mod editorial;
 mod paper;
 mod raster;
@@ -67,6 +68,7 @@ struct TplSpriteKey {
     grad_b: u32,
     grad_c: u32,
     use_grad: bool,
+    upright: bool,
     shadow_alpha_x100: u8,
 }
 
@@ -577,10 +579,11 @@ impl TemplateRenderer {
             return None;
         }
 
-        // Place templates cleanly down to a tight 14px margin using actual drawn bounds,
+        // Place templates down to a clean safe margin using projected tilted/zoomed bounds,
         // and expand the offscreen LayerFrame union generously so entrances never hit a clip box.
-        let safe_pad = 14.0_f32;
+        let safe_pad = bounds::SAFE_PAD;
         let mut clamped_centers = Vec::with_capacity(items.len());
+        let mut sub_pads = Vec::with_capacity(items.len());
         let mut union: Option<RectF> = None;
         let mut expand = |r: RectF| {
             union = Some(match union {
@@ -603,57 +606,45 @@ impl TemplateRenderer {
             } else {
                 0.0
             };
-            let (bw_mul, bh_mul, extra) = match template {
-                EditTemplate::Block => (1.04_f32, 1.04_f32, 14.0),
-                EditTemplate::Paper => (1.08_f32, 1.08_f32, 16.0),
-                EditTemplate::Editorial => (1.02_f32, 1.02_f32, 0.48 * plan.unit + 6.0),
-                EditTemplate::Original => (1.0, 1.0, 0.0),
-            };
-            let half_w = (plan.bounds.w * plan.unit * 0.5 * bw_mul) + extra;
-            let half_h = (plan.bounds.h * plan.unit * 0.5 * bh_mul) + extra;
-            let top_ext = half_h + sub_top;
-            let bot_ext = half_h + sub_bot;
+            sub_pads.push((sub_top, sub_bot));
+            let base_ext = bounds::worst_case_extents(template, plan, cfg, sw);
+            let ext = (
+                base_ext.0,
+                base_ext.1 + sub_top,
+                base_ext.2,
+                base_ext.3 + sub_bot,
+            );
             let (cx, cy) = if cfg.edit_custom_pos {
                 let u = ((cfg.edit_x - 0.10) / 0.80).clamp(0.0, 1.0);
                 let v = ((cfg.edit_y - 0.11) / 0.78).clamp(0.0, 1.0);
-                let min_cx = safe_pad + half_w;
-                let max_cx = sw - safe_pad - half_w;
+                let min_cx = safe_pad + ext.0;
+                let max_cx = sw - safe_pad - ext.2;
                 let cx = if min_cx >= max_cx {
-                    sw * 0.5
+                    sw * 0.5 + (ext.0 - ext.2) * 0.5
                 } else {
                     min_cx + (max_cx - min_cx) * u
                 };
-                let min_cy = safe_pad + top_ext;
-                let max_cy = sh - safe_pad - bot_ext;
+                let min_cy = safe_pad + ext.1;
+                let max_cy = sh - safe_pad - ext.3;
                 let cy = if min_cy >= max_cy {
-                    sh * 0.5
+                    sh * 0.5 + (ext.1 - ext.3) * 0.5
                 } else {
                     min_cy + (max_cy - min_cy) * v
                 };
                 (cx, cy)
             } else {
-                let cx = if half_w * 2.0 + safe_pad * 2.0 >= sw {
-                    sw * 0.5
-                } else {
-                    e.place.ax.clamp(safe_pad + half_w, sw - safe_pad - half_w)
-                };
-                let cy = if top_ext + bot_ext + safe_pad * 2.0 >= sh {
-                    sh * 0.5
-                } else {
-                    e.place
-                        .cy
-                        .clamp(safe_pad + top_ext, sh - safe_pad - bot_ext)
-                };
-                (cx, cy)
+                bounds::clamp_anchor_inside_screen((e.place.ax, e.place.cy), ext, sw, sh, safe_pad)
             };
             clamped_centers.push((cx, cy));
-            let anim_pad_x = (160.0 * s.max(0.6)).max(half_w * 0.55);
-            let anim_pad_y = (160.0 * s.max(0.6)).max(half_h * 0.55);
+            let half_w = ext.0.max(ext.2);
+            let half_h = ext.1.max(ext.3);
+            let anim_pad_x = (180.0 * s.max(0.6)).max(half_w * 0.65);
+            let anim_pad_y = (180.0 * s.max(0.6)).max(half_h * 0.65);
             expand(RectF::new(
-                cx - half_w - anim_pad_x,
-                cy - top_ext - anim_pad_y,
-                (half_w + anim_pad_x) * 2.0,
-                top_ext + bot_ext + anim_pad_y * 2.0,
+                cx - ext.0 - anim_pad_x,
+                cy - ext.1 - anim_pad_y,
+                ext.0 + ext.2 + anim_pad_x * 2.0,
+                ext.1 + ext.3 + anim_pad_y * 2.0,
             ));
         }
         for pt in &input.stage.particles {
@@ -691,13 +682,15 @@ impl TemplateRenderer {
         let mut pixmap = Pixmap::new(buf_w, buf_h)?;
         let origin = (x0 as f32, y0 as f32);
 
-        for ((e, plan, gone, is_cur), &center) in items.iter().zip(&clamped_centers) {
+        for (((e, plan, gone, is_cur), &center), &sub_pad) in
+            items.iter().zip(&clamped_centers).zip(&sub_pads)
+        {
             let eff_alpha = if *is_cur {
                 input.overlay_alpha
             } else {
                 input.overlay_alpha * 0.96
             };
-            let drawn_half = match template {
+            let (drawn_center, drawn_half) = match template {
                 EditTemplate::Block => block::draw(
                     &mut stage_renderer.template_renderer,
                     font_system,
@@ -711,43 +704,51 @@ impl TemplateRenderer {
                     eff_alpha,
                     beat,
                     sw,
+                    sh,
+                    sub_pad,
                     cfg,
                     cols,
                     input.palette,
                 ),
-                EditTemplate::Paper => paper::draw(
-                    &mut stage_renderer.template_renderer,
-                    font_system,
-                    swash_cache,
-                    &mut pixmap,
-                    origin,
+                EditTemplate::Paper => (
                     center,
-                    plan,
-                    input.pos_secs,
-                    *gone,
-                    eff_alpha,
-                    beat,
-                    cfg,
-                    input.palette,
+                    paper::draw(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        &mut pixmap,
+                        origin,
+                        center,
+                        plan,
+                        input.pos_secs,
+                        *gone,
+                        eff_alpha,
+                        beat,
+                        cfg,
+                        input.palette,
+                    ),
                 ),
-                EditTemplate::Editorial => editorial::draw(
-                    &mut stage_renderer.template_renderer,
-                    font_system,
-                    swash_cache,
-                    &mut pixmap,
-                    origin,
+                EditTemplate::Editorial => (
                     center,
-                    plan,
-                    input.pos_secs,
-                    *gone,
-                    eff_alpha,
-                    beat,
-                    e.place.align,
-                    cfg,
-                    cols,
-                    input.palette,
+                    editorial::draw(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        &mut pixmap,
+                        origin,
+                        center,
+                        plan,
+                        input.pos_secs,
+                        *gone,
+                        eff_alpha,
+                        beat,
+                        e.place.align,
+                        cfg,
+                        cols,
+                        input.palette,
+                    ),
                 ),
-                EditTemplate::Original => (0.0, 0.0),
+                EditTemplate::Original => (center, (0.0, 0.0)),
             };
             if *is_cur && let Some(line) = input.lines.get(e.idx) {
                 let mut tr_renderer = std::mem::take(&mut stage_renderer.template_renderer);
@@ -759,7 +760,7 @@ impl TemplateRenderer {
                     origin,
                     cfg,
                     line,
-                    center,
+                    drawn_center,
                     drawn_half.0.max(90.0 * s),
                     drawn_half.1.max(28.0 * s),
                     s,

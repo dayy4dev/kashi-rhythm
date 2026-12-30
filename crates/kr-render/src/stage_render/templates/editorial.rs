@@ -170,6 +170,7 @@ pub(super) fn draw(
         1.0,
         mix_rgb(accent, [255, 255, 255], 0.25),
         None,
+        false,
         0.25,
     );
     let n_scale = 0.42 / nsp.cap_h.max(1.0);
@@ -227,6 +228,7 @@ pub(super) fn draw(
             1.0,
             fill_rgb,
             grad,
+            false,
             0.30,
         );
         let norm_scale = piece.size / sprite.cap_h.max(1.0);

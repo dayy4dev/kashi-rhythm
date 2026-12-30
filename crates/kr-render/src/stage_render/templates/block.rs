@@ -8,11 +8,16 @@ use tiny_skia::{
 };
 
 use super::super::interlude::push_kashi_star;
+use super::bounds::{
+    SAFE_PAD, block_cam_linear, clamp_anchor_inside_screen, clamp_scale_to_fit,
+    project_rect_extents,
+};
 use super::{TemplateRenderer, TplSprite, draw_tpl_sprite, get_or_build_tpl_sprite};
 use crate::colors::mix_rgb;
 use crate::fonts::pick_installed_family;
 
 const EXIT_SECS: f32 = 0.28;
+const PUNCH_OVERSHOOT: f32 = 0.24;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -28,37 +33,73 @@ pub(super) fn draw(
     eff_alpha: f32,
     beat: f32,
     screen_w: f32,
+    screen_h: f32,
+    sub_pad: (f32, f32),
     cfg: &Config,
     cols: [[u8; 3]; 3],
     album_palette: [[u8; 3]; 3],
-) -> (f32, f32) {
+) -> ((f32, f32), (f32, f32)) {
     let out = if gone > 0.0 {
         clamp01((gone as f32) / EXIT_SECS)
     } else {
         0.0
     };
     if out >= 1.0 || plan.pieces.is_empty() {
-        return (0.0, 0.0);
+        return (center, (0.0, 0.0));
     }
 
     let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-    let (cx, cy, unit) = settle_camera(&plan.views, &starts, pos_secs, 0.12, 0.34);
+    let (cx, cy, raw_unit) = settle_camera(&plan.views, &starts, pos_secs, 0.12, 0.34);
     let age = (pos_secs - starts[0]).max(0.0) as f32;
     let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
+    let yaw_deg = plan.yaw_deg + 3.2 * (age * 0.7).sin();
 
-    let mut cam = Transform::identity().pre_translate(center.0 - origin.0, center.1 - origin.1);
-    if cfg.tilt && cfg.tilt_strength > 0.01 {
-        let strength = cfg.tilt_strength.clamp(0.0, 2.0);
-        let yaw = (plan.yaw_deg + 3.2 * (age * 0.7).sin()).to_radians() * strength.min(1.4);
-        let sx = yaw.cos().clamp(0.84, 1.0);
-        let depth = (screen_w * 0.62).max(200.0);
-        let ky = (yaw.sin() * 24.0 / depth).clamp(-0.08, 0.08);
-        cam = cam
-            .pre_concat(Transform::from_row(sx, ky, 0.0, 1.0, 0.0, 0.0))
-            .pre_rotate(plan.roll_deg * cfg.tilt_rotation.clamp(0.0, 2.5));
+    // Clamp the actual transformed visible union so tilted/entering/punching words never clip at edges.
+    let mut vis_rect: Option<kr_core::stage::RectF> = None;
+    for piece in &plan.pieces {
+        let t = (pos_secs - piece.word.start) as f32;
+        if t < 0.0 {
+            continue;
+        }
+        let mut r = piece.rect;
+        if piece.enter == PieceEnter::Punch {
+            let k = clamp01(t / 0.24);
+            let rest = (1.0 - k).powi(5);
+            let grow = 1.0 + PUNCH_OVERSHOOT * rest;
+            let dw = r.w * (grow - 1.0) * 0.5;
+            let dh = r.h * (grow - 1.0) * 0.5;
+            r = r.adjusted(-dw, -dh, dw, dh);
+        }
+        vis_rect = Some(match vis_rect {
+            Some(acc) => acc.union(r),
+            None => r,
+        });
     }
-    cam = cam
-        .pre_scale(unit * zoom, unit * zoom)
+    let check_rect = vis_rect.unwrap_or(plan.bounds);
+    let base_lin = block_cam_linear(plan, cfg, screen_w, yaw_deg, raw_unit, zoom);
+    let raw_ext = project_rect_extents(check_rect, base_lin, cx, cy);
+    let pad_x = (0.28 * raw_unit).max(8.0);
+    let pad_y = (0.16 * raw_unit).max(6.0);
+    let star_pad = (0.55 * raw_unit).max(12.0);
+    let padded_ext = (
+        raw_ext.0 + pad_x,
+        raw_ext.1 + pad_y + sub_pad.0,
+        raw_ext.2 + star_pad,
+        raw_ext.3 + pad_y + sub_pad.1,
+    );
+    let fit_mul = clamp_scale_to_fit(padded_ext, screen_w, screen_h, SAFE_PAD);
+    let unit = raw_unit * fit_mul;
+    let lin = block_cam_linear(plan, cfg, screen_w, yaw_deg, unit, zoom);
+    let ext = (
+        raw_ext.0 * fit_mul + pad_x * fit_mul,
+        raw_ext.1 * fit_mul + pad_y * fit_mul + sub_pad.0,
+        raw_ext.2 * fit_mul + star_pad * fit_mul,
+        raw_ext.3 * fit_mul + pad_y * fit_mul + sub_pad.1,
+    );
+    let clamped_center = clamp_anchor_inside_screen(center, ext, screen_w, screen_h, SAFE_PAD);
+    let cam = Transform::identity()
+        .pre_translate(clamped_center.0 - origin.0, clamped_center.1 - origin.1)
+        .pre_concat(lin)
         .pre_translate(-cx, -cy);
 
     let block_light = pick_installed_family(
@@ -123,9 +164,17 @@ pub(super) fn draw(
             _ => ([255, 255, 255], None),
         };
 
-        // Supersample tilted/scaled Block sprites so Bicubic downsampling stays razor crisp.
+        // Rasterize at the piece's peak entrance unit so words stay sharp before the camera settles.
+        let start_unit = settle_camera(&plan.views, &starts, starts[i], 0.12, 0.34)
+            .2
+            .max(plan.unit);
+        let enter_headroom = if piece.enter == PieceEnter::Punch {
+            1.0 + PUNCH_OVERSHOOT
+        } else {
+            1.12
+        };
         let cap_r = renderer.cap_ratio(font_system, swash_cache, family, weight, false);
-        let ref_px = (piece.size * plan.unit / cap_r * 1.35).clamp(18.0, 320.0);
+        let ref_px = (piece.size * start_unit * enter_headroom / cap_r).clamp(18.0, 320.0);
         let sprite = get_or_build_tpl_sprite(
             renderer,
             font_system,
@@ -139,6 +188,7 @@ pub(super) fn draw(
             stretch_x,
             fill_rgb,
             grad,
+            piece.upright,
             0.32,
         );
 
@@ -198,8 +248,11 @@ pub(super) fn draw(
     }
 
     (
-        plan.bounds.w * unit * zoom * 0.5,
-        plan.bounds.h * unit * zoom * 0.5,
+        clamped_center,
+        (
+            plan.bounds.w * unit * zoom * 0.5,
+            plan.bounds.h * unit * zoom * 0.5,
+        ),
     )
 }
 
@@ -238,21 +291,20 @@ fn draw_piece(
     match piece.enter {
         PieceEnter::Slide => {
             pt = pt.pre_translate(1.1 * sprite.cap_h * rest, 0.0);
-            trail = Some((0.5 * sprite.cap_h * rest, 0.0));
+            trail = Some((0.42 * sprite.cap_h * rest, 0.0));
             alpha = clamp01(k * 3.0);
         }
         PieceEnter::Rise => {
             pt = pt.pre_translate(0.0, 0.75 * sprite.cap_h * rest);
-            trail = Some((0.0, 0.35 * sprite.cap_h * rest));
+            trail = Some((0.0, 0.30 * sprite.cap_h * rest));
             alpha = clamp01(k * 2.2);
         }
         PieceEnter::Punch => {
-            let grow = 1.0 + 0.32 * rest;
+            let grow = 1.0 + PUNCH_OVERSHOOT * rest;
             pt = pt
                 .pre_translate(w_px * 0.5, -sprite.cap_h * 0.5)
                 .pre_scale(grow, grow)
                 .pre_translate(-w_px * 0.5, sprite.cap_h * 0.5);
-            trail = Some((0.28 * sprite.cap_h * rest, 0.0));
             alpha = clamp01(k * 3.5);
         }
         PieceEnter::Type => {
@@ -271,14 +323,14 @@ fn draw_piece(
 
     let op = (base_alpha * alpha).clamp(0.0, 1.0);
     if let Some((tx, ty)) = trail
-        && rest > 0.02
+        && rest > 0.12
     {
-        for step in [-1.0_f32, -0.5, 0.5, 1.0] {
+        for (step, mul) in [(0.5_f32, 0.10_f32), (1.0, 0.05)] {
             draw_tpl_sprite(
                 pixmap,
                 sprite,
                 pt.pre_translate(tx * step, ty * step),
-                op * 0.18,
+                op * mul,
             );
         }
     }

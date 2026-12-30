@@ -569,4 +569,59 @@ mod tests {
         assert!((cx1 - 10.0).abs() < 0.01);
         assert!((fit1 - 80.0).abs() < 0.01);
     }
+
+    #[test]
+    fn block_right_pillar_avoids_large_gap_and_caps_early_zoom() {
+        let lines = vec![
+            Line::new(0.0, "I gave a second chance to Cupid"),
+            Line::new(4.0, "Next line"),
+        ];
+        let wl = HashMap::new();
+        let p = plan_template(
+            EditTemplate::Block,
+            0,
+            &lines,
+            &wl,
+            Position::Right,
+            1920.0,
+            1080.0,
+            0.92,
+            rough_measure,
+        )
+        .expect("block plan");
+        let max_fit = p.views.iter().map(|v| v.fit).fold(0.0_f32, f32::max);
+        assert!(
+            max_fit <= p.unit * 1.46,
+            "max_fit={max_fit} unit={}",
+            p.unit
+        );
+
+        let mut horiz: Vec<_> = p.pieces.iter().filter(|pc| !pc.upright).collect();
+        horiz.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y));
+        for w in horiz.windows(2) {
+            if (w[1].rect.y - w[0].rect.y).abs() < 0.01 {
+                continue;
+            }
+            let gap = w[1].rect.y - w[0].rect.bottom();
+            assert!(
+                gap < 1.2,
+                "unexpected vertical gap {gap:.2} between '{}' and '{}'",
+                w[0].word.text,
+                w[1].word.text
+            );
+        }
+        let pillars: Vec<_> = p.pieces.iter().filter(|pc| pc.upright).collect();
+        for pil in pillars {
+            for h in &horiz {
+                let overlap_x = h.rect.right().min(pil.rect.right()) - h.rect.x.max(pil.rect.x);
+                let overlap_y = h.rect.bottom().min(pil.rect.bottom()) - h.rect.y.max(pil.rect.y);
+                assert!(
+                    overlap_x <= 0.05 || overlap_y <= 0.05,
+                    "pillar '{}' overlaps '{}'",
+                    pil.word.text,
+                    h.word.text
+                );
+            }
+        }
+    }
 }

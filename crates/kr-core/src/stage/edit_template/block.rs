@@ -120,7 +120,7 @@ fn put_left_pillar(
         a = (room / one).clamp(prev, prev * 2.1);
         b = (room / two).clamp(a * 0.9, a * 1.4);
         tall = a + ROW_GAP + b;
-        thick = (tall / length).clamp(0.9, 2.4);
+        thick = (tall / length).clamp(0.82, 2.4);
     }
     let span = length * thick;
     pieces.push(WordPiece {
@@ -156,8 +156,9 @@ fn put_right_pillar(
     word: WordToken,
     y: f32,
     row_index: usize,
+    has_more_rows: bool,
     measure_em: &mut impl FnMut(&str, bool, bool) -> f32,
-) -> f32 {
+) -> (f32, Option<(f32, f32)>) {
     let bottom = y - ROW_GAP;
     let near: Vec<RectF> = pieces
         .iter()
@@ -169,29 +170,48 @@ fn put_right_pillar(
         .map(|r| r.y)
         .fold(f32::INFINITY, f32::min)
         .min(bottom);
+    let rows_h = (bottom - top).max(1.2);
     let length = measure_em(&word.text.to_uppercase(), true, false).max(0.4);
-    let thick = (((bottom - top) * 1.2) / length).clamp(1.7, 3.2);
-    let span = length * thick;
     let x = near.iter().map(|r| r.right()).fold(0.0_f32, f32::max) + 0.4;
-    let start = if near.len() < 3 {
-        top.min(bottom - span)
+    if has_more_rows {
+        let thick = ((rows_h * 1.18) / length).clamp(1.0, 2.4);
+        let span = length * thick;
+        let start = top;
+        pieces.push(WordPiece {
+            word,
+            rect: RectF::new(x, start, thick, span),
+            size: thick,
+            heavy: true,
+            italic: false,
+            upright: true,
+            enter: PieceEnter::Type,
+            angle_deg: 0.0,
+            seed: 0,
+            row_index,
+            washi: false,
+        });
+        let wall = (start + span > bottom).then_some((x - 0.35, start + span + ROW_GAP * 0.4));
+        // Keep subsequent rows flowing right below `bottom` alongside the pillar instead of leaving a hole.
+        (y, wall)
     } else {
-        top
-    };
-    pieces.push(WordPiece {
-        word,
-        rect: RectF::new(x, start, thick, span),
-        size: thick,
-        heavy: true,
-        italic: false,
-        upright: true,
-        enter: PieceEnter::Type,
-        angle_deg: 0.0,
-        seed: 0,
-        row_index,
-        washi: false,
-    });
-    y.max(start + span + ROW_GAP)
+        let thick = ((rows_h * 1.06) / length).clamp(0.82, 2.5);
+        let span = length * thick;
+        let start = top + ((rows_h - span) * 0.5).max(-0.35);
+        pieces.push(WordPiece {
+            word,
+            rect: RectF::new(x, start, thick, span),
+            size: thick,
+            heavy: true,
+            italic: false,
+            upright: true,
+            enter: PieceEnter::Type,
+            angle_deg: 0.0,
+            seed: 0,
+            row_index,
+            washi: false,
+        });
+        (y.max(start + span + ROW_GAP), None)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -264,6 +284,7 @@ where
         && rng.f32() < 0.4;
     let pillar = choose_pillar(&rows, rng);
 
+    let mut right_wall: Option<(f32, f32)> = None;
     let mut r = 0usize;
     while r < count {
         if pillar == Some((r, true)) && r + 2 < count {
@@ -288,7 +309,9 @@ where
         }
         if pillar == Some((r, false)) {
             let w0 = std::mem::take(&mut rows[r]).into_iter().next().unwrap();
-            y = put_right_pillar(&mut pieces, w0, y, r + 1, measure_em);
+            let (ny, wall) = put_right_pillar(&mut pieces, w0, y, r + 1, r + 1 < count, measure_em);
+            y = ny;
+            right_wall = wall;
             r += 1;
             continue;
         }
@@ -304,9 +327,20 @@ where
         if natural * rsize > block * 1.9 {
             rsize = block * 1.9 / natural;
         }
+        let active_wall = right_wall.and_then(|(wx, wb)| (y < wb).then_some(wx));
+        if let Some(wx) = active_wall {
+            let max_w = (wx - 0.1).max(1.2);
+            if natural * rsize > max_w {
+                rsize = max_w / natural;
+            }
+        }
         let width = natural * rsize;
         let mut x = 0.0_f32;
-        if last && width > block {
+        if let Some(wx) = active_wall {
+            if last && width < wx * 0.78 && rng.f32() < 0.6 {
+                x = (wx - width).max(0.0);
+            }
+        } else if last && width > block {
             x = -hang.min((width - block) * 0.5);
         } else if last && width < block * 0.75 && rng.f32() < 0.6 {
             let right = pieces
@@ -323,7 +357,7 @@ where
 
     let most_unit = (screen_h * 0.06 * size).max(10.0);
     let boxes = bounds_until(&pieces);
-    let views: Vec<CameraView> = boxes
+    let mut views: Vec<CameraView> = boxes
         .iter()
         .map(|b| {
             let fit = (room_w / b.w.max(0.1))
@@ -336,6 +370,12 @@ where
             }
         })
         .collect();
+    let unit = views.last().map_or(most_unit, |v| v.fit);
+    // Cap early camera zoom-in so entering words stay crisp and anchored near the final composition.
+    let max_early_fit = unit * 1.45;
+    for v in &mut views {
+        v.fit = v.fit.min(max_early_fit);
+    }
     let bounds = boxes
         .last()
         .copied()
@@ -370,8 +410,6 @@ where
     let side = if rng.f32() < 0.5 { -1.0 } else { 1.0 };
     let yaw_deg = side * rng.range(9.0, 15.0);
     let roll_deg = rng.range(-2.2, 2.2);
-
-    let unit = views.last().map_or(most_unit, |v| v.fit);
 
     TemplatePlan {
         template: EditTemplate::Block,

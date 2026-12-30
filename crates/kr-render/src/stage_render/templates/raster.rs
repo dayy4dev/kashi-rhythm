@@ -236,6 +236,7 @@ pub(super) fn get_or_build_tpl_sprite(
     stretch_x: f32,
     fill_rgb: [u8; 3],
     grad: Option<[[u8; 3]; 3]>,
+    upright: bool,
     shadow_alpha: f32,
 ) -> TplSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
@@ -253,6 +254,7 @@ pub(super) fn get_or_build_tpl_sprite(
         grad_b: grad.map_or(0, |p| rgb_arr_u32(p[1])),
         grad_c: grad.map_or(0, |p| rgb_arr_u32(p[2])),
         use_grad: grad.is_some(),
+        upright,
         shadow_alpha_x100: (shadow_alpha.clamp(0.0, 1.0) * 100.0).round() as u8,
     };
     if let Some(hit) = renderer.sprites.get_mut(&key) {
@@ -293,22 +295,41 @@ pub(super) fn get_or_build_tpl_sprite(
         );
     }
     if let Some(pal) = grad {
-        let stops = crate::colors::palette_ramp(pal, 5);
-        let inv_w = 1.0 / text_w.max(1.0);
+        let stops = build_editorial_gradient_ramp(pal);
+        let (ix0, iy0, ix1, iy1) = mask_ink_bounds(&mask, bw, bh);
+        let span_x = (ix1 - ix0).max(1) as f32;
+        let span_y = (iy1 - iy0).max(1) as f32;
         for y in 0..bh {
+            let ny = ((y as f32 - iy0 as f32) / span_y).clamp(0.0, 1.0);
             for x in 0..bw {
                 let ma = mask[y * bw + x];
                 if ma == 0 {
                     continue;
                 }
-                let t = ((x as f32 - pad) * inv_w).clamp(0.0, 1.0);
-                let col = super::super::sprite::sample_ramp(&stops, t);
+                let nx = ((x as f32 - ix0 as f32) / span_x).clamp(0.0, 1.0);
+                // Keep studio light flowing top-to-bottom on screen even for -90° upright pillars.
+                let raw_t = if upright {
+                    0.78 * (1.0 - nx) + 0.22 * ny
+                } else {
+                    0.78 * ny + 0.22 * nx
+                };
+                let t = (raw_t * raw_t * (3.0 - 2.0 * raw_t)).clamp(0.0, 1.0);
+                let base_col = super::super::sprite::sample_ramp(&stops, t);
+                let dither = (((x.wrapping_mul(19).wrapping_add(y.wrapping_mul(37))) & 3) as f32
+                    - 1.5)
+                    * 0.35;
                 let a = ma as f32 / 255.0;
                 let inv = 1.0 - a;
                 let idx = (y * bw + x) * 4;
-                rgba[idx] = (col[0] as f32 * a + rgba[idx] as f32 * inv).round() as u8;
-                rgba[idx + 1] = (col[1] as f32 * a + rgba[idx + 1] as f32 * inv).round() as u8;
-                rgba[idx + 2] = (col[2] as f32 * a + rgba[idx + 2] as f32 * inv).round() as u8;
+                rgba[idx] = ((base_col[0] as f32 + dither).clamp(0.0, 255.0) * a
+                    + rgba[idx] as f32 * inv)
+                    .round() as u8;
+                rgba[idx + 1] = ((base_col[1] as f32 + dither).clamp(0.0, 255.0) * a
+                    + rgba[idx + 1] as f32 * inv)
+                    .round() as u8;
+                rgba[idx + 2] = ((base_col[2] as f32 + dither).clamp(0.0, 255.0) * a
+                    + rgba[idx + 2] as f32 * inv)
+                    .round() as u8;
                 rgba[idx + 3] = (255.0 * a + rgba[idx + 3] as f32 * inv).round() as u8;
             }
         }
@@ -340,4 +361,81 @@ pub(super) fn get_or_build_tpl_sprite(
     }
     renderer.sprites.insert(key, sp.clone());
     sp
+}
+
+fn mask_ink_bounds(mask: &[u8], bw: usize, bh: usize) -> (usize, usize, usize, usize) {
+    let mut min_x = bw;
+    let mut max_x = 0usize;
+    let mut min_y = bh;
+    let mut max_y = 0usize;
+    for y in 0..bh {
+        let row = y * bw;
+        for x in 0..bw {
+            if mask[row + x] > 12 {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if min_x >= max_x || min_y >= max_y {
+        (0, 0, bw.max(1), bh.max(1))
+    } else {
+        (min_x, min_y, max_x, max_y)
+    }
+}
+
+fn signed_hue_delta(from_deg: f64, to_deg: f64) -> f64 {
+    let mut d = (to_deg - from_deg).rem_euclid(360.0);
+    if d > 180.0 {
+        d -= 360.0;
+    }
+    d
+}
+
+// Cohesive satin tonal gradient derived from the primary album hue with clamped analogous drift.
+fn build_editorial_gradient_ramp(pal: [[u8; 3]; 3]) -> Vec<(f32, [u8; 3])> {
+    let [l0, c0, h0] = crate::colors::rgb_to_lch(pal[0]);
+    if c0 < 0.035 {
+        return vec![
+            (0.0, crate::colors::lch_to_rgb(0.96, 0.004, 240.0)),
+            (0.48, crate::colors::lch_to_rgb(0.86, 0.009, 238.0)),
+            (1.0, crate::colors::lch_to_rgb(0.74, 0.013, 235.0)),
+        ];
+    }
+    let h2 = crate::colors::rgb_to_lch(pal[2])[2];
+    let dh = signed_hue_delta(h0, h2).clamp(-20.0, 20.0);
+    let mid_l = l0.clamp(0.66, 0.79);
+    let mid_c = (c0 * 1.12).clamp(0.09, 0.165);
+    let top_l = (mid_l + 0.15).min(0.95);
+    let top_c = (mid_c * 0.42).clamp(0.028, 0.075);
+    let bot_l = (mid_l - 0.14).max(0.52);
+    let bot_c = (mid_c * 0.96).clamp(0.08, 0.155);
+    let h_top = (h0 - dh * 0.35).rem_euclid(360.0);
+    let h_bot = (h0 + dh * 0.65).rem_euclid(360.0);
+
+    let top = crate::colors::lch_to_rgb(top_l, top_c, h_top);
+    let mid = crate::colors::lch_to_rgb(mid_l, mid_c, h0);
+    let bot = crate::colors::lch_to_rgb(bot_l, bot_c, h_bot);
+    crate::colors::palette_ramp([top, mid, bot], 4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editorial_gradient_clamps_rainbow_hue_spread() {
+        // Cupid-style coral pink + cream + sky blue must stay in an analogous rose family.
+        let pal = [[240, 140, 165], [248, 224, 198], [130, 196, 240]];
+        let stops = build_editorial_gradient_ramp(pal);
+        let h_top = crate::colors::rgb_to_lch(stops.first().unwrap().1)[2];
+        let h_bot = crate::colors::rgb_to_lch(stops.last().unwrap().1)[2];
+        let spread = signed_hue_delta(h_top, h_bot).abs();
+        assert!(spread <= 24.0, "unexpected rainbow hue spread: {spread:.1}");
+        let l_top = crate::colors::rgb_to_lch(stops.first().unwrap().1)[0];
+        let l_bot = crate::colors::rgb_to_lch(stops.last().unwrap().1)[0];
+        assert!(l_top > l_bot + 0.18, "top={l_top:.2} bot={l_bot:.2}");
+    }
 }
