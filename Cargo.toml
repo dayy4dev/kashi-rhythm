@@ -51,6 +51,9 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+[profile.release.package.tiny-skia]
+opt-level = 3
+
 [profile.release-fast]
 inherits = "release"
 opt-level = 3

@@ -162,7 +162,7 @@ impl EditTemplate {
     pub const fn exit_secs(self) -> f64 {
         match self {
             Self::Original => 0.45,
-            Self::Block => 0.28,
+            Self::Block => 0.17,
             Self::Paper => 0.85,
             Self::Editorial => 0.45,
         }

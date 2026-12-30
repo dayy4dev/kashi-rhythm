@@ -196,6 +196,16 @@ pub(super) fn draw_tpl_sprite(
     transform: Transform,
     alpha: f32,
 ) {
+    draw_tpl_sprite_q(pixmap, sprite, transform, alpha, FilterQuality::Bilinear);
+}
+
+pub(super) fn draw_tpl_sprite_q(
+    pixmap: &mut Pixmap,
+    sprite: &TplSprite,
+    transform: Transform,
+    alpha: f32,
+    fallback_quality: FilterQuality,
+) {
     let op = alpha.clamp(0.0, 1.0);
     if op <= 0.004 {
         return;
@@ -212,7 +222,7 @@ pub(super) fn draw_tpl_sprite(
             FilterQuality::Nearest,
         )
     } else {
-        (final_t, FilterQuality::Bicubic)
+        (final_t, fallback_quality)
     };
     let paint = PixmapPaint {
         opacity: op,
@@ -265,7 +275,7 @@ pub(super) fn get_or_build_tpl_sprite(
     let rpx = px_q as f32;
     let cap_h =
         (rpx * renderer.cap_ratio(font_system, swash_cache, family, weight, italic)).max(6.0);
-    let pad = (rpx * 0.22 + 8.0).ceil().clamp(10.0, 32.0);
+    let pad = (rpx * 0.08 + 8.0).ceil().clamp(10.0, 22.0);
     let (mask, bw, bh, ascent, text_w) = rasterize_text_mask(
         font_system,
         swash_cache,

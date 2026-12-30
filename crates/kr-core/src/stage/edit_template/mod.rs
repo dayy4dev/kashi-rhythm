@@ -260,7 +260,7 @@ pub fn settle_camera(
         if t <= 0.0 {
             break;
         }
-        let e = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        let e = t * t * (3.0 - 2.0 * t);
         cx += (views[k].cx - views[k - 1].cx) * e;
         cy += (views[k].cy - views[k - 1].cy) * e;
         fit += (views[k].fit - views[k - 1].fit) * e;

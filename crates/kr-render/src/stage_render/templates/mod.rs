@@ -5,7 +5,8 @@ mod paper;
 mod raster;
 
 use raster::{
-    draw_tpl_sprite, get_or_build_tpl_sprite, rasterize_text_mask, render_interlude_only,
+    draw_tpl_sprite, draw_tpl_sprite_q, get_or_build_tpl_sprite, rasterize_text_mask,
+    render_interlude_only,
 };
 
 use std::collections::HashMap;
@@ -591,7 +592,7 @@ impl TemplateRenderer {
                 None => r,
             });
         };
-        for (e, plan, _, _) in &items {
+        for (e, plan, gone, _) in &items {
             let line_ref = input.lines.get(e.idx);
             let sub_top =
                 if cfg.romaji.enabled && line_ref.is_some_and(|l| !l.romaji.trim().is_empty()) {
@@ -636,16 +637,100 @@ impl TemplateRenderer {
                 bounds::clamp_anchor_inside_screen((e.place.ax, e.place.cy), ext, sw, sh, safe_pad)
             };
             clamped_centers.push((cx, cy));
-            let half_w = ext.0.max(ext.2);
-            let half_h = ext.1.max(ext.3);
-            let anim_pad_x = (180.0 * s.max(0.6)).max(half_w * 0.65);
-            let anim_pad_y = (180.0 * s.max(0.6)).max(half_h * 0.65);
-            expand(RectF::new(
-                cx - ext.0 - anim_pad_x,
-                cy - ext.1 - anim_pad_y,
-                ext.0 + ext.2 + anim_pad_x * 2.0,
-                ext.1 + ext.3 + anim_pad_y * 2.0,
-            ));
+            if template == EditTemplate::Block && !plan.pieces.is_empty() {
+                // Tight dirty bounds covering only active words + live animation overshoot.
+                let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
+                let (cam_x, cam_y, raw_u) = kr_core::stage::edit_template::settle_camera(
+                    &plan.views,
+                    &starts,
+                    input.pos_secs,
+                    block::CAM_LEAD,
+                    block::CAM_LEN,
+                );
+                let out = if *gone > 0.0 {
+                    kr_core::animation::clamp01((*gone as f32) / block::EXIT_SECS)
+                } else {
+                    0.0
+                };
+                let age = (input.pos_secs - starts[0]).max(0.0) as f32;
+                let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
+                let yaw = plan.yaw_deg + 3.2 * (age * 0.7).sin();
+                let lin = bounds::block_cam_linear(plan, cfg, sw, yaw, raw_u, zoom);
+                let mut active: Option<RectF> = None;
+                for piece in &plan.pieces {
+                    let t = (input.pos_secs - piece.word.start) as f32;
+                    if t < 0.0 {
+                        continue;
+                    }
+                    let mut r = piece.rect;
+                    let entering = t < 0.22;
+                    if entering {
+                        match piece.enter {
+                            kr_core::stage::edit_template::PieceEnter::Slide => {
+                                r = r.adjusted(0.0, 0.0, piece.size * 1.7, 0.0);
+                            }
+                            kr_core::stage::edit_template::PieceEnter::Rise => {
+                                r = r.adjusted(0.0, 0.0, 0.0, piece.size * 1.15);
+                            }
+                            kr_core::stage::edit_template::PieceEnter::Punch => {
+                                r = r.adjusted(
+                                    -piece.size * 0.65,
+                                    -piece.size * 0.45,
+                                    piece.size * 0.85,
+                                    piece.size * 0.45,
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                    if out > 0.0 {
+                        r = r.adjusted(
+                            -piece.size * 0.8,
+                            -piece.size * 0.2,
+                            piece.size * 0.8,
+                            piece.size * 0.2,
+                        );
+                    }
+                    active = Some(match active {
+                        Some(acc) => acc.union(r),
+                        None => r,
+                    });
+                }
+                let a_rect = active.unwrap_or(plan.bounds);
+                let a_ext = bounds::project_rect_extents(a_rect, lin, cam_x, cam_y);
+                let aa_pad = 24.0_f32;
+                let star_pad = (0.65 * raw_u).max(16.0);
+                expand(RectF::new(
+                    cx - a_ext.0 - aa_pad - 0.36 * raw_u,
+                    cy - a_ext.1 - aa_pad,
+                    a_ext.0 + a_ext.2 + aa_pad * 2.0 + 0.36 * raw_u + star_pad,
+                    a_ext.1 + a_ext.3 + aa_pad * 2.0,
+                ));
+                if sub_top > 0.0 || sub_bot > 0.0 {
+                    expand(RectF::new(
+                        cx - base_ext.0 - 20.0,
+                        cy - base_ext.1 - sub_top - 12.0,
+                        base_ext.0 + base_ext.2 + 40.0,
+                        base_ext.1 + base_ext.3 + sub_top + sub_bot + 24.0,
+                    ));
+                }
+            } else {
+                let half_w = ext.0.max(ext.2);
+                let half_h = ext.1.max(ext.3);
+                let (anim_pad_x, anim_pad_y) = match template {
+                    EditTemplate::Editorial => (28.0, 36.0),
+                    _ => (
+                        (96.0 * s.max(0.6)).max(half_w * 0.35),
+                        (96.0 * s.max(0.6)).max(half_h * 0.35),
+                    ),
+                };
+                expand(RectF::new(
+                    cx - ext.0 - anim_pad_x,
+                    cy - ext.1 - anim_pad_y,
+                    ext.0 + ext.2 + anim_pad_x * 2.0,
+                    ext.1 + ext.3 + anim_pad_y * 2.0,
+                ));
+            }
         }
         for pt in &input.stage.particles {
             expand(RectF::new(

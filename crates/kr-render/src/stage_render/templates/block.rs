@@ -4,7 +4,8 @@ use kr_core::config::{BlockColorMode, ColorMode, Config};
 use kr_core::stage::SimpleRng;
 use kr_core::stage::edit_template::{PieceEnter, TemplatePlan, WordPiece, settle_camera};
 use tiny_skia::{
-    FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapPaint, PixmapRef, Transform,
+    FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef,
+    SpreadMode, Transform,
 };
 
 use super::super::interlude::push_kashi_star;
@@ -12,12 +13,16 @@ use super::bounds::{
     SAFE_PAD, block_cam_linear, clamp_anchor_inside_screen, clamp_scale_to_fit,
     project_rect_extents,
 };
-use super::{TemplateRenderer, TplSprite, draw_tpl_sprite, get_or_build_tpl_sprite};
+use super::{
+    TemplateRenderer, TplSprite, draw_tpl_sprite, draw_tpl_sprite_q, get_or_build_tpl_sprite,
+};
 use crate::colors::mix_rgb;
 use crate::fonts::pick_installed_family;
 
-const EXIT_SECS: f32 = 0.28;
-const PUNCH_OVERSHOOT: f32 = 0.24;
+pub(super) const EXIT_SECS: f32 = 0.17;
+pub(super) const CAM_LEAD: f64 = 0.10;
+pub(super) const CAM_LEN: f64 = 0.26;
+const PUNCH_OVERSHOOT: f32 = 0.28;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -49,37 +54,28 @@ pub(super) fn draw(
     }
 
     let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-    let (cx, cy, raw_unit) = settle_camera(&plan.views, &starts, pos_secs, 0.12, 0.34);
+    let (cx, cy, raw_unit) = settle_camera(&plan.views, &starts, pos_secs, CAM_LEAD, CAM_LEN);
     let age = (pos_secs - starts[0]).max(0.0) as f32;
     let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
     let yaw_deg = plan.yaw_deg + 3.2 * (age * 0.7).sin();
 
-    // Clamp the actual transformed visible union so tilted/entering/punching words never clip at edges.
+    // Clamp against un-punched visible rects so Punch overshoot never jolts already-drawn words.
     let mut vis_rect: Option<kr_core::stage::RectF> = None;
     for piece in &plan.pieces {
         let t = (pos_secs - piece.word.start) as f32;
         if t < 0.0 {
             continue;
         }
-        let mut r = piece.rect;
-        if piece.enter == PieceEnter::Punch {
-            let k = clamp01(t / 0.24);
-            let rest = (1.0 - k).powi(5);
-            let grow = 1.0 + PUNCH_OVERSHOOT * rest;
-            let dw = r.w * (grow - 1.0) * 0.5;
-            let dh = r.h * (grow - 1.0) * 0.5;
-            r = r.adjusted(-dw, -dh, dw, dh);
-        }
         vis_rect = Some(match vis_rect {
-            Some(acc) => acc.union(r),
-            None => r,
+            Some(acc) => acc.union(piece.rect),
+            None => piece.rect,
         });
     }
     let check_rect = vis_rect.unwrap_or(plan.bounds);
     let base_lin = block_cam_linear(plan, cfg, screen_w, yaw_deg, raw_unit, zoom);
     let raw_ext = project_rect_extents(check_rect, base_lin, cx, cy);
-    let pad_x = (0.28 * raw_unit).max(8.0);
-    let pad_y = (0.16 * raw_unit).max(6.0);
+    let pad_x = (0.36 * raw_unit).max(10.0);
+    let pad_y = (0.18 * raw_unit).max(6.0);
     let star_pad = (0.55 * raw_unit).max(12.0);
     let padded_ext = (
         raw_ext.0 + pad_x,
@@ -113,7 +109,7 @@ pub(super) fn draw(
         "Segoe UI Variable Display",
     );
 
-    let base_alpha = eff_alpha * (1.0 - out).powf(0.85);
+    let base_alpha = eff_alpha * (1.0 - out).powf(0.7);
     let mut star_spot: Option<(f32, f32, f32, f32)> = None;
     let last_heavy_idx = plan.pieces.iter().rposition(|p| p.heavy);
 
@@ -165,7 +161,7 @@ pub(super) fn draw(
         };
 
         // Rasterize at the piece's peak entrance unit so words stay sharp before the camera settles.
-        let start_unit = settle_camera(&plan.views, &starts, starts[i], 0.12, 0.34)
+        let start_unit = settle_camera(&plan.views, &starts, starts[i], CAM_LEAD, CAM_LEN)
             .2
             .max(plan.unit);
         let enter_headroom = if piece.enter == PieceEnter::Punch {
@@ -196,13 +192,17 @@ pub(super) fn draw(
             pixmap, &sprite, cam, piece, t, base_alpha, cut, pos_secs, out,
         );
 
-        if is_heavy && ((t < 0.24 && piece.enter == PieceEnter::Punch) || beat > 0.18) {
-            let intensity = if t < 0.24 {
-                ((1.0 - t / 0.24) * 0.9).max(beat)
+        if is_heavy && ((t < 0.22 && piece.enter == PieceEnter::Punch) || beat > 0.18) {
+            let star_in = clamp01((t - 0.02) / 0.05);
+            let star_out = (1.0 - clamp01((t - 0.04) / 0.18)).powf(1.2);
+            let intensity = if t < 0.22 && piece.enter == PieceEnter::Punch {
+                (star_in * star_out * 0.9).max(beat)
             } else {
                 beat
             };
-            star_spot = Some((piece.rect.right(), piece.rect.y, piece.size, intensity));
+            if intensity > 0.03 {
+                star_spot = Some((piece.rect.right(), piece.rect.y, piece.size, intensity));
+            }
         }
     }
 
@@ -247,11 +247,18 @@ pub(super) fn draw(
         }
     }
 
+    // Keep romaji/translation sublines anchored to settled tilted/zoomed bounds so they never drift.
+    let settled = super::bounds::worst_case_extents(
+        kr_core::config::EditTemplate::Block,
+        plan,
+        cfg,
+        screen_w,
+    );
     (
-        clamped_center,
+        center,
         (
-            plan.bounds.w * unit * zoom * 0.5,
-            plan.bounds.h * unit * zoom * 0.5,
+            settled.0.max(settled.2) - (0.30 * plan.unit).max(6.0),
+            settled.1.max(settled.3),
         ),
     )
 }
@@ -268,8 +275,8 @@ fn draw_piece(
     pos_secs: f64,
     out: f32,
 ) {
-    let k = clamp01(t / 0.24);
-    let e = 1.0 - (1.0 - k).powi(5);
+    let k = clamp01(t / 0.18);
+    let e = 1.0 - (1.0 - k).powi(4);
     let rest = 1.0 - e;
 
     let mut pt = cam;
@@ -291,12 +298,12 @@ fn draw_piece(
     match piece.enter {
         PieceEnter::Slide => {
             pt = pt.pre_translate(1.1 * sprite.cap_h * rest, 0.0);
-            trail = Some((0.42 * sprite.cap_h * rest, 0.0));
+            trail = Some((0.5 * sprite.cap_h * rest, 0.0));
             alpha = clamp01(k * 3.0);
         }
         PieceEnter::Rise => {
             pt = pt.pre_translate(0.0, 0.75 * sprite.cap_h * rest);
-            trail = Some((0.0, 0.30 * sprite.cap_h * rest));
+            trail = Some((0.0, 0.35 * sprite.cap_h * rest));
             alpha = clamp01(k * 2.2);
         }
         PieceEnter::Punch => {
@@ -305,11 +312,11 @@ fn draw_piece(
                 .pre_translate(w_px * 0.5, -sprite.cap_h * 0.5)
                 .pre_scale(grow, grow)
                 .pre_translate(-w_px * 0.5, sprite.cap_h * 0.5);
+            trail = Some((0.28 * sprite.cap_h * rest, 0.0));
             alpha = clamp01(k * 3.5);
         }
         PieceEnter::Type => {
-            let u = clamp01(t / 0.22);
-            type_frac = 1.0 - (1.0 - u).powi(3);
+            type_frac = clamp01(t / 0.16);
         }
         _ => {
             alpha = clamp01(t / 0.12);
@@ -323,14 +330,15 @@ fn draw_piece(
 
     let op = (base_alpha * alpha).clamp(0.0, 1.0);
     if let Some((tx, ty)) = trail
-        && rest > 0.12
+        && rest > 0.02
     {
-        for (step, mul) in [(0.5_f32, 0.10_f32), (1.0, 0.05)] {
-            draw_tpl_sprite(
+        for step in [-1.0_f32, -0.5, 0.5, 1.0] {
+            draw_tpl_sprite_q(
                 pixmap,
                 sprite,
                 pt.pre_translate(tx * step, ty * step),
-                op * mul,
+                op * 0.20,
+                FilterQuality::Nearest,
             );
         }
     }
@@ -358,35 +366,34 @@ fn draw_cropped_width(
     alpha: f32,
     frac: f32,
 ) {
-    let sw = sprite.pixmap.width() as usize;
-    let sh = sprite.pixmap.height() as usize;
-    let cut_x = (sprite.pad + sprite.text_w * frac.clamp(0.0, 1.0)).ceil() as usize;
-    let vis_w = cut_x.min(sw);
-    if vis_w == 0 || sh == 0 {
+    let op = alpha.clamp(0.0, 1.0);
+    if op <= 0.004 {
         return;
     }
-    let src = sprite.pixmap.data();
-    let mut sub = vec![0u8; vis_w * sh * 4];
-    for y in 0..sh {
-        let s0 = y * sw * 4;
-        let d0 = y * vis_w * 4;
-        sub[d0..d0 + vis_w * 4].copy_from_slice(&src[s0..s0 + vis_w * 4]);
+    let sh = sprite.pixmap.height() as f32;
+    let sw = sprite.pixmap.width() as f32;
+    let clip_right = (sprite.text_w * frac.clamp(0.0, 1.0)).min(sw - sprite.pad);
+    let x0 = -sprite.pad;
+    if clip_right <= x0 + 0.5 || sh <= 0.0 {
+        return;
     }
-    if let Some(src_ref) = PixmapRef::from_bytes(&sub, vis_w as u32, sh as u32) {
-        let paint = PixmapPaint {
-            opacity: alpha.clamp(0.0, 1.0),
-            quality: FilterQuality::Bicubic,
-            ..Default::default()
-        };
-        pixmap.draw_pixmap(
-            0,
-            0,
-            src_ref,
-            &paint,
-            transform.pre_translate(-sprite.pad, -sprite.ascent - sprite.pad),
-            None,
-        );
-    }
+    let y0 = -sprite.ascent - sprite.pad;
+    let Some(clip_rect) = tiny_skia::Rect::from_ltrb(x0, y0, clip_right, y0 + sh) else {
+        return;
+    };
+    let path = PathBuilder::from_rect(clip_rect);
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Default::default()
+    };
+    paint.shader = Pattern::new(
+        (*sprite.pixmap).as_ref(),
+        SpreadMode::Pad,
+        FilterQuality::Bilinear,
+        op,
+        Transform::from_translate(x0, y0),
+    );
+    pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
 }
 
 fn draw_sliced(
@@ -417,7 +424,7 @@ fn draw_sliced(
     let row_bytes = sw as usize * 4;
     let paint = PixmapPaint {
         opacity: alpha.clamp(0.0, 1.0),
-        quality: FilterQuality::Bicubic,
+        quality: FilterQuality::Bilinear,
         ..Default::default()
     };
     let shift_px = amount * sprite.cap_h;
