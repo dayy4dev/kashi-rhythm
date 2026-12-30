@@ -150,7 +150,7 @@ impl SettingsApp {
                 if card_slider_row_f32(
                     ui,
                     "card_opacity",
-                    "Card opacity",
+                    "Notch opacity",
                     None,
                     &mut op_pct,
                     35.0..=100.0,

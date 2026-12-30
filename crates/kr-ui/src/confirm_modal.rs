@@ -68,7 +68,7 @@ impl ConfirmAction {
                 "Reset",
             ),
             Self::ResetCoverCard => (
-                "Reset cover card settings?",
+                "Reset notch settings?",
                 "This restores Dynamic Island notch blur, opacity, and duration to defaults.",
                 "Reset",
             ),

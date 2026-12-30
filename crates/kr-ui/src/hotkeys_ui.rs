@@ -8,7 +8,7 @@ use kr_platform::traits::default_hotkeys;
 
 use crate::theme::{
     accent_button_sm, card_row, card_row_sep, card_row_stack, danger_ghost_button_sm, danger_text,
-    ghost_button_sm, group_card, kbd_badge, section_label, text_muted,
+    ghost_button_sm, group_card, kbd_badge, reset_icon_button, section_label, text_muted,
 };
 
 const RESET_CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
@@ -17,7 +17,6 @@ const RESET_CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) struct HotkeysUiState {
     pub(crate) recording_id: Option<String>,
     pub(crate) error: Option<String>,
-    pending_reset_id: Option<(String, Instant)>,
     pending_reset_all: Option<Instant>,
 }
 
@@ -153,13 +152,6 @@ pub(crate) fn render_hotkeys_card(
     let mut changed = false;
     let defaults = default_hotkeys();
 
-    if let Some((_, at)) = &state.pending_reset_id {
-        if at.elapsed() >= RESET_CONFIRM_TIMEOUT {
-            state.pending_reset_id = None;
-        } else {
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
-        }
-    }
     if let Some(at) = state.pending_reset_all {
         if at.elapsed() >= RESET_CONFIRM_TIMEOUT {
             state.pending_reset_all = None;
@@ -272,37 +264,16 @@ pub(crate) fn render_hotkeys_card(
                     }
                 } else if ghost_button_sm(ui, "Edit").clicked() {
                     state.recording_id = Some(binding.id.clone());
-                    state.pending_reset_id = None;
                     state.pending_reset_all = None;
                     state.error = None;
                 }
-                let confirming_reset = state
-                    .pending_reset_id
-                    .as_ref()
-                    .is_some_and(|(id, _)| id == &binding.id);
-                let reset_clicked = ui
-                    .add_enabled_ui(is_custom, |ui| {
-                        if confirming_reset {
-                            danger_ghost_button_sm(ui, "Confirm?").clicked()
-                        } else {
-                            ghost_button_sm(ui, "Reset").clicked()
-                        }
-                    })
-                    .inner;
-                if reset_clicked {
-                    if confirming_reset {
-                        overrides.remove(&binding.id);
-                        if is_recording {
-                            state.recording_id = None;
-                        }
-                        state.pending_reset_id = None;
-                        state.error = None;
-                        changed = true;
-                    } else {
-                        state.pending_reset_id = Some((binding.id.clone(), Instant::now()));
-                        state.pending_reset_all = None;
-                        ui.ctx().request_repaint_after(RESET_CONFIRM_TIMEOUT);
+                if reset_icon_button(ui, ("hotkey", binding.id.as_str()), !is_custom) {
+                    overrides.remove(&binding.id);
+                    if is_recording {
+                        state.recording_id = None;
                     }
+                    state.error = None;
+                    changed = true;
                 }
             });
         }
@@ -322,13 +293,11 @@ pub(crate) fn render_hotkeys_card(
                         if confirming_all {
                             overrides.clear();
                             state.recording_id = None;
-                            state.pending_reset_id = None;
                             state.pending_reset_all = None;
                             state.error = None;
                             changed = true;
                         } else {
                             state.pending_reset_all = Some(Instant::now());
-                            state.pending_reset_id = None;
                             ui.ctx().request_repaint_after(RESET_CONFIRM_TIMEOUT);
                         }
                     }
