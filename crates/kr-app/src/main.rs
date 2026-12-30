@@ -879,6 +879,8 @@ fn main() {
                         active_profile_name = prof.name.clone();
                         active_zones = prof.zone_rects(cur_width as f32, cur_height as f32);
                         stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
+                        stage.reset_layout();
+                        needs_redraw = true;
                         if zones_until > started.elapsed().as_secs_f64() {
                             renderer.show_zones(&active_zones, cfg.scale * cur_scale);
                         }

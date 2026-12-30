@@ -104,8 +104,6 @@ pub struct StageRenderer {
     sprites: HashMap<SpriteKey, CachedSprite>,
     template_renderer: templates::TemplateRenderer,
     lru_clock: u64,
-    scratch_w: u32,
-    scratch_h: u32,
     raster_scale: f32,
 }
 
@@ -121,8 +119,6 @@ impl StageRenderer {
             sprites: HashMap::new(),
             template_renderer: templates::TemplateRenderer::new(),
             lru_clock: 0,
-            scratch_w: 0,
-            scratch_h: 0,
             raster_scale: 1.0,
         }
     }
@@ -425,8 +421,6 @@ impl StageRenderer {
             }
             let buf_w = (x1 - x0) as u32;
             let buf_h = (y1 - y0) as u32;
-            self.scratch_w = buf_w;
-            self.scratch_h = buf_h;
             let mut pixmap = Pixmap::new(buf_w, buf_h)?;
             let origin = (x0 as f32, y0 as f32);
 

@@ -254,10 +254,11 @@ fn draw_scrap(
             }
             if bot_x >= w {
                 pb.line_to(hw, hh);
+                pb.line_to(-hw, hh);
+            } else if bot_x >= 0.0 {
+                pb.line_to(-hw + bot_x, hh);
+                pb.line_to(-hw, hh);
             } else {
-                pb.line_to(-hw + bot_x.clamp(0.0, w), hh);
-            }
-            if bot_x < 0.0 {
                 let ty = top_x / lean;
                 pb.line_to(-hw, -hh + h * ty.clamp(0.0, 1.0));
             }
@@ -270,7 +271,7 @@ fn draw_scrap(
                 paint.shader = Pattern::new(
                     (*sprite.pixmap).as_ref(),
                     SpreadMode::Pad,
-                    FilterQuality::Bicubic,
+                    FilterQuality::Bilinear,
                     alpha,
                     Transform::from_translate(-hw, -hh),
                 );
@@ -282,7 +283,7 @@ fn draw_scrap(
 
     let paint = PixmapPaint {
         opacity: alpha,
-        quality: FilterQuality::Bicubic,
+        quality: FilterQuality::Bilinear,
         ..Default::default()
     };
     pixmap.draw_pixmap(
@@ -348,7 +349,11 @@ fn get_or_build_paper(
         seed: piece.seed,
         dark,
         washi,
-        washi_rgb: rgb_arr_u32(washi_rgb),
+        washi_rgb: if washi || (dark && !romaji_text.is_empty()) {
+            rgb_arr_u32(washi_rgb)
+        } else {
+            0
+        },
         is_adlib: piece.word.is_adlib,
     };
     if let Some(hit) = renderer.papers.get_mut(&key) {

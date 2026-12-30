@@ -536,7 +536,7 @@ pub(super) fn draw_block_subs(
             (*sprite.pixmap).as_ref(),
             &PixmapPaint {
                 opacity: op,
-                quality: FilterQuality::Bicubic,
+                quality: FilterQuality::Bilinear,
                 ..Default::default()
             },
             tr,

@@ -1,10 +1,13 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_LOG_BYTES: u64 = 512_000;
+const TAIL_READ_BYTES: u64 = 64 * 1024;
 const LOG_FILE_NAME: &str = "kashi-rhythm.log";
+static LOG_MUTEX: Mutex<()> = Mutex::new(());
 
 pub fn log_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
@@ -36,6 +39,7 @@ fn epoch_secs() -> u64 {
 }
 
 pub fn log_line(data_dir: &Path, level: &str, msg: &str) {
+    let _guard = LOG_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let dir = log_dir(data_dir);
     if fs::create_dir_all(&dir).is_err() {
         return;
@@ -50,13 +54,35 @@ pub fn log_line(data_dir: &Path, level: &str, msg: &str) {
 }
 
 pub fn read_tail(data_dir: &Path, max_lines: usize) -> String {
+    if max_lines == 0 {
+        return String::new();
+    }
     let path = log_path(data_dir);
-    let Ok(text) = fs::read_to_string(&path) else {
+    let Ok(mut file) = File::open(&path) else {
         return String::new();
     };
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(max_lines);
-    lines[start..].join("\n")
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut window = TAIL_READ_BYTES.min(len.max(1));
+    loop {
+        let offset = len.saturating_sub(window);
+        if file.seek(SeekFrom::Start(offset)).is_err() {
+            return String::new();
+        }
+        let mut buf = Vec::with_capacity(window as usize);
+        if file.read_to_end(&mut buf).is_err() {
+            return String::new();
+        }
+        let text = String::from_utf8_lossy(&buf);
+        let mut lines: Vec<&str> = text.lines().collect();
+        if offset > 0 && !lines.is_empty() {
+            lines.remove(0);
+        }
+        if lines.len() >= max_lines || offset == 0 {
+            let start = lines.len().saturating_sub(max_lines);
+            return lines[start..].join("\n");
+        }
+        window = window.saturating_mul(2).min(len);
+    }
 }
 
 pub fn log_size_bytes(data_dir: &Path) -> u64 {

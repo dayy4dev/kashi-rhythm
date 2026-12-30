@@ -34,6 +34,9 @@ use crate::fonts::ensure_template_fonts;
 struct PaperSub {
     romaji: Option<paper_strip::StripSpec>,
     translation: Option<paper_strip::StripSpec>,
+    cam_cy: f32,
+    active_top: f32,
+    active_bot: f32,
 }
 
 impl TemplateRenderer {
@@ -320,6 +323,7 @@ impl TemplateRenderer {
             } else {
                 bounds::clamp_anchor_inside_screen((e.place.ax, e.place.cy), ext, sw, sh, safe_pad)
             };
+            let mut p_cam_metrics = (0.0_f32, 0.0_f32, 0.0_f32);
             if template == EditTemplate::Paper {
                 let (_, cam_cy, _) = kr_core::stage::edit_template::settle_camera_pieces(
                     &plan.views,
@@ -332,6 +336,7 @@ impl TemplateRenderer {
                 let paper_edge_pad = (0.07 * plan.unit).max(4.0);
                 let active_top = paper::active_top_local(plan, input.pos_secs);
                 let active_bot = paper::active_bottom_local(plan, input.pos_secs);
+                p_cam_metrics = (cam_cy, active_top, active_bot);
                 let top_y = cy + (active_top - cam_cy) * plan.unit * beat_sc - paper_edge_pad;
                 let bot_y = cy + (active_bot - cam_cy) * plan.unit * beat_sc + paper_edge_pad;
                 if let Some(ref rsp) = p_sub.0 {
@@ -374,6 +379,9 @@ impl TemplateRenderer {
             paper_subs.push(PaperSub {
                 romaji: p_sub.0,
                 translation: p_sub.1,
+                cam_cy: p_cam_metrics.0,
+                active_top: p_cam_metrics.1,
+                active_bot: p_cam_metrics.2,
             });
             clamped_centers.push((cx, cy));
             let mut b_cam: Option<block::BlockFrameCam> = None;
@@ -606,21 +614,14 @@ impl TemplateRenderer {
             };
             if template == EditTemplate::Paper {
                 let first_start = plan.pieces.first().map_or(input.pos_secs, |p| p.word.start);
-                let (_, cam_cy, _) = kr_core::stage::edit_template::settle_camera_pieces(
-                    &plan.views,
-                    &plan.pieces,
-                    input.pos_secs,
-                    0.05,
-                    0.60,
-                );
+                let cam_cy = p_sub.cam_cy;
                 let beat_sc = 1.0 + 0.04 * beat;
                 let paper_edge_pad = (0.07 * plan.unit).max(4.0);
-                let active_top = paper::active_top_local(plan, input.pos_secs);
-                let active_bot = paper::active_bottom_local(plan, input.pos_secs);
-                let top_y =
-                    drawn_center.1 + (active_top - cam_cy) * plan.unit * beat_sc - paper_edge_pad;
-                let bot_y =
-                    drawn_center.1 + (active_bot - cam_cy) * plan.unit * beat_sc + paper_edge_pad;
+                let top_y = drawn_center.1 + (p_sub.active_top - cam_cy) * plan.unit * beat_sc
+                    - paper_edge_pad;
+                let bot_y = drawn_center.1
+                    + (p_sub.active_bot - cam_cy) * plan.unit * beat_sc
+                    + paper_edge_pad;
                 let note_reveal = paper_strip::note_reveal_time(plan);
                 if let Some(ref rsp) = p_sub.romaji {
                     let top_gap = if cfg.paper_washi {

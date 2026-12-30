@@ -110,31 +110,16 @@ fn line_from_cached(x: CachedLine) -> Line {
     line
 }
 
-fn line_to_cached(line: &Line) -> CachedLine {
-    CachedLine {
-        t: line.time_secs,
-        x: line.text.clone(),
-        s: line.singer.clone(),
-        c: line
-            .chars
-            .as_ref()
-            .map(|items| items.iter().map(|ct| [ct.start, ct.end]).collect()),
-        e: line.end_secs,
-        a: line.adlib.clone(),
-        at: line.adlib_time_secs,
-        tr: line.translation.clone(),
-    }
-}
-
 pub fn cache_load(cache_dir: &Path, title: &str, artist: &str, duration_secs: f64) -> CacheLookup {
     let path = cache_path(cache_dir, title, artist);
-    let Ok(text) = fs::read_to_string(path) else {
+    let Ok(text) = fs::read_to_string(&path) else {
         return CacheLookup::Miss;
     };
     let Ok(entry) = serde_json::from_str::<CacheEntry>(&text) else {
         return CacheLookup::Miss;
     };
     if entry.v != CACHE_VERSION {
+        let _ = fs::remove_file(&path);
         return CacheLookup::Miss;
     }
     if duration_secs > 0.0
@@ -202,6 +187,18 @@ pub fn cache_save_meta(
     lyrics_duration: f64,
 ) -> io::Result<()> {
     #[derive(Serialize)]
+    struct WriteLine<'a> {
+        t: f64,
+        x: &'a str,
+        s: &'a str,
+        c: Option<Vec<[f64; 2]>>,
+        e: Option<f64>,
+        a: &'a str,
+        at: Option<f64>,
+        tr: &'a str,
+    }
+
+    #[derive(Serialize)]
     struct WriteEntry<'a> {
         v: u32,
         title: &'a str,
@@ -215,7 +212,7 @@ pub fn cache_save_meta(
         source: &'a str,
         #[serde(skip_serializing_if = "is_zero_f64")]
         lyrics_duration: f64,
-        lines: Option<Vec<CachedLine>>,
+        lines: Option<Vec<WriteLine<'a>>>,
     }
 
     fn is_zero_f64(v: &f64) -> bool {
@@ -232,14 +229,30 @@ pub fn cache_save_meta(
         tr_lang,
         source,
         lyrics_duration,
-        lines: lines.map(|list| list.iter().map(line_to_cached).collect()),
+        lines: lines.map(|list| {
+            list.iter()
+                .map(|line| WriteLine {
+                    t: line.time_secs,
+                    x: &line.text,
+                    s: &line.singer,
+                    c: line
+                        .chars
+                        .as_ref()
+                        .map(|items| items.iter().map(|ct| [ct.start, ct.end]).collect()),
+                    e: line.end_secs,
+                    a: &line.adlib,
+                    at: line.adlib_time_secs,
+                    tr: &line.translation,
+                })
+                .collect()
+        }),
     };
     let json = serde_json::to_vec(&payload)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     let path = cache_path(cache_dir, title, artist);
-    let is_new = !path.exists();
+    let prev_len = fs::metadata(&path).map(|m| m.len()).ok();
     write_atomic(&path, &json)?;
-    if is_new {
+    if prev_len.is_none_or(|n| json.len() as u64 > n) {
         cache_prune(cache_dir);
     }
     Ok(())

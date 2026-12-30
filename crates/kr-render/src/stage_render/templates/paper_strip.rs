@@ -301,7 +301,11 @@ fn get_or_build_strip(
         dark,
         is_romaji,
         is_note: spec.is_note,
-        washi_rgb: rgb_arr_u32(washi_rgb),
+        washi_rgb: if is_romaji && (dark || !spec.is_note) {
+            rgb_arr_u32(washi_rgb)
+        } else {
+            0
+        },
         op_x100: (ink_opacity.clamp(0.0, 1.0) * 100.0).round() as u8,
         outline_w_x10: (out_w * 10.0).round() as u8,
         outline_rgb: if out_w > 0.0 {
@@ -589,7 +593,7 @@ pub(super) fn draw_paper_strip(
         .pre_scale(sc, sc)
         .pre_translate(-hw, -hh);
     let quality = if spec.is_note {
-        FilterQuality::Bicubic
+        FilterQuality::Bilinear
     } else {
         FilterQuality::Nearest
     };

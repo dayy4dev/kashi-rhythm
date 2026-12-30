@@ -394,6 +394,7 @@ impl LyricsClient {
         };
         if let Some(ref mut found_lines) = lines
             && parsing::has_masked(found_lines)
+            && picked_source != Some("LRCLIB")
         {
             for (t, a) in lrclib_candidates {
                 if let Some((reference, _)) =

@@ -359,10 +359,37 @@ where
     if !is_trusted_github_url(checksum_url) {
         return Err("Refusing to download checksums from an untrusted URL.".to_owned());
     }
+    let raw_name = release
+        .asset_name
+        .as_deref()
+        .unwrap_or("kashi-rhythm-update.exe");
+    let file_name = sanitize_update_filename(raw_name);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(180)))
         .build()
         .into();
+    let expected = {
+        let mut c_resp = agent
+            .get(checksum_url)
+            .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+            .call()
+            .map_err(|e| format!("Checksum download failed: {e}"))?;
+        let mut c_bytes = Vec::new();
+        let mut c_reader =
+            std::io::Read::take(c_resp.body_mut().as_reader(), MAX_CHECKSUM_BYTES + 1);
+        std::io::Read::read_to_end(&mut c_reader, &mut c_bytes)
+            .map_err(|e| format!("Checksum read failed: {e}"))?;
+        if c_bytes.len() as u64 > MAX_CHECKSUM_BYTES {
+            return Err("Checksum file exceeds size limit.".to_owned());
+        }
+        let sums_text = String::from_utf8(c_bytes)
+            .map_err(|_| "Checksum file is not valid UTF-8.".to_owned())?;
+        parse_sha256sum(&sums_text, raw_name)
+            .or_else(|| parse_sha256sum(&sums_text, &file_name))
+            .ok_or_else(|| format!("No SHA-256 entry found for {file_name}."))?
+            .to_owned()
+    };
+
     let mut resp = agent
         .get(url)
         .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
@@ -381,11 +408,6 @@ where
         return Err("Downloaded file exceeds size limit.".to_owned());
     }
 
-    let raw_name = release
-        .asset_name
-        .as_deref()
-        .unwrap_or("kashi-rhythm-update.exe");
-    let file_name = sanitize_update_filename(raw_name);
     let tmp_path = std::env::temp_dir().join(format!("kr-update-{file_name}"));
     let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Temp create failed: {e}"))?;
     let mut hasher = Sha256::new();
@@ -433,33 +455,9 @@ where
     for byte in hasher.finalize() {
         actual_hex.push_str(&format!("{byte:02x}"));
     }
-    let verify_res: Result<(), String> = (|| {
-        let mut c_resp = agent
-            .get(checksum_url)
-            .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
-            .call()
-            .map_err(|e| format!("Checksum download failed: {e}"))?;
-        let mut c_bytes = Vec::new();
-        let mut c_reader =
-            std::io::Read::take(c_resp.body_mut().as_reader(), MAX_CHECKSUM_BYTES + 1);
-        std::io::Read::read_to_end(&mut c_reader, &mut c_bytes)
-            .map_err(|e| format!("Checksum read failed: {e}"))?;
-        if c_bytes.len() as u64 > MAX_CHECKSUM_BYTES {
-            return Err("Checksum file exceeds size limit.".to_owned());
-        }
-        let sums_text = String::from_utf8(c_bytes)
-            .map_err(|_| "Checksum file is not valid UTF-8.".to_owned())?;
-        let expected = parse_sha256sum(&sums_text, raw_name)
-            .or_else(|| parse_sha256sum(&sums_text, &file_name))
-            .ok_or_else(|| format!("No SHA-256 entry found for {file_name}."))?;
-        if !actual_hex.eq_ignore_ascii_case(expected.trim()) {
-            return Err("SHA-256 verification failed for downloaded update.".to_owned());
-        }
-        Ok(())
-    })();
-    if let Err(err) = verify_res {
+    if !actual_hex.eq_ignore_ascii_case(expected.trim()) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(err);
+        return Err("SHA-256 verification failed for downloaded update.".to_owned());
     }
 
     #[cfg(windows)]

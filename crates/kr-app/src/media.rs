@@ -444,6 +444,107 @@ pub(crate) struct BgEnrichJob {
     pub(crate) want_translation: bool,
 }
 
+struct EnrichTask {
+    media_state: Arc<Mutex<SharedMedia>>,
+    running: Arc<AtomicBool>,
+    cache_dir: PathBuf,
+    job: BgEnrichJob,
+    my_gen: u64,
+}
+
+static ENRICH_PENDING: Mutex<Option<EnrichTask>> = Mutex::new(None);
+static ENRICH_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn run_single_enrich_task(client: &LyricsClient, task: EnrichTask) {
+    let EnrichTask {
+        media_state,
+        running,
+        cache_dir,
+        job,
+        my_gen,
+    } = task;
+    let mut active_lines = job.lines.clone();
+    let mut active_source = job.source.clone();
+    let mut active_dur = job.lyrics_duration;
+    let had_lines = !active_lines.is_empty();
+    let had_cached_tr = active_lines
+        .iter()
+        .any(|l| !l.translation.trim().is_empty());
+    let mut need_translation = job.want_translation;
+
+    if !is_still_active(&media_state, &running, &job.key, my_gen) {
+        if let Ok(mut guard) = media_state.lock()
+            && guard.enrich_gen == my_gen
+        {
+            guard.upgrading = false;
+        }
+        return;
+    }
+
+    if job.want_upgrade {
+        let outcome = client.fetch_liriqo(
+            &job.track.title,
+            &job.track.artist,
+            job.track.duration_secs,
+            had_lines,
+        );
+        if !is_still_active(&media_state, &running, &job.key, my_gen) {
+            if let Ok(mut guard) = media_state.lock()
+                && guard.enrich_gen == my_gen
+            {
+                guard.upgrading = false;
+            }
+            return;
+        }
+        if let Some(better) = outcome.lines
+            && has_word_timings(&better)
+        {
+            active_lines = better;
+            active_source = outcome.source.unwrap_or_else(|| "LiriQo".to_owned());
+            active_dur = outcome.duration_secs.unwrap_or(0.0);
+            if job.cfg.translation.enabled && had_cached_tr {
+                need_translation = true;
+            }
+            // Publish word-synced lines immediately without wiping translated disk cache.
+            finish_and_publish(
+                &media_state,
+                &cache_dir,
+                PublishPayload {
+                    track: &job.track,
+                    key: &job.key,
+                    cfg: &job.cfg,
+                    lines: active_lines.clone(),
+                    tr_lang: "",
+                    source: &active_source,
+                    lyrics_dur: active_dur,
+                    save_cache: !need_translation,
+                    gen_id: my_gen,
+                    clear_upgrading: false,
+                },
+            );
+        }
+    }
+
+    if need_translation && is_still_active(&media_state, &running, &job.key, my_gen) {
+        run_bg_translation(
+            &media_state,
+            &running,
+            client,
+            &cache_dir,
+            &job,
+            active_lines,
+            (&active_source, active_dur, my_gen),
+        );
+    }
+
+    if job.want_upgrade
+        && let Ok(mut guard) = media_state.lock()
+        && guard.enrich_gen == my_gen
+    {
+        guard.upgrading = false;
+    }
+}
+
 pub(crate) fn spawn_background_enrich(
     media_state: Arc<Mutex<SharedMedia>>,
     running: Arc<AtomicBool>,
@@ -462,86 +563,52 @@ pub(crate) fn spawn_background_enrich(
         guard.enrich_gen
     };
     let media_state_err = Arc::clone(&media_state);
+    if let Ok(mut slot) = ENRICH_PENDING.lock() {
+        *slot = Some(EnrichTask {
+            media_state,
+            running,
+            cache_dir,
+            job,
+            my_gen,
+        });
+    }
+    // Keep at most one background enrich thread alive so rapid skips never stack TLS workers.
+    if ENRICH_ACTIVE
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
     let spawn_res = thread::Builder::new()
         .name("kr-enrich".to_owned())
         .spawn(move || {
             let client = LyricsClient::new();
-            let mut active_lines = job.lines.clone();
-            let mut active_source = job.source.clone();
-            let mut active_dur = job.lyrics_duration;
-            let had_lines = !active_lines.is_empty();
-            let had_cached_tr = active_lines
-                .iter()
-                .any(|l| !l.translation.trim().is_empty());
-            let mut need_translation = job.want_translation;
-
-            if job.want_upgrade {
-                let outcome = client.fetch_liriqo(
-                    &job.track.title,
-                    &job.track.artist,
-                    job.track.duration_secs,
-                    had_lines,
-                );
-                if !is_still_active(&media_state, &running, &job.key, my_gen) {
-                    if let Ok(mut guard) = media_state.lock()
-                        && guard.enrich_gen == my_gen
+            loop {
+                let next = ENRICH_PENDING.lock().ok().and_then(|mut s| s.take());
+                let Some(task) = next else {
+                    ENRICH_ACTIVE.store(false, Ordering::Release);
+                    let recheck = ENRICH_PENDING
+                        .lock()
+                        .ok()
+                        .and_then(|s| s.is_some().then_some(()));
+                    if recheck.is_some()
+                        && ENRICH_ACTIVE
+                            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                            .is_ok()
                     {
-                        guard.upgrading = false;
+                        continue;
                     }
-                    return;
-                }
-                if let Some(better) = outcome.lines
-                    && has_word_timings(&better)
-                {
-                    active_lines = better;
-                    active_source = outcome.source.unwrap_or_else(|| "LiriQo".to_owned());
-                    active_dur = outcome.duration_secs.unwrap_or(0.0);
-                    if job.cfg.translation.enabled && had_cached_tr {
-                        need_translation = true;
-                    }
-                    // Publish word-synced lines immediately without wiping translated disk cache.
-                    finish_and_publish(
-                        &media_state,
-                        &cache_dir,
-                        PublishPayload {
-                            track: &job.track,
-                            key: &job.key,
-                            cfg: &job.cfg,
-                            lines: active_lines.clone(),
-                            tr_lang: "",
-                            source: &active_source,
-                            lyrics_dur: active_dur,
-                            save_cache: !need_translation,
-                            gen_id: my_gen,
-                            clear_upgrading: false,
-                        },
-                    );
-                }
-            }
-
-            if need_translation && is_still_active(&media_state, &running, &job.key, my_gen) {
-                run_bg_translation(
-                    &media_state,
-                    &running,
-                    &client,
-                    &cache_dir,
-                    &job,
-                    active_lines,
-                    (&active_source, active_dur, my_gen),
-                );
-            }
-
-            if job.want_upgrade
-                && let Ok(mut guard) = media_state.lock()
-                && guard.enrich_gen == my_gen
-            {
-                guard.upgrading = false;
+                    break;
+                };
+                run_single_enrich_task(&client, task);
             }
         });
-    if spawn_res.is_err()
-        && let Ok(mut guard) = media_state_err.lock()
-        && guard.enrich_gen == my_gen
-    {
-        guard.upgrading = false;
+    if spawn_res.is_err() {
+        ENRICH_ACTIVE.store(false, Ordering::Release);
+        if let Ok(mut guard) = media_state_err.lock()
+            && guard.enrich_gen == my_gen
+        {
+            guard.upgrading = false;
+        }
     }
 }

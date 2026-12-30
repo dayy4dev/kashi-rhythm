@@ -1,5 +1,6 @@
 mod wire;
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use sha1::{Digest, Sha1};
@@ -188,6 +189,11 @@ fn build_agent(timeout_secs: u64) -> ureq::Agent {
         .into()
 }
 
+fn shared_llm_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| build_agent(LLM_TIMEOUT_SECS))
+}
+
 pub(super) fn translate_lines_llm(
     lines: &mut [Line],
     target: &str,
@@ -202,12 +208,12 @@ pub(super) fn translate_lines_llm(
         return Err("No lyric lines to translate.".to_owned());
     }
     let target_name = target_language_name(target);
-    let agent = build_agent(LLM_TIMEOUT_SECS);
+    let agent = shared_llm_agent();
     let mut translated_all = Vec::with_capacity(texts.len());
 
     for chunk in chunk_for_llm(&texts) {
         let translated = request_llm_chunk(
-            &agent,
+            agent,
             &LlmChunkRequest {
                 url: &url,
                 mode,

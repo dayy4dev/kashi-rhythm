@@ -174,8 +174,11 @@ impl MediaSession for SmtcMediaSession {
             && let Some(tl) = &timeline
             && let Ok(updated) = tl.LastUpdatedTime()
         {
-            let updated_unix_secs =
-                (updated.universal_time - FILETIME_UNIX_EPOCH_DIFF) as f64 / 10_000_000.0;
+            let updated_unix_secs = updated
+                .universal_time
+                .saturating_sub(FILETIME_UNIX_EPOCH_DIFF)
+                as f64
+                / 10_000_000.0;
             let now_unix_secs = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs_f64())

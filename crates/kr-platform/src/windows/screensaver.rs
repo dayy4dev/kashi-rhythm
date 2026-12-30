@@ -574,6 +574,9 @@ impl ScreensaverWindow for Win32ScreensaverWindow {
         if self.fullscreen == fullscreen {
             return;
         }
+        // Update state before SetWindowPos so synchronous WM_WINDOWPOSCHANGING sees the target mode.
+        self.fullscreen = fullscreen;
+        SS_STATE.with(|s| s.borrow_mut().fullscreen = fullscreen);
         unsafe {
             if fullscreen {
                 self.saved_style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
@@ -624,8 +627,6 @@ impl ScreensaverWindow for Win32ScreensaverWindow {
             let dpi = GetDpiForWindow(self.hwnd).max(96);
             self.scale_factor = dpi as f32 / 96.0;
         }
-        self.fullscreen = fullscreen;
-        SS_STATE.with(|s| s.borrow_mut().fullscreen = fullscreen);
     }
 
     fn set_hide_cursor(&mut self, hide: bool) {

@@ -353,13 +353,12 @@ pub(super) fn draw(
     let age = (pos_secs - first_start).max(0.0) as f32;
     let frame_in = ease_out_cubic(clamp01(age / 0.34));
     let base_alpha = eff_alpha * (1.0 - ease_out_cubic(out));
-    let beat_sc = 1.0 + 0.025 * beat;
 
-    // Keep Editorial straight so 1:1 native pixel snapping renders crisp magazine text.
-    let _ = align;
+    // Keep Editorial straight at 1:1 scale so native pixel snapping stays crisp on beats.
+    let _ = (align, beat);
     let cam = Transform::identity()
         .pre_translate(center.0 - origin.0, center.1 - origin.1)
-        .pre_scale(unit * beat_sc, unit * beat_sc)
+        .pre_scale(unit, unit)
         .pre_translate(-plan.bounds.center_x(), -plan.bounds.center_y());
 
     let fonts = renderer.resolved_fonts(font_system);
@@ -565,7 +564,7 @@ pub(super) fn draw(
             bx0,
             by0,
             by1,
-            beat_sc,
+            1.0,
             base_alpha,
             frame_in,
             accent,

@@ -103,7 +103,9 @@ impl Win32HotkeyManager {
             .spawn(move || hotkey_loop(shared_thread, ready_tx))
             .ok();
 
-        let thread_id = ready_rx.recv().unwrap_or(0);
+        let thread_id = ready_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or(0);
         Self {
             shared,
             pressed_rx,
@@ -132,7 +134,9 @@ impl HotkeyManager for Win32HotkeyManager {
             if !posted {
                 return bindings.iter().map(|b| b.id.clone()).collect();
             }
-            self.failed_rx.recv().unwrap_or_default()
+            self.failed_rx
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap_or_default()
         } else {
             bindings.iter().map(|b| b.id.clone()).collect()
         }
