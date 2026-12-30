@@ -577,6 +577,19 @@ impl TemplateRenderer {
             return None;
         }
 
+        // Clamp rendered centers to actual drawn bounds so templates never clip off any screen edge.
+        let safe_pad = (24.0 * s.max(0.5)).max(16.0);
+        let sub_top = if cfg.romaji.enabled {
+            28.0 * s.max(0.55)
+        } else {
+            0.0
+        };
+        let sub_bot = if cfg.translation.enabled {
+            46.0 * s.max(0.55)
+        } else {
+            0.0
+        };
+        let mut clamped_centers = Vec::with_capacity(items.len());
         let mut union: Option<RectF> = None;
         let mut expand = |r: RectF| {
             union = Some(match union {
@@ -584,16 +597,36 @@ impl TemplateRenderer {
                 None => r,
             });
         };
-        let pad = (90.0 * s.max(0.55)).max(44.0);
+        let pad = (64.0 * s.max(0.55)).max(36.0);
         for (e, plan, _, _) in &items {
-            let bw = (plan.bounds.w * plan.unit).max(e.place.rect.w * 0.6);
-            let bh = (plan.bounds.h * plan.unit).max(e.place.rect.h * 0.6);
-            let sub_pad = 58.0 * s.max(0.55);
+            let (bw_mul, bh_mul, extra) = match template {
+                EditTemplate::Block => (1.12_f32, 1.10_f32, 24.0 * s.max(0.55)),
+                EditTemplate::Paper => (1.16_f32, 1.16_f32, 22.0 * s.max(0.55)),
+                EditTemplate::Editorial => (1.06_f32, 1.06_f32, 0.52 * plan.unit + 12.0),
+                EditTemplate::Original => (1.0, 1.0, 0.0),
+            };
+            let half_w = (plan.bounds.w * plan.unit * 0.5 * bw_mul) + extra;
+            let half_h = (plan.bounds.h * plan.unit * 0.5 * bh_mul) + extra;
+            let cx = if half_w * 2.0 + safe_pad * 2.0 >= sw {
+                sw * 0.5
+            } else {
+                e.place.ax.clamp(safe_pad + half_w, sw - safe_pad - half_w)
+            };
+            let top_ext = half_h + sub_top;
+            let bot_ext = half_h + sub_bot;
+            let cy = if top_ext + bot_ext + safe_pad * 2.0 >= sh {
+                sh * 0.5
+            } else {
+                e.place
+                    .cy
+                    .clamp(safe_pad + top_ext, sh - safe_pad - bot_ext)
+            };
+            clamped_centers.push((cx, cy));
             expand(RectF::new(
-                e.place.ax - bw * 0.65 - pad,
-                e.place.cy - bh * 0.65 - pad - sub_pad,
-                bw * 1.30 + pad * 2.0,
-                bh * 1.30 + pad * 2.0 + sub_pad * 2.0,
+                cx - half_w - pad,
+                cy - top_ext - pad,
+                (half_w + pad) * 2.0,
+                top_ext + bot_ext + pad * 2.0,
             ));
         }
         for pt in &input.stage.particles {
@@ -631,13 +664,12 @@ impl TemplateRenderer {
         let mut pixmap = Pixmap::new(buf_w, buf_h)?;
         let origin = (x0 as f32, y0 as f32);
 
-        for (e, plan, gone, is_cur) in &items {
+        for ((e, plan, gone, is_cur), &center) in items.iter().zip(&clamped_centers) {
             let eff_alpha = if *is_cur {
                 input.overlay_alpha
             } else {
                 input.overlay_alpha * 0.96
             };
-            let center = (e.place.ax, e.place.cy);
             let drawn_half = match template {
                 EditTemplate::Block => block::draw(
                     &mut stage_renderer.template_renderer,

@@ -459,13 +459,20 @@ impl PositionEditorState {
         let mut changed = false;
         let marker_w = 0.20_f32;
         let marker_h = 0.22_f32;
+        let min_x = marker_w * 0.5;
+        let max_x = 1.0 - min_x;
+        let min_y = marker_h * 0.5;
+        let max_y = 1.0 - min_y;
         let default_xy = |pos: Position| match pos {
             Position::Left => (0.20_f32, 0.30_f32),
             Position::Center => (0.50_f32, 0.30_f32),
             Position::Right => (0.80_f32, 0.30_f32),
         };
         let (mut cx_n, mut cy_n) = if cfg.edit_custom_pos {
-            (cfg.edit_x.clamp(0.05, 0.95), cfg.edit_y.clamp(0.05, 0.95))
+            (
+                cfg.edit_x.clamp(min_x, max_x),
+                cfg.edit_y.clamp(min_y, max_y),
+            )
         } else {
             default_xy(cfg.position)
         };
@@ -522,9 +529,9 @@ impl PositionEditorState {
                 self.snap_v = None;
                 self.snap_h = None;
                 cx_n = ((pos.x - self.drag_offset_x - canvas_rect.left()) / canvas_w)
-                    .clamp(0.05, 0.95);
-                cy_n =
-                    ((pos.y - self.drag_offset_y - canvas_rect.top()) / canvas_h).clamp(0.05, 0.95);
+                    .clamp(min_x, max_x);
+                cy_n = ((pos.y - self.drag_offset_y - canvas_rect.top()) / canvas_h)
+                    .clamp(min_y, max_y);
                 if !disable_snap {
                     for sx in [0.18_f32, 0.50, 0.82] {
                         if (cx_n - sx).abs() < SNAP_THRESHOLD {
@@ -747,17 +754,17 @@ impl PositionEditorState {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.label(egui::RichText::new("X").size(12.0).color(text_secondary()));
             ui.spacing_mut().slider_width = 150.0;
-            if crate::theme::themed_slider_f32(ui, &mut x_pct, 5.0..=95.0, Some(1.0)).changed() {
+            if crate::theme::themed_slider_f32(ui, &mut x_pct, 10.0..=90.0, Some(1.0)).changed() {
                 cfg.edit_custom_pos = true;
-                cfg.edit_x = (x_pct / 100.0).clamp(0.05, 0.95);
+                cfg.edit_x = (x_pct / 100.0).clamp(min_x, max_x);
                 changed = true;
             }
             crate::theme::slider_value_badge(ui, &format!("{x_pct:.0}%"));
             ui.add_space(10.0);
             ui.label(egui::RichText::new("Y").size(12.0).color(text_secondary()));
-            if crate::theme::themed_slider_f32(ui, &mut y_pct, 5.0..=95.0, Some(1.0)).changed() {
+            if crate::theme::themed_slider_f32(ui, &mut y_pct, 11.0..=89.0, Some(1.0)).changed() {
                 cfg.edit_custom_pos = true;
-                cfg.edit_y = (y_pct / 100.0).clamp(0.05, 0.95);
+                cfg.edit_y = (y_pct / 100.0).clamp(min_y, max_y);
                 changed = true;
             }
             crate::theme::slider_value_badge(ui, &format!("{y_pct:.0}%"));

@@ -200,19 +200,26 @@ pub(super) fn draw_tpl_sprite(
     if op <= 0.004 {
         return;
     }
+    let final_t = transform.pre_translate(-sprite.pad, -sprite.ascent - sprite.pad);
+    // Snap near-1:1 unrotated text onto integer pixels to avoid resampling softness.
+    let axis_aligned_1to1 = final_t.kx.abs() < 0.002
+        && final_t.ky.abs() < 0.002
+        && (final_t.sx - 1.0).abs() < 0.02
+        && (final_t.sy - 1.0).abs() < 0.02;
+    let (draw_t, quality) = if axis_aligned_1to1 {
+        (
+            Transform::from_translate(final_t.tx.round(), final_t.ty.round()),
+            FilterQuality::Nearest,
+        )
+    } else {
+        (final_t, FilterQuality::Bicubic)
+    };
     let paint = PixmapPaint {
         opacity: op,
-        quality: FilterQuality::Bilinear,
+        quality,
         ..Default::default()
     };
-    pixmap.draw_pixmap(
-        0,
-        0,
-        (*sprite.pixmap).as_ref(),
-        &paint,
-        transform.pre_translate(-sprite.pad, -sprite.ascent - sprite.pad),
-        None,
-    );
+    pixmap.draw_pixmap(0, 0, (*sprite.pixmap).as_ref(), &paint, draw_t, None);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -232,7 +239,7 @@ pub(super) fn get_or_build_tpl_sprite(
     shadow_alpha: f32,
 ) -> TplSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
-    let px_q = ((px.clamp(8.0, 260.0) * 0.5).round() as u32).max(4) * 2;
+    let px_q = px.clamp(8.0, 280.0).round() as u32;
     let key = TplSpriteKey {
         text: text.to_owned(),
         family,

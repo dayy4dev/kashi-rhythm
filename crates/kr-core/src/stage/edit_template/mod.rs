@@ -296,8 +296,9 @@ pub fn anchor_center(
     zones: &[RectF],
 ) -> (f32, f32) {
     if let Some((nx, ny)) = custom_pos {
-        let pad_x = (room_w * 0.35).min(screen_w * 0.32).max(20.0);
-        let pad_y = (room_h * 0.35).min(screen_h * 0.32).max(20.0);
+        let margin = (24.0 * scale.max(0.5)).max(16.0);
+        let pad_x = (room_w * 0.5 + margin).min(screen_w * 0.48);
+        let pad_y = (room_h * 0.5 + margin).min(screen_h * 0.48);
         let cx = (screen_w * nx.clamp(0.0, 1.0)).clamp(pad_x, (screen_w - pad_x).max(pad_x));
         let cy = (screen_h * ny.clamp(0.0, 1.0)).clamp(pad_y, (screen_h - pad_y).max(pad_y));
         return (cx, cy);

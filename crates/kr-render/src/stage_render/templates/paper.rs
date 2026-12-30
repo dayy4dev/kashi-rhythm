@@ -126,7 +126,7 @@ fn draw_scrap(
     let shown = clamp01(t / 0.13);
     let paint = PixmapPaint {
         opacity: alpha,
-        quality: FilterQuality::Bilinear,
+        quality: FilterQuality::Bicubic,
         ..Default::default()
     };
 
@@ -185,7 +185,7 @@ fn get_or_build_paper(
     washi_rgb: [u8; 3],
 ) -> PaperSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
-    let px = ((piece.size * unit * 1.25).round() as u32).clamp(18, 220);
+    let px = ((piece.size * unit * 1.18).round() as u32).clamp(18, 240);
     let px_q = (px / 2).max(6) * 2;
     let key = PaperKey {
         text: piece.word.text.clone(),
@@ -222,7 +222,8 @@ fn get_or_build_paper(
     let sh = ((bh as f32 * small / fpx).ceil() as usize).max(12);
 
     // Build a continuous torn-paper mask around actual ink bounds so scraps never split internally.
-    let small_mask = build_torn_paper_mask(&ink_mask, bw, bh, sw, sh, small, piece.seed);
+    let (small_mask, scrap_bounds) =
+        build_torn_paper_mask(&ink_mask, bw, bh, sw, sh, small, piece.seed);
     let _ = pad_small;
     let mut rng = SimpleRng::new(piece.seed ^ 0xA5A5_5A5A);
 
@@ -304,28 +305,17 @@ fn get_or_build_paper(
     );
 
     if washi {
-        paint_washi_tape(&mut out_pm, fpx, piece.seed, washi_rgb, dark);
+        paint_washi_tape(&mut out_pm, fpx, piece.seed, washi_rgb, dark, scrap_bounds);
     }
 
-    // Blend crisp glyph mask with a subtle thickening only at larger sizes to keep curves smooth.
-    let dilated = if fpx >= 56.0 {
-        super::super::helpers::dilate_mask(&ink_mask, bw, bh, 1)
-    } else {
-        ink_mask.clone()
-    };
+    // Apply a subtle contrast lift directly on the native glyph mask to keep curves razor sharp.
     let ink_rgb = if dark { [244, 241, 234] } else { [22, 21, 24] };
     let data = out_pm.data_mut();
-    for (i, (&raw_a, &dil_a)) in ink_mask
-        .iter()
-        .zip(dilated.iter())
-        .enumerate()
-        .take(bw * bh)
-    {
-        let ma = raw_a.max((dil_a as f32 * 0.55).round() as u8);
-        if ma == 0 {
+    for (i, &raw_a) in ink_mask.iter().enumerate().take(bw * bh) {
+        if raw_a == 0 {
             continue;
         }
-        let a = ma as f32 / 255.0;
+        let a = (raw_a as f32 / 255.0).powf(0.86).clamp(0.0, 1.0);
         let inv = 1.0 - a;
         let idx = i * 4;
         data[idx] = (ink_rgb[0] as f32 * a + data[idx] as f32 * inv).round() as u8;
@@ -360,7 +350,7 @@ fn build_torn_paper_mask(
     sh: usize,
     small: f32,
     seed: u64,
-) -> Vec<u8> {
+) -> (Vec<u8>, (f32, f32, f32, f32)) {
     let mut min_x = bw;
     let mut max_x = 0usize;
     let mut min_y = bh;
@@ -441,19 +431,36 @@ fn build_torn_paper_mask(
         }
     }
 
-    mask
+    let norm = (
+        bx0 as f32 / sw.max(1) as f32,
+        by0 as f32 / sh.max(1) as f32,
+        bx1 as f32 / sw.max(1) as f32,
+        by1 as f32 / sh.max(1) as f32,
+    );
+    (mask, norm)
 }
 
-// Kashi Rhythm signature: subtle translucent album-tinted washi tape tab.
-fn paint_washi_tape(pixmap: &mut Pixmap, fpx: f32, seed: u64, accent: [u8; 3], dark: bool) {
+// Kashi Rhythm signature: subtle translucent album-tinted washi tape tab anchored on the real scrap edge.
+fn paint_washi_tape(
+    pixmap: &mut Pixmap,
+    fpx: f32,
+    seed: u64,
+    accent: [u8; 3],
+    dark: bool,
+    scrap_bounds: (f32, f32, f32, f32),
+) {
     let w = pixmap.width() as f32;
     let h = pixmap.height() as f32;
-    let tape_w = (fpx * 1.18).min(w * 0.62).max(20.0);
-    let tape_h = (fpx * 0.30).clamp(7.5, 24.0);
+    let s_left = scrap_bounds.0 * w;
+    let s_top = scrap_bounds.1 * h;
+    let s_right = scrap_bounds.2 * w;
+    let s_w = (s_right - s_left).max(16.0);
+    let tape_w = (fpx * 1.08).min(s_w * 0.72).max(18.0);
+    let tape_h = (fpx * 0.27).clamp(7.0, 22.0);
     let side = if seed & 2 == 0 { -1.0 } else { 1.0 };
-    let cx = if side < 0.0 { w * 0.28 } else { w * 0.72 };
-    let cy = (h * 0.19).max(tape_h * 0.60);
-    let angle = side * 12.0_f32;
+    let cx = s_left + s_w * if side < 0.0 { 0.28 } else { 0.72 };
+    let cy = (s_top + tape_h * 0.14).max(tape_h * 0.65);
+    let angle = side * 10.0_f32;
     let col = if dark {
         mix_rgb(accent, [255, 255, 255], 0.18)
     } else {
@@ -501,7 +508,7 @@ mod tests {
         let sw = 120usize;
         let sh = 60usize;
         for seed in 1u64..=20 {
-            let mask = build_torn_paper_mask(&ink, bw, bh, sw, sh, 60.0, seed);
+            let (mask, _) = build_torn_paper_mask(&ink, bw, bh, sw, sh, 60.0, seed);
             for y in 20..40 {
                 for x in 25..95 {
                     assert_eq!(

@@ -150,12 +150,12 @@ impl Config {
     pub fn clamp(&mut self) {
         self.scale = self.scale.clamp(0.4, 1.6);
         self.edit_x = if self.edit_x.is_finite() {
-            self.edit_x.clamp(0.05, 0.95)
+            self.edit_x.clamp(0.10, 0.90)
         } else {
             0.5
         };
         self.edit_y = if self.edit_y.is_finite() {
-            self.edit_y.clamp(0.05, 0.95)
+            self.edit_y.clamp(0.11, 0.89)
         } else {
             0.30
         };
@@ -428,8 +428,8 @@ mod tests {
             ..Default::default()
         };
         cfg.clamp();
-        assert_eq!(cfg.edit_x, 0.95);
-        assert_eq!(cfg.edit_y, 0.05);
+        assert_eq!(cfg.edit_x, 0.90);
+        assert_eq!(cfg.edit_y, 0.11);
         assert_eq!(cfg.block_scale, 0.3);
         assert_eq!(cfg.paper_scale, 0.3);
         assert_eq!(cfg.editorial_scale, 1.6);
@@ -439,8 +439,8 @@ mod tests {
         let reparsed = Config::from_json_lossy(&json);
         assert_eq!(reparsed.edit_template, EditTemplate::Paper);
         assert!(reparsed.edit_custom_pos);
-        assert_eq!(reparsed.edit_x, 0.95);
-        assert_eq!(reparsed.edit_y, 0.05);
+        assert_eq!(reparsed.edit_x, 0.90);
+        assert_eq!(reparsed.edit_y, 0.11);
         assert_eq!(reparsed.block_scale, 0.3);
         assert!(reparsed.block_album);
         assert_eq!(reparsed.paper_scale, 0.3);

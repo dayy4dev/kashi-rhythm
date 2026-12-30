@@ -115,7 +115,7 @@ pub(super) fn draw(
         };
 
         let cap_r = renderer.cap_ratio(font_system, swash_cache, family, weight, false);
-        let ref_px = (piece.size * plan.unit / cap_r * 1.12).clamp(18.0, 260.0);
+        let ref_px = (piece.size * plan.unit / cap_r).clamp(16.0, 280.0);
         let sprite = get_or_build_tpl_sprite(
             renderer,
             font_system,
@@ -304,7 +304,7 @@ fn draw_cropped_width(
     if let Some(src_ref) = PixmapRef::from_bytes(&sub, vis_w as u32, sh as u32) {
         let paint = PixmapPaint {
             opacity: alpha.clamp(0.0, 1.0),
-            quality: FilterQuality::Bilinear,
+            quality: FilterQuality::Bicubic,
             ..Default::default()
         };
         pixmap.draw_pixmap(
@@ -346,7 +346,7 @@ fn draw_sliced(
     let row_bytes = sw as usize * 4;
     let paint = PixmapPaint {
         opacity: alpha.clamp(0.0, 1.0),
-        quality: FilterQuality::Bilinear,
+        quality: FilterQuality::Bicubic,
         ..Default::default()
     };
     let shift_px = amount * sprite.cap_h;
