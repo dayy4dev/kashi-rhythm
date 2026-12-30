@@ -268,38 +268,6 @@ pub fn settle_camera(
     (cx, cy, fit)
 }
 
-/// Critically damped step superposition for a fluid, zero-lead camera glide across incoming words.
-pub fn settle_camera_smooth(
-    views: &[CameraView],
-    starts: &[f64],
-    pos_secs: f64,
-    tau_secs: f64,
-) -> (f32, f32, f32) {
-    if views.is_empty() {
-        return (0.0, 0.0, 1.0);
-    }
-    let mut cx = views[0].cx;
-    let mut cy = views[0].cy;
-    let mut fit = views[0].fit;
-    let tau = tau_secs.max(0.02);
-    for k in 1..views.len().min(starts.len()) {
-        let dt = pos_secs - starts[k];
-        if dt <= 0.0 {
-            break;
-        }
-        let u = dt / tau;
-        let e = if u > 12.0 {
-            1.0
-        } else {
-            (1.0 - (1.0 + u) * (-u).exp()) as f32
-        };
-        cx += (views[k].cx - views[k - 1].cx) * e;
-        cy += (views[k].cy - views[k - 1].cy) * e;
-        fit += (views[k].fit - views[k - 1].fit) * e;
-    }
-    (cx, cy, fit)
-}
-
 pub fn room_box(template: EditTemplate, screen_w: f32, screen_h: f32, size: f32) -> (f32, f32) {
     let (w_share, h_share) = match template {
         EditTemplate::Block => (0.32, 0.46),
@@ -600,40 +568,6 @@ mod tests {
         let (cx1, _, fit1) = settle_camera(&views, &starts, 1.5, 0.1, 0.26);
         assert!((cx1 - 10.0).abs() < 0.01);
         assert!((fit1 - 80.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn settle_camera_smooth_has_no_lead_and_blends_continuously() {
-        let views = vec![
-            CameraView {
-                cx: 0.0,
-                cy: 0.0,
-                fit: 60.0,
-            },
-            CameraView {
-                cx: 10.0,
-                cy: 0.0,
-                fit: 50.0,
-            },
-            CameraView {
-                cx: 14.0,
-                cy: 6.0,
-                fit: 44.0,
-            },
-        ];
-        let starts = vec![0.0, 1.0, 1.25];
-        let (cx_pre, cy_pre, fit_pre) = settle_camera_smooth(&views, &starts, 0.99, 0.14);
-        assert_eq!((cx_pre, cy_pre, fit_pre), (0.0, 0.0, 60.0));
-
-        let (cx_mid, cy_mid, fit_mid) = settle_camera_smooth(&views, &starts, 1.35, 0.14);
-        assert!(cx_mid > 0.0 && cx_mid < 14.0);
-        assert!(cy_mid > 0.0 && cy_mid < 6.0);
-        assert!(fit_mid < 60.0 && fit_mid > 44.0);
-
-        let (cx_end, cy_end, fit_end) = settle_camera_smooth(&views, &starts, 3.0, 0.14);
-        assert!((cx_end - 14.0).abs() < 0.01);
-        assert!((cy_end - 6.0).abs() < 0.01);
-        assert!((fit_end - 44.0).abs() < 0.01);
     }
 
     #[test]

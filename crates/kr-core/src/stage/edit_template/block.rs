@@ -371,8 +371,8 @@ where
         })
         .collect();
     let unit = views.last().map_or(most_unit, |v| v.fit);
-    // Cap early camera zoom-in so entering words stay crisp and flow gently into the final frame.
-    let max_early_fit = unit * 1.32;
+    // Cap early camera zoom-in so entering words stay crisp and anchored near the final composition.
+    let max_early_fit = unit * 1.45;
     for v in &mut views {
         v.fit = v.fit.min(max_early_fit);
     }
