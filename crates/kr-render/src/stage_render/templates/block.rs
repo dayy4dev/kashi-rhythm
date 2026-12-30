@@ -1,6 +1,6 @@
 use cosmic_text::{FontSystem, SwashCache, Weight};
 use kr_core::animation::clamp01;
-use kr_core::config::{ColorMode, Config};
+use kr_core::config::{BlockColorMode, ColorMode, Config};
 use kr_core::stage::SimpleRng;
 use kr_core::stage::edit_template::{PieceEnter, TemplatePlan, WordPiece, settle_camera};
 use tiny_skia::{
@@ -12,7 +12,7 @@ use super::{TemplateRenderer, TplSprite, draw_tpl_sprite, get_or_build_tpl_sprit
 use crate::colors::mix_rgb;
 use crate::fonts::pick_installed_family;
 
-const EXIT_SECS: f32 = 0.22;
+const EXIT_SECS: f32 = 0.28;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -42,7 +42,7 @@ pub(super) fn draw(
     }
 
     let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-    let (cx, cy, unit) = settle_camera(&plan.views, &starts, pos_secs, 0.10, 0.26);
+    let (cx, cy, unit) = settle_camera(&plan.views, &starts, pos_secs, 0.12, 0.34);
     let age = (pos_secs - starts[0]).max(0.0) as f32;
     let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
 
@@ -72,8 +72,9 @@ pub(super) fn draw(
         "Segoe UI Variable Display",
     );
 
-    let base_alpha = eff_alpha * (1.0 - out).powf(0.7);
+    let base_alpha = eff_alpha * (1.0 - out).powf(0.85);
     let mut star_spot: Option<(f32, f32, f32, f32)> = None;
+    let last_heavy_idx = plan.pieces.iter().rposition(|p| p.heavy);
 
     for (i, piece) in plan.pieces.iter().enumerate() {
         let t = (pos_secs - piece.word.start) as f32;
@@ -106,16 +107,25 @@ pub(super) fn draw(
         };
         let tracking = if is_heavy { 1.0 } else { 1.18 };
         let stretch_x = if is_heavy { 1.14 } else { 1.0 };
-        let (fill_rgb, grad) = if is_heavy && cfg.color == ColorMode::Custom {
-            (cols[0], None)
-        } else if is_heavy && cfg.block_album && cfg.color == ColorMode::Album {
-            (album_palette[0], Some(album_palette))
-        } else {
-            ([255, 255, 255], None)
+        let is_accent = piece.upright || last_heavy_idx == Some(i);
+        let (fill_rgb, grad) = match cfg.block_color {
+            BlockColorMode::White => ([255, 255, 255], None),
+            BlockColorMode::Accent if is_accent => match cfg.color {
+                ColorMode::White => ([255, 255, 255], None),
+                ColorMode::Custom => (cols[0], None),
+                ColorMode::Album => (album_palette[0], Some(album_palette)),
+            },
+            BlockColorMode::Album if is_heavy => match cfg.color {
+                ColorMode::White => ([255, 255, 255], None),
+                ColorMode::Custom => (cols[0], None),
+                ColorMode::Album => (album_palette[0], Some(album_palette)),
+            },
+            _ => ([255, 255, 255], None),
         };
 
+        // Supersample tilted/scaled Block sprites so Bicubic downsampling stays razor crisp.
         let cap_r = renderer.cap_ratio(font_system, swash_cache, family, weight, false);
-        let ref_px = (piece.size * plan.unit / cap_r).clamp(16.0, 280.0);
+        let ref_px = (piece.size * plan.unit / cap_r * 1.35).clamp(18.0, 320.0);
         let sprite = get_or_build_tpl_sprite(
             renderer,
             font_system,
@@ -129,7 +139,7 @@ pub(super) fn draw(
             stretch_x,
             fill_rgb,
             grad,
-            0.42,
+            0.32,
         );
 
         draw_piece(
@@ -148,7 +158,15 @@ pub(super) fn draw(
 
     // Kashi Rhythm signature: subtle 8-point Kashi star flash on punch landings and beats.
     if let Some((sx, sy, psz, k)) = star_spot {
-        let star_col = mix_rgb(album_palette[0], [255, 255, 255], 0.25);
+        let star_base = if cfg.block_color == BlockColorMode::White || cfg.color == ColorMode::White
+        {
+            [255, 255, 255]
+        } else if cfg.color == ColorMode::Custom {
+            cols[0]
+        } else {
+            album_palette[0]
+        };
+        let star_col = mix_rgb(star_base, [255, 255, 255], 0.25);
         let star_r = (0.28 + 0.14 * k) * psz.clamp(0.9, 2.0);
         let star_x = sx + star_r * 0.72;
         let star_y = sy - star_r * 0.08;
@@ -197,8 +215,8 @@ fn draw_piece(
     pos_secs: f64,
     out: f32,
 ) {
-    let k = clamp01(t / 0.18);
-    let e = 1.0 - (1.0 - k).powi(4);
+    let k = clamp01(t / 0.24);
+    let e = 1.0 - (1.0 - k).powi(5);
     let rest = 1.0 - e;
 
     let mut pt = cam;
@@ -238,7 +256,8 @@ fn draw_piece(
             alpha = clamp01(k * 3.5);
         }
         PieceEnter::Type => {
-            type_frac = clamp01(t / 0.16);
+            let u = clamp01(t / 0.22);
+            type_frac = 1.0 - (1.0 - u).powi(3);
         }
         _ => {
             alpha = clamp01(t / 0.12);

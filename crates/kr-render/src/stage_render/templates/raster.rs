@@ -204,8 +204,8 @@ pub(super) fn draw_tpl_sprite(
     // Snap near-1:1 unrotated text onto integer pixels to avoid resampling softness.
     let axis_aligned_1to1 = final_t.kx.abs() < 0.002
         && final_t.ky.abs() < 0.002
-        && (final_t.sx - 1.0).abs() < 0.02
-        && (final_t.sy - 1.0).abs() < 0.02;
+        && (final_t.sx - 1.0).abs() < 0.008
+        && (final_t.sy - 1.0).abs() < 0.008;
     let (draw_t, quality) = if axis_aligned_1to1 {
         (
             Transform::from_translate(final_t.tx.round(), final_t.ty.round()),
@@ -239,7 +239,7 @@ pub(super) fn get_or_build_tpl_sprite(
     shadow_alpha: f32,
 ) -> TplSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
-    let px_q = px.clamp(8.0, 280.0).round() as u32;
+    let px_q = px.clamp(8.0, 320.0).round() as u32;
     let key = TplSpriteKey {
         text: text.to_owned(),
         family,
@@ -263,7 +263,7 @@ pub(super) fn get_or_build_tpl_sprite(
     let rpx = px_q as f32;
     let cap_h =
         (rpx * renderer.cap_ratio(font_system, swash_cache, family, weight, italic)).max(6.0);
-    let pad = (rpx * 0.28 + 8.0).ceil().clamp(10.0, 38.0);
+    let pad = (rpx * 0.22 + 8.0).ceil().clamp(10.0, 32.0);
     let (mask, bw, bh, ascent, text_w) = rasterize_text_mask(
         font_system,
         swash_cache,
@@ -278,9 +278,9 @@ pub(super) fn get_or_build_tpl_sprite(
     );
     let mut rgba = vec![0u8; bw * bh * 4];
     if shadow_alpha > 0.01 {
-        let blur_r = ((rpx * 0.09).round() as usize).clamp(2, 10);
+        let blur_r = ((rpx * 0.045).round() as usize).clamp(2, 6);
         let sh = super::super::helpers::box_blur_3pass(&mask, bw, bh, blur_r);
-        let dy = (rpx * 0.04).round() as i32;
+        let dy = (rpx * 0.03).round() as i32;
         super::super::helpers::composite_mask_rgba(
             &mut rgba,
             bw,

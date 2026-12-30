@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AnimationStyle, ColorMode, Config, CoverCardSettings, DepthSettings, DiscordSettings,
-    DisplayMode, EditTemplate, GlowSettings, HeldStyle, InterludeStyle, LlmApiMode, LlmSavedModel,
-    LyricSource, OutlineSettings, Position, RgbColor, RomajiSettings, ScreensaverBgMode,
-    ScreensaverSettings, ShadowSettings, TitleDropMode, TranslationProvider, TranslationSettings,
-    TranslationTarget,
+    AnimationStyle, BlockColorMode, ColorMode, Config, CoverCardSettings, DepthSettings,
+    DiscordSettings, DisplayMode, EditTemplate, GlowSettings, HeldStyle, InterludeStyle,
+    LlmApiMode, LlmSavedModel, LyricSource, OutlineSettings, Position, RgbColor, RomajiSettings,
+    ScreensaverBgMode, ScreensaverSettings, ShadowSettings, TitleDropMode, TranslationProvider,
+    TranslationSettings, TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -21,6 +21,8 @@ pub(super) struct RawConfig {
     edit_y: f32,
     block_scale: f32,
     block_album: bool,
+    #[serde(default)]
+    block_color: String,
     paper_scale: f32,
     paper_washi: bool,
     paper_dark: bool,
@@ -148,7 +150,8 @@ impl From<&Config> for RawConfig {
             edit_x: c.edit_x,
             edit_y: c.edit_y,
             block_scale: c.block_scale,
-            block_album: c.block_album,
+            block_album: c.block_album || c.block_color == BlockColorMode::Album,
+            block_color: c.block_color.as_str().to_owned(),
             paper_scale: c.paper_scale,
             paper_washi: c.paper_washi,
             paper_dark: c.paper_dark,
@@ -274,6 +277,15 @@ impl From<RawConfig> for Config {
             edit_y: r.edit_y,
             block_scale: r.block_scale,
             block_album: r.block_album,
+            block_color: if r.block_color.is_empty() {
+                if r.block_album {
+                    BlockColorMode::Album
+                } else {
+                    BlockColorMode::White
+                }
+            } else {
+                BlockColorMode::from_code(&r.block_color)
+            },
             paper_scale: r.paper_scale,
             paper_washi: r.paper_washi,
             paper_dark: r.paper_dark,

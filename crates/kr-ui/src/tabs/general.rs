@@ -1,6 +1,6 @@
 use kr_core::config::{
-    AnimationStyle, ColorMode, DisplayMode, EditTemplate, HeldStyle, Position, RECOMMENDED_FONTS,
-    TitleDropMode,
+    AnimationStyle, BlockColorMode, ColorMode, DisplayMode, EditTemplate, HeldStyle, Position,
+    RECOMMENDED_FONTS, TitleDropMode,
 };
 
 use crate::SettingsApp;
@@ -291,13 +291,27 @@ impl SettingsApp {
                     );
                 }
                 EditTemplate::Block => {
-                    changed |= card_toggle_row(
+                    card_row(
                         ui,
-                        &mut self.cfg.block_album,
-                        "Album colors on bold words",
+                        "Block color style",
                         Some(
-                            "Tint heavy poster words with the cover palette instead of solid white.",
+                            "Highlight pillar and key word with Accent, or tint all bold words with Album.",
                         ),
+                        |ui| {
+                            if segmented_bar(
+                                ui,
+                                &mut self.cfg.block_color,
+                                &[
+                                    (BlockColorMode::White, "White"),
+                                    (BlockColorMode::Accent, "Accent"),
+                                    (BlockColorMode::Album, "Album"),
+                                ],
+                            ) {
+                                self.cfg.block_album =
+                                    self.cfg.block_color == BlockColorMode::Album;
+                                changed = true;
+                            }
+                        },
                     );
                 }
                 EditTemplate::Paper => {

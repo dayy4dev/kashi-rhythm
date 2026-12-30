@@ -138,6 +138,7 @@ pub(crate) fn poll_config_and_ipc(
                 || (reloaded.paper_scale - cfg.paper_scale).abs() > 0.0005
                 || (reloaded.editorial_scale - cfg.editorial_scale).abs() > 0.0005
                 || reloaded.block_album != cfg.block_album
+                || reloaded.block_color != cfg.block_color
                 || reloaded.paper_washi != cfg.paper_washi
                 || reloaded.paper_dark != cfg.paper_dark
                 || reloaded.position != cfg.position

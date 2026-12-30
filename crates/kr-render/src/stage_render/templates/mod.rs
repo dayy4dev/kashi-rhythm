@@ -577,18 +577,9 @@ impl TemplateRenderer {
             return None;
         }
 
-        // Clamp rendered centers to actual drawn bounds so templates never clip off any screen edge.
-        let safe_pad = (24.0 * s.max(0.5)).max(16.0);
-        let sub_top = if cfg.romaji.enabled {
-            28.0 * s.max(0.55)
-        } else {
-            0.0
-        };
-        let sub_bot = if cfg.translation.enabled {
-            46.0 * s.max(0.55)
-        } else {
-            0.0
-        };
+        // Place templates cleanly down to a tight 14px margin using actual drawn bounds,
+        // and expand the offscreen LayerFrame union generously so entrances never hit a clip box.
+        let safe_pad = 14.0_f32;
         let mut clamped_centers = Vec::with_capacity(items.len());
         let mut union: Option<RectF> = None;
         let mut expand = |r: RectF| {
@@ -597,36 +588,72 @@ impl TemplateRenderer {
                 None => r,
             });
         };
-        let pad = (64.0 * s.max(0.55)).max(36.0);
         for (e, plan, _, _) in &items {
+            let line_ref = input.lines.get(e.idx);
+            let sub_top =
+                if cfg.romaji.enabled && line_ref.is_some_and(|l| !l.romaji.trim().is_empty()) {
+                    28.0 * s.max(0.55)
+                } else {
+                    0.0
+                };
+            let sub_bot = if cfg.translation.enabled
+                && line_ref.is_some_and(|l| !l.translation.trim().is_empty())
+            {
+                44.0 * s.max(0.55)
+            } else {
+                0.0
+            };
             let (bw_mul, bh_mul, extra) = match template {
-                EditTemplate::Block => (1.12_f32, 1.10_f32, 24.0 * s.max(0.55)),
-                EditTemplate::Paper => (1.16_f32, 1.16_f32, 22.0 * s.max(0.55)),
-                EditTemplate::Editorial => (1.06_f32, 1.06_f32, 0.52 * plan.unit + 12.0),
+                EditTemplate::Block => (1.04_f32, 1.04_f32, 14.0),
+                EditTemplate::Paper => (1.08_f32, 1.08_f32, 16.0),
+                EditTemplate::Editorial => (1.02_f32, 1.02_f32, 0.48 * plan.unit + 6.0),
                 EditTemplate::Original => (1.0, 1.0, 0.0),
             };
             let half_w = (plan.bounds.w * plan.unit * 0.5 * bw_mul) + extra;
             let half_h = (plan.bounds.h * plan.unit * 0.5 * bh_mul) + extra;
-            let cx = if half_w * 2.0 + safe_pad * 2.0 >= sw {
-                sw * 0.5
-            } else {
-                e.place.ax.clamp(safe_pad + half_w, sw - safe_pad - half_w)
-            };
             let top_ext = half_h + sub_top;
             let bot_ext = half_h + sub_bot;
-            let cy = if top_ext + bot_ext + safe_pad * 2.0 >= sh {
-                sh * 0.5
+            let (cx, cy) = if cfg.edit_custom_pos {
+                let u = ((cfg.edit_x - 0.10) / 0.80).clamp(0.0, 1.0);
+                let v = ((cfg.edit_y - 0.11) / 0.78).clamp(0.0, 1.0);
+                let min_cx = safe_pad + half_w;
+                let max_cx = sw - safe_pad - half_w;
+                let cx = if min_cx >= max_cx {
+                    sw * 0.5
+                } else {
+                    min_cx + (max_cx - min_cx) * u
+                };
+                let min_cy = safe_pad + top_ext;
+                let max_cy = sh - safe_pad - bot_ext;
+                let cy = if min_cy >= max_cy {
+                    sh * 0.5
+                } else {
+                    min_cy + (max_cy - min_cy) * v
+                };
+                (cx, cy)
             } else {
-                e.place
-                    .cy
-                    .clamp(safe_pad + top_ext, sh - safe_pad - bot_ext)
+                let cx = if half_w * 2.0 + safe_pad * 2.0 >= sw {
+                    sw * 0.5
+                } else {
+                    e.place.ax.clamp(safe_pad + half_w, sw - safe_pad - half_w)
+                };
+                let cy = if top_ext + bot_ext + safe_pad * 2.0 >= sh {
+                    sh * 0.5
+                } else {
+                    e.place
+                        .cy
+                        .clamp(safe_pad + top_ext, sh - safe_pad - bot_ext)
+                };
+                (cx, cy)
             };
             clamped_centers.push((cx, cy));
+            let anim_pad_x = (160.0 * s.max(0.6)).max(half_w * 0.55);
+            let anim_pad_y = (160.0 * s.max(0.6)).max(half_h * 0.55);
             expand(RectF::new(
-                cx - half_w - pad,
-                cy - top_ext - pad,
-                (half_w + pad) * 2.0,
-                top_ext + bot_ext + pad * 2.0,
+                cx - half_w - anim_pad_x,
+                cy - top_ext - anim_pad_y,
+                (half_w + anim_pad_x) * 2.0,
+                top_ext + bot_ext + anim_pad_y * 2.0,
             ));
         }
         for pt in &input.stage.particles {

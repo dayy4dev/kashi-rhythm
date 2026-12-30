@@ -45,19 +45,10 @@ pub(super) fn draw(
     let base_alpha = eff_alpha * (1.0 - ease_out_cubic(out));
     let beat_sc = 1.0 + 0.025 * beat;
 
-    let tilt_deg = if cfg.tilt {
-        let base = match align {
-            Position::Left => 1.4,
-            Position::Right => -1.4,
-            Position::Center => 0.0,
-        };
-        base * cfg.tilt_strength.clamp(0.0, 2.0)
-    } else {
-        0.0
-    };
+    // Keep Editorial straight so 1:1 native pixel snapping renders crisp magazine text.
+    let _ = align;
     let cam = Transform::identity()
         .pre_translate(center.0 - origin.0, center.1 - origin.1)
-        .pre_rotate(tilt_deg)
         .pre_scale(unit * beat_sc, unit * beat_sc)
         .pre_translate(-plan.bounds.center_x(), -plan.bounds.center_y());
 
@@ -195,8 +186,9 @@ pub(super) fn draw(
         if t < 0.0 {
             continue;
         }
-        let k = ease_out_cubic(clamp01(t / 0.28));
-        let rise = (1.0 - k) * 0.34;
+        let k_raw = clamp01(t / 0.36);
+        let k = 1.0 - (1.0 - k_raw).powi(5);
+        let rise = (1.0 - k) * 0.28;
         let is_serif = piece.italic;
         let family = if is_serif { ed_serif } else { ed_sans };
         let weight = if is_serif {
@@ -235,7 +227,7 @@ pub(super) fn draw(
             1.0,
             fill_rgb,
             grad,
-            0.38,
+            0.30,
         );
         let norm_scale = piece.size / sprite.cap_h.max(1.0);
         let pt = cam

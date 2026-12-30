@@ -20,6 +20,7 @@ pub struct Config {
     pub edit_y: f32,
     pub block_scale: f32,
     pub block_album: bool,
+    pub block_color: BlockColorMode,
     pub paper_scale: f32,
     pub paper_washi: bool,
     pub paper_dark: bool,
@@ -79,6 +80,7 @@ impl Default for Config {
             edit_y: 0.30,
             block_scale: 1.0,
             block_album: false,
+            block_color: BlockColorMode::default(),
             paper_scale: 0.9,
             paper_washi: true,
             paper_dark: false,
@@ -421,6 +423,7 @@ mod tests {
             edit_y: -0.2,
             block_scale: 0.1,
             block_album: true,
+            block_color: BlockColorMode::Accent,
             paper_scale: 0.3,
             paper_washi: false,
             paper_dark: true,
@@ -443,6 +446,7 @@ mod tests {
         assert_eq!(reparsed.edit_y, 0.11);
         assert_eq!(reparsed.block_scale, 0.3);
         assert!(reparsed.block_album);
+        assert_eq!(reparsed.block_color, BlockColorMode::Accent);
         assert_eq!(reparsed.paper_scale, 0.3);
         assert!(!reparsed.paper_washi);
         assert!(reparsed.paper_dark);

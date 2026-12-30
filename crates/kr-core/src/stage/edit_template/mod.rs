@@ -260,7 +260,7 @@ pub fn settle_camera(
         if t <= 0.0 {
             break;
         }
-        let e = t * t * (3.0 - 2.0 * t);
+        let e = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
         cx += (views[k].cx - views[k - 1].cx) * e;
         cy += (views[k].cy - views[k - 1].cy) * e;
         fit += (views[k].fit - views[k - 1].fit) * e;
@@ -296,11 +296,14 @@ pub fn anchor_center(
     zones: &[RectF],
 ) -> (f32, f32) {
     if let Some((nx, ny)) = custom_pos {
-        let margin = (24.0 * scale.max(0.5)).max(16.0);
+        // Map the UI canvas safe range (0.10..=0.90, 0.11..=0.89) across the full monitor edge-to-edge.
+        let u = ((nx - 0.10) / 0.80).clamp(0.0, 1.0);
+        let v = ((ny - 0.11) / 0.78).clamp(0.0, 1.0);
+        let margin = 16.0;
         let pad_x = (room_w * 0.5 + margin).min(screen_w * 0.48);
         let pad_y = (room_h * 0.5 + margin).min(screen_h * 0.48);
-        let cx = (screen_w * nx.clamp(0.0, 1.0)).clamp(pad_x, (screen_w - pad_x).max(pad_x));
-        let cy = (screen_h * ny.clamp(0.0, 1.0)).clamp(pad_y, (screen_h - pad_y).max(pad_y));
+        let cx = pad_x + (screen_w - pad_x * 2.0).max(0.0) * u;
+        let cy = pad_y + (screen_h - pad_y * 2.0).max(0.0) * v;
         return (cx, cy);
     }
     let margin = (28.0 * scale.max(0.5)).max(20.0);
@@ -536,12 +539,12 @@ mod tests {
             180.0,
             1.0,
             false,
-            Some((0.75, 0.65)),
+            Some((0.90, 0.89)),
             Some(card),
             &[],
         );
-        assert!((cx_custom - 1440.0).abs() < 1.0);
-        assert!((cy_custom - 702.0).abs() < 1.0);
+        assert!((cx_custom - (1920.0 - 176.0)).abs() < 1.0);
+        assert!((cy_custom - (1080.0 - 106.0)).abs() < 1.0);
     }
 
     #[test]

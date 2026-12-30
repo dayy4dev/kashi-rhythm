@@ -757,16 +757,18 @@ fn main() {
         let vinyl_active = screensaver.open
             && cfg.screensaver.bg_mode == kr_core::config::ScreensaverBgMode::Vinyl
             && playing;
+        let frame_ms = (started.elapsed().as_secs_f64() - now_secs).max(0.0) * 1000.0;
+        let pace = |target: u32| Some((target as f64 - frame_ms).round().max(1.0) as u32);
         let wait_ms = if vinyl_active {
-            Some(22)
+            pace(22)
         } else if stage_animating || alpha_fading {
-            Some(16)
+            pace(16)
         } else if notch_morphing {
-            Some(33)
+            pace(33)
         } else if notch_visible && playing {
-            Some(50)
+            pace(50)
         } else if playing && !local_lines.is_empty() {
-            Some(120)
+            pace(120)
         } else {
             Some(500)
         };

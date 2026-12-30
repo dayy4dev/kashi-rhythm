@@ -162,9 +162,35 @@ impl EditTemplate {
     pub const fn exit_secs(self) -> f64 {
         match self {
             Self::Original => 0.45,
-            Self::Block => 0.22,
+            Self::Block => 0.28,
             Self::Paper => 0.85,
             Self::Editorial => 0.45,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BlockColorMode {
+    #[default]
+    White,
+    Accent,
+    Album,
+}
+
+impl BlockColorMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::White => "white",
+            Self::Accent => "accent",
+            Self::Album => "album",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "accent" => Self::Accent,
+            "album" => Self::Album,
+            _ => Self::White,
         }
     }
 }
