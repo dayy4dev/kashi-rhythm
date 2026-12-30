@@ -1,0 +1,488 @@
+use std::sync::Arc;
+
+use cosmic_text::{FontSystem, SwashCache, Weight};
+use kr_core::animation::{clamp01, ease_out_cubic};
+use kr_core::config::{BlockColorMode, ColorMode, Config, RgbColor};
+use kr_core::lyrics::model::Line;
+use kr_core::stage::edit_template::TemplatePlan;
+use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+
+use super::super::helpers::{box_blur_3pass, rgb_arr_u32};
+use super::bounds::SAFE_PAD;
+use super::paper::mask_ink_bbox;
+use super::paper_strip::{paint_mask_into, wrap_strip_lines};
+use super::raster::rasterize_text_mask;
+use super::{BLOCK_SUB_CACHE_CAP, BlockSubKey, BlockSubSprite, TemplateRenderer};
+use crate::colors::mix_rgb;
+
+const SSAA: f32 = 2.0;
+const SHADOW_PAD: f32 = 6.0;
+
+#[derive(Debug, Clone)]
+pub(super) struct BlockSubSpec {
+    pub(super) rows: Vec<String>,
+    pub(super) font_px: f32,
+    pub(super) line_h: f32,
+    pub(super) width_px: f32,
+    pub(super) height_px: f32,
+    pub(super) italic: bool,
+    pub(super) rgb: [u8; 3],
+    pub(super) shadow_alpha: f32,
+    pub(super) opacity: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct BlockSubBundle {
+    pub(super) romaji: Option<BlockSubSpec>,
+    pub(super) translation: Option<BlockSubSpec>,
+    pub(super) top_gap_px: f32,
+    pub(super) bot_gap_px: f32,
+}
+
+impl BlockSubBundle {
+    pub(super) fn is_empty(&self) -> bool {
+        self.romaji.is_none() && self.translation.is_none()
+    }
+}
+
+pub(super) fn active_vertical_local(plan: &TemplatePlan, pos_secs: f64) -> (f32, f32) {
+    let Some(first) = plan.pieces.first() else {
+        return (0.0, 0.0);
+    };
+    let mut active_top = first.rect.y;
+    let mut active_bot = first.rect.bottom();
+    for piece in &plan.pieces[1..] {
+        let t = (pos_secs - piece.word.start) as f32;
+        if t <= 0.0 {
+            continue;
+        }
+        let e = ease_out_cubic(clamp01(t / 0.28));
+        if piece.rect.y < active_top {
+            active_top += (piece.rect.y - active_top) * e;
+        }
+        let b = piece.rect.bottom();
+        if b > active_bot {
+            active_bot += (b - active_bot) * e;
+        }
+    }
+    (active_top, active_bot)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_spec(
+    renderer: &mut TemplateRenderer,
+    fs: &mut FontSystem,
+    sw: &mut SwashCache,
+    text: &str,
+    font: &str,
+    font_px: f32,
+    italic: bool,
+    max_w: f32,
+    rgb: [u8; 3],
+    shadow_alpha: f32,
+    opacity: f32,
+) -> Option<BlockSubSpec> {
+    let rows = wrap_strip_lines(fs, sw, renderer, text, font, font_px, italic, max_w);
+    if rows.is_empty() {
+        return None;
+    }
+    let width_px = rows
+        .iter()
+        .map(|r| renderer.measure_px_dyn(fs, sw, r, font, Weight::SEMIBOLD, italic, font_px))
+        .fold(0.0_f32, f32::max)
+        .min(max_w)
+        .max(16.0);
+    let line_h = (font_px * 1.24).ceil();
+    let height_px = rows.len() as f32 * line_h;
+    Some(BlockSubSpec {
+        rows,
+        font_px,
+        line_h,
+        width_px,
+        height_px,
+        italic,
+        rgb,
+        shadow_alpha,
+        opacity,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn measure_block_subs(
+    renderer: &mut TemplateRenderer,
+    fs: &mut FontSystem,
+    sw: &mut SwashCache,
+    plan: &TemplatePlan,
+    line: Option<&Line>,
+    cfg: &Config,
+    s: f32,
+    screen_w: f32,
+    cols: [[u8; 3]; 3],
+    album_palette: [[u8; 3]; 3],
+) -> BlockSubBundle {
+    let Some(line) = line else {
+        return BlockSubBundle::default();
+    };
+    let screen_cap = (screen_w - SAFE_PAD * 2.0 - 44.0).max(200.0);
+    let block_w = (plan.bounds.w * plan.unit).max(1.0);
+    let max_w = block_w.max(330.0 * s.max(0.75)).min(screen_cap);
+    let gap_px = (12.0 * s.max(0.75)).max(8.0);
+
+    let romaji =
+        if cfg.romaji.enabled && cfg.romaji.opacity > 0.01 && !line.romaji.trim().is_empty() {
+            let rgb = if cfg.romaji.color == RgbColor::WHITE
+                && cfg.block_color != BlockColorMode::White
+                && cfg.color != ColorMode::White
+            {
+                let accent = if cfg.color == ColorMode::Custom {
+                    cols[0]
+                } else {
+                    album_palette[0]
+                };
+                mix_rgb(accent, [255, 255, 255], 0.52)
+            } else {
+                [cfg.romaji.color.r, cfg.romaji.color.g, cfg.romaji.color.b]
+            };
+            let shadow_alpha = if cfg.romaji.shadow {
+                cfg.block_shadow.max(0.55)
+            } else {
+                0.0
+            };
+            let opacity = (0.64 + 0.36 * cfg.romaji.opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            let r_px = (13.0 * s.max(0.75)).clamp(11.0, 22.0);
+            build_spec(
+                renderer,
+                fs,
+                sw,
+                line.romaji.trim(),
+                &cfg.font,
+                r_px,
+                cfg.romaji.italic,
+                max_w,
+                rgb,
+                shadow_alpha,
+                opacity,
+            )
+        } else {
+            None
+        };
+
+    let translation = if cfg.translation.enabled
+        && cfg.translation.opacity > 0.01
+        && !line.translation.trim().is_empty()
+    {
+        let rgb = if cfg.translation.color == RgbColor::WHITE {
+            [242, 244, 248]
+        } else {
+            [
+                cfg.translation.color.r,
+                cfg.translation.color.g,
+                cfg.translation.color.b,
+            ]
+        };
+        let shadow_alpha = if cfg.translation.shadow {
+            cfg.block_shadow.max(0.58)
+        } else {
+            0.0
+        };
+        let opacity = (0.62 + 0.38 * cfg.translation.opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        let tr_px = (15.0 * s.max(0.75)).clamp(12.5, 26.0);
+        build_spec(
+            renderer,
+            fs,
+            sw,
+            line.translation.trim(),
+            &cfg.font,
+            tr_px,
+            cfg.translation.italic,
+            max_w,
+            rgb,
+            shadow_alpha,
+            opacity,
+        )
+    } else {
+        None
+    };
+
+    BlockSubBundle {
+        romaji,
+        translation,
+        top_gap_px: gap_px,
+        bot_gap_px: gap_px,
+    }
+}
+
+fn expand_box_extents(
+    acc: &mut (f32, f32, f32, f32),
+    lin_main: Transform,
+    lin_unit: Transform,
+    anchor_local: (f32, f32),
+    cam: (f32, f32),
+    u_range: (f32, f32),
+    v_range: (f32, f32),
+) {
+    let lx = anchor_local.0 - cam.0;
+    let ly = anchor_local.1 - cam.1;
+    let ax = lin_main.sx * lx + lin_main.kx * ly;
+    let ay = lin_main.ky * lx + lin_main.sy * ly;
+    for u in [u_range.0, u_range.1] {
+        for v in [v_range.0, v_range.1] {
+            let px = ax + lin_unit.sx * u + lin_unit.kx * v;
+            let py = ay + lin_unit.ky * u + lin_unit.sy * v;
+            acc.0 = acc.0.max(-px);
+            acc.1 = acc.1.max(-py);
+            acc.2 = acc.2.max(px);
+            acc.3 = acc.3.max(py);
+        }
+    }
+}
+
+/// Projects the full bounding extents of the tilted Block sublines relative to the camera anchor.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn project_sub_extents(
+    base_ext: (f32, f32, f32, f32),
+    bundle: &BlockSubBundle,
+    plan: &TemplatePlan,
+    lin_main: Transform,
+    lin_unit: Transform,
+    cam_x: f32,
+    cam_y: f32,
+    active_top_local: f32,
+    active_bot_local: f32,
+) -> (f32, f32, f32, f32) {
+    let mut ext = base_ext;
+    let pad = 6.0_f32;
+    if let Some(ref r) = bundle.romaji {
+        expand_box_extents(
+            &mut ext,
+            lin_main,
+            lin_unit,
+            (plan.bounds.x, active_top_local),
+            (cam_x, cam_y),
+            (-pad, r.width_px + pad),
+            (
+                -(bundle.top_gap_px + r.height_px + pad),
+                -bundle.top_gap_px + pad,
+            ),
+        );
+    }
+    if let Some(ref tr) = bundle.translation {
+        expand_box_extents(
+            &mut ext,
+            lin_main,
+            lin_unit,
+            (plan.bounds.x, active_bot_local),
+            (cam_x, cam_y),
+            (-pad, tr.width_px + pad),
+            (
+                bundle.bot_gap_px - pad,
+                bundle.bot_gap_px + tr.height_px + pad,
+            ),
+        );
+    }
+    ext
+}
+
+fn get_or_build_block_sub(
+    renderer: &mut TemplateRenderer,
+    fs: &mut FontSystem,
+    sw: &mut SwashCache,
+    spec: &BlockSubSpec,
+    font: &str,
+) -> BlockSubSprite {
+    renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
+    let key = BlockSubKey {
+        text: spec.rows.join("\n"),
+        font: font.to_owned(),
+        px_q: (spec.font_px * 2.0).round() as u32,
+        w_q: spec.width_px.round() as u32,
+        h_q: spec.height_px.round() as u32,
+        italic: spec.italic,
+        fill_u32: rgb_arr_u32(spec.rgb),
+        shadow_x100: (spec.shadow_alpha.clamp(0.0, 1.0) * 100.0).round() as u8,
+    };
+    if let Some(hit) = renderer.block_subs.get_mut(&key) {
+        hit.last_used = renderer.lru_clock;
+        return hit.clone();
+    }
+
+    let edge_pad = SHADOW_PAD * SSAA;
+    let fpx = spec.font_px * SSAA;
+    let line_h = spec.line_h * SSAA;
+    let content_w = spec.width_px * SSAA;
+    let content_h = spec.height_px * SSAA;
+    let bw = (content_w.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
+    let bh = (content_h.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
+    let glyph_pad = (fpx * 0.25).ceil().max(4.0);
+
+    let mut mask_canvas = vec![0u8; bw * bh];
+    for (ri, line) in spec.rows.iter().enumerate() {
+        let (mask, mw, mh, _, _) = rasterize_text_mask(
+            fs,
+            sw,
+            line,
+            font,
+            fpx,
+            Weight::SEMIBOLD,
+            spec.italic,
+            1.0,
+            1.0,
+            glyph_pad,
+        );
+        let Some(bb) = mask_ink_bbox(&mask, mw, mh) else {
+            continue;
+        };
+        let ih = bb.3 - bb.1;
+        let dx0 = edge_pad.round() as isize;
+        let row_cy = edge_pad + (ri as f32 + 0.5) * line_h;
+        let dy0 = (row_cy - ih as f32 * 0.5).round() as isize;
+        for sy in bb.1..bb.3 {
+            let dy = dy0 + (sy - bb.1) as isize;
+            if dy < 0 || dy >= bh as isize {
+                continue;
+            }
+            let s_row = sy * mw;
+            let d_row = dy as usize * bw;
+            for sx in bb.0..bb.2 {
+                let dx = dx0 + (sx - bb.0) as isize;
+                if dx < 0 || dx >= bw as isize {
+                    continue;
+                }
+                let v = mask[s_row + sx];
+                let di = d_row + dx as usize;
+                if v > mask_canvas[di] {
+                    mask_canvas[di] = v;
+                }
+            }
+        }
+    }
+
+    let mut pm = Pixmap::new(bw as u32, bh as u32).expect("valid block sub pixmap");
+    let data = pm.data_mut();
+    let full_bb = (0, 0, bw, bh);
+    if spec.shadow_alpha > 0.01 {
+        let sh = box_blur_3pass(&mask_canvas, bw, bh, 3);
+        paint_mask_into(
+            data,
+            bw,
+            bh,
+            &sh,
+            bw,
+            full_bb,
+            2,
+            3,
+            [0, 0, 0],
+            spec.shadow_alpha,
+            1.0,
+        );
+    }
+    paint_mask_into(
+        data,
+        bw,
+        bh,
+        &mask_canvas,
+        bw,
+        full_bb,
+        0,
+        0,
+        spec.rgb,
+        1.0,
+        0.82,
+    );
+
+    let sp = BlockSubSprite {
+        pixmap: Arc::new(pm),
+        last_used: renderer.lru_clock,
+    };
+    if renderer.block_subs.len() >= BLOCK_SUB_CACHE_CAP
+        && let Some(oldest) = renderer
+            .block_subs
+            .iter()
+            .min_by_key(|(_, v)| v.last_used)
+            .map(|(k, _)| k.clone())
+    {
+        renderer.block_subs.remove(&oldest);
+    }
+    renderer.block_subs.insert(key, sp.clone());
+    sp
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_block_subs(
+    renderer: &mut TemplateRenderer,
+    fs: &mut FontSystem,
+    sw: &mut SwashCache,
+    pixmap: &mut Pixmap,
+    bundle: &BlockSubBundle,
+    plan: &TemplatePlan,
+    cam_main: Transform,
+    lin_unit: Transform,
+    pos_secs: f64,
+    out: f32,
+    eff_alpha: f32,
+    font: &str,
+) {
+    if bundle.is_empty() || out >= 1.0 {
+        return;
+    }
+    let first_start = plan.pieces.first().map_or(pos_secs, |p| p.word.start);
+    let age = (pos_secs - first_start).max(0.0) as f32;
+    let in_k = ease_out_cubic(clamp01((age + 0.04) / 0.24));
+    let out_k = (1.0 - out).powf(0.75);
+    let (active_top, active_bot) = active_vertical_local(plan, pos_secs);
+
+    let draw_one = |renderer: &mut TemplateRenderer,
+                    fs: &mut FontSystem,
+                    sw: &mut SwashCache,
+                    pixmap: &mut Pixmap,
+                    spec: &BlockSubSpec,
+                    anchor_local: (f32, f32),
+                    y_off_px: f32| {
+        let op = (eff_alpha * in_k * out_k * spec.opacity).clamp(0.0, 1.0);
+        if op <= 0.004 {
+            return;
+        }
+        let sprite = get_or_build_block_sub(renderer, fs, sw, spec, font);
+        let mut anchor = tiny_skia::Point::from_xy(anchor_local.0, anchor_local.1);
+        cam_main.map_point(&mut anchor);
+        let tr = Transform::from_translate(anchor.x, anchor.y)
+            .pre_concat(lin_unit)
+            .pre_translate(-SHADOW_PAD, y_off_px - SHADOW_PAD)
+            .pre_scale(1.0 / SSAA, 1.0 / SSAA);
+        pixmap.draw_pixmap(
+            0,
+            0,
+            (*sprite.pixmap).as_ref(),
+            &PixmapPaint {
+                opacity: op,
+                quality: FilterQuality::Bicubic,
+                ..Default::default()
+            },
+            tr,
+            None,
+        );
+    };
+
+    if let Some(ref r) = bundle.romaji {
+        draw_one(
+            renderer,
+            fs,
+            sw,
+            pixmap,
+            r,
+            (plan.bounds.x, active_top),
+            -(bundle.top_gap_px + r.height_px),
+        );
+    }
+    if let Some(ref tr) = bundle.translation {
+        draw_one(
+            renderer,
+            fs,
+            sw,
+            pixmap,
+            tr,
+            (plan.bounds.x, active_bot),
+            bundle.bot_gap_px,
+        );
+    }
+}

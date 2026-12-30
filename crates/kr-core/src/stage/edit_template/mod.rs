@@ -275,6 +275,37 @@ pub fn settle_camera(
 }
 
 /// Critically damped step superposition for the optional Calm camera feel.
+pub fn settle_camera_calm_pieces(
+    views: &[CameraView],
+    pieces: &[WordPiece],
+    pos_secs: f64,
+    tau_secs: f64,
+) -> (f32, f32, f32) {
+    if views.is_empty() {
+        return (0.0, 0.0, 1.0);
+    }
+    let mut cx = views[0].cx;
+    let mut cy = views[0].cy;
+    let mut fit = views[0].fit;
+    let tau = tau_secs.max(0.02);
+    for k in 1..views.len().min(pieces.len()) {
+        let dt = pos_secs - pieces[k].word.start;
+        if dt <= 0.0 {
+            break;
+        }
+        let u = dt / tau;
+        let e = if u > 12.0 {
+            1.0
+        } else {
+            (1.0 - (1.0 + u) * (-u).exp()) as f32
+        };
+        cx += (views[k].cx - views[k - 1].cx) * e;
+        cy += (views[k].cy - views[k - 1].cy) * e;
+        fit += (views[k].fit - views[k - 1].fit) * e;
+    }
+    (cx, cy, fit)
+}
+
 pub fn settle_camera_calm(
     views: &[CameraView],
     starts: &[f64],

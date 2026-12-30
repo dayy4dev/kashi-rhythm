@@ -3,7 +3,7 @@ use kr_core::animation::clamp01;
 use kr_core::config::{BlockCameraFeel, BlockColorMode, ColorMode, Config};
 use kr_core::stage::SimpleRng;
 use kr_core::stage::edit_template::{
-    PieceEnter, TemplatePlan, WordPiece, settle_camera, settle_camera_calm,
+    PieceEnter, TemplatePlan, WordPiece, settle_camera_calm_pieces, settle_camera_pieces,
 };
 use tiny_skia::{
     FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef,
@@ -11,6 +11,7 @@ use tiny_skia::{
 };
 
 use super::super::interlude::push_kashi_star;
+use super::block_sub::{self, BlockSubBundle};
 use super::bounds::{
     SAFE_PAD, block_cam_linear, clamp_anchor_inside_screen, clamp_scale_to_fit,
     project_rect_extents,
@@ -27,13 +28,16 @@ const PUNCH_OVERSHOOT: f32 = 0.28;
 
 pub(super) fn sample_block_camera(
     plan: &TemplatePlan,
-    starts: &[f64],
     pos_secs: f64,
     feel: BlockCameraFeel,
 ) -> (f32, f32, f32) {
     match feel {
-        BlockCameraFeel::Snappy => settle_camera(&plan.views, starts, pos_secs, CAM_LEAD, CAM_LEN),
-        BlockCameraFeel::Calm => settle_camera_calm(&plan.views, starts, pos_secs, CALM_CAM_TAU),
+        BlockCameraFeel::Snappy => {
+            settle_camera_pieces(&plan.views, &plan.pieces, pos_secs, CAM_LEAD, CAM_LEN)
+        }
+        BlockCameraFeel::Calm => {
+            settle_camera_calm_pieces(&plan.views, &plan.pieces, pos_secs, CALM_CAM_TAU)
+        }
     }
 }
 
@@ -52,7 +56,7 @@ pub(super) fn draw(
     beat: f32,
     screen_w: f32,
     screen_h: f32,
-    sub_pad: (f32, f32),
+    subs: Option<&BlockSubBundle>,
     cfg: &Config,
     cols: [[u8; 3]; 3],
     album_palette: [[u8; 3]; 3],
@@ -67,9 +71,8 @@ pub(super) fn draw(
         return (center, (0.0, 0.0));
     }
 
-    let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-    let (cx, cy, raw_unit) = sample_block_camera(plan, &starts, pos_secs, cfg.block_camera);
-    let age = (pos_secs - starts[0]).max(0.0) as f32;
+    let (cx, cy, raw_unit) = sample_block_camera(plan, pos_secs, cfg.block_camera);
+    let age = (pos_secs - plan.pieces[0].word.start).max(0.0) as f32;
     let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
     let yaw_deg = plan.yaw_deg + 3.2 * (age * 0.7).sin();
 
@@ -87,25 +90,37 @@ pub(super) fn draw(
     }
     let check_rect = vis_rect.unwrap_or(plan.bounds);
     let base_lin = block_cam_linear(plan, cfg, screen_w, yaw_deg, raw_unit, zoom);
+    let lin_unit = block_cam_linear(plan, cfg, screen_w, yaw_deg, 1.0, zoom);
     let raw_ext = project_rect_extents(check_rect, base_lin, cx, cy);
     let pad_x = (0.36 * raw_unit).max(10.0);
     let pad_y = (0.18 * raw_unit).max(6.0);
     let star_pad = (0.55 * raw_unit).max(12.0);
-    let padded_ext = (
+    let mut padded_ext = (
         raw_ext.0 + pad_x,
-        raw_ext.1 + pad_y + sub_pad.0,
+        raw_ext.1 + pad_y,
         raw_ext.2 + star_pad,
-        raw_ext.3 + pad_y + sub_pad.1,
+        raw_ext.3 + pad_y,
     );
+    let (active_top, active_bot) = block_sub::active_vertical_local(plan, pos_secs);
+    if let Some(bundle) = subs {
+        padded_ext = block_sub::project_sub_extents(
+            padded_ext, bundle, plan, base_lin, lin_unit, cx, cy, active_top, active_bot,
+        );
+    }
     let fit_mul = clamp_scale_to_fit(padded_ext, screen_w, screen_h, SAFE_PAD);
     let unit = raw_unit * fit_mul;
     let lin = block_cam_linear(plan, cfg, screen_w, yaw_deg, unit, zoom);
-    let ext = (
+    let mut ext = (
         raw_ext.0 * fit_mul + pad_x * fit_mul,
-        raw_ext.1 * fit_mul + pad_y * fit_mul + sub_pad.0,
+        raw_ext.1 * fit_mul + pad_y * fit_mul,
         raw_ext.2 * fit_mul + star_pad * fit_mul,
-        raw_ext.3 * fit_mul + pad_y * fit_mul + sub_pad.1,
+        raw_ext.3 * fit_mul + pad_y * fit_mul,
     );
+    if let Some(bundle) = subs {
+        ext = block_sub::project_sub_extents(
+            ext, bundle, plan, lin, lin_unit, cx, cy, active_top, active_bot,
+        );
+    }
     let clamped_center = clamp_anchor_inside_screen(center, ext, screen_w, screen_h, SAFE_PAD);
     let cam = Transform::identity()
         .pre_translate(clamped_center.0 - origin.0, clamped_center.1 - origin.1)
@@ -170,7 +185,7 @@ pub(super) fn draw(
         };
 
         // Rasterize at the piece's peak entrance unit so words stay sharp before the camera settles.
-        let start_unit = sample_block_camera(plan, &starts, starts[i], cfg.block_camera)
+        let start_unit = sample_block_camera(plan, piece.word.start, cfg.block_camera)
             .2
             .max(plan.unit);
         let enter_headroom = if piece.enter == PieceEnter::Punch {
@@ -276,20 +291,24 @@ pub(super) fn draw(
         }
     }
 
-    // Keep romaji/translation sublines anchored to settled tilted/zoomed bounds so they never drift.
-    let settled = super::bounds::worst_case_extents(
-        kr_core::config::EditTemplate::Block,
-        plan,
-        cfg,
-        screen_w,
-    );
-    (
-        clamped_center,
-        (
-            settled.0.max(settled.2) - (0.30 * plan.unit).max(6.0),
-            settled.1.max(settled.3),
-        ),
-    )
+    if let Some(bundle) = subs {
+        block_sub::draw_block_subs(
+            renderer,
+            font_system,
+            swash_cache,
+            pixmap,
+            bundle,
+            plan,
+            cam,
+            lin_unit,
+            pos_secs,
+            out,
+            eff_alpha,
+            &cfg.font,
+        );
+    }
+
+    (clamped_center, (0.0, 0.0))
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -13,6 +13,7 @@ pub(super) const PLAN_CACHE_CAP: usize = 8;
 pub(super) const SPRITE_CACHE_CAP: usize = 40;
 pub(super) const PAPER_CACHE_CAP: usize = 32;
 pub(super) const STRIP_CACHE_CAP: usize = 6;
+pub(super) const BLOCK_SUB_CACHE_CAP: usize = 8;
 const EM_CACHE_CAP: usize = 192;
 const PROBE_PX: f32 = 100.0;
 
@@ -121,6 +122,24 @@ pub(super) struct StripSprite {
     pub(super) last_used: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct BlockSubKey {
+    pub(super) text: String,
+    pub(super) font: String,
+    pub(super) px_q: u32,
+    pub(super) w_q: u32,
+    pub(super) h_q: u32,
+    pub(super) italic: bool,
+    pub(super) fill_u32: u32,
+    pub(super) shadow_x100: u8,
+}
+
+#[derive(Clone)]
+pub(super) struct BlockSubSprite {
+    pub(super) pixmap: Arc<Pixmap>,
+    pub(super) last_used: u64,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct TemplateFonts {
     pub(super) block_light: &'static str,
@@ -152,6 +171,7 @@ pub(crate) struct TemplateRenderer {
     pub(super) sprites: HashMap<TplSpriteKey, TplSprite>,
     pub(super) papers: HashMap<PaperKey, PaperSprite>,
     pub(super) paper_strips: HashMap<StripKey, StripSprite>,
+    pub(super) block_subs: HashMap<BlockSubKey, BlockSubSprite>,
     pub(super) lru_clock: u64,
 }
 
@@ -173,6 +193,7 @@ impl TemplateRenderer {
             sprites: HashMap::new(),
             papers: HashMap::new(),
             paper_strips: HashMap::new(),
+            block_subs: HashMap::new(),
             lru_clock: 0,
         }
     }
@@ -217,6 +238,7 @@ impl TemplateRenderer {
         self.sprites.clear();
         self.papers.clear();
         self.paper_strips.clear();
+        self.block_subs.clear();
     }
 
     pub(super) fn cap_ratio(

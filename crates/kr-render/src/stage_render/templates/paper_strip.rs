@@ -71,7 +71,7 @@ fn split_long_token(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn wrap_strip_lines(
+pub(super) fn wrap_strip_lines(
     fs: &mut FontSystem,
     sw: &mut SwashCache,
     renderer: &mut TemplateRenderer,
@@ -229,7 +229,7 @@ pub(super) fn note_reveal_time(plan: &TemplatePlan) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_mask_into(
+pub(super) fn paint_mask_into(
     dst: &mut [u8],
     dst_w: usize,
     dst_h: usize,
