@@ -149,7 +149,8 @@ pub(super) fn draw(
         album_palette[0]
     };
 
-    for (i, piece) in plan.pieces.iter().enumerate() {
+    // Draw earlier pieces on top so bottom romaji labels stay clear when rows tuck underneath.
+    for (i, piece) in plan.pieces.iter().enumerate().rev() {
         let t = (pos_secs - piece.word.start) as f32;
         if t < 0.0 {
             continue;

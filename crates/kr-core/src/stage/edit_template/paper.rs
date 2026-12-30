@@ -99,7 +99,7 @@ where
         let gaps: Vec<f32> = (0..row.len())
             .map(|_| {
                 if row_has_romaji {
-                    rng.range(0.08, 0.20)
+                    rng.range(0.02, 0.16)
                 } else {
                     rng.range(0.02, 0.14)
                 }
@@ -115,7 +115,7 @@ where
         let mut x = stagger_shift - total * 0.5;
         let tall = heights.iter().copied().fold(0.0_f32, f32::max);
 
-        // Overlap margin edges on non-romaji scraps; keep tiny clearance below romaji labels.
+        // Overlap margin edges on both styles, lighter when romaji sits along the bottom edge.
         if row_index > 0 {
             let mut max_safe_tuck = 0.24_f32;
             let mut check_x = x;
@@ -128,7 +128,7 @@ where
                 for (prev_rect, prev_has_romaji) in &prev_row_rects {
                     let horiz_overlap = r_right.min(prev_rect.right()) - r_left.max(prev_rect.x);
                     if horiz_overlap > 0.04 {
-                        let limit = if *prev_has_romaji { -0.24 } else { 0.18 };
+                        let limit = if *prev_has_romaji { 0.04 } else { 0.20 };
                         max_safe_tuck = max_safe_tuck.min(limit);
                     }
                 }
