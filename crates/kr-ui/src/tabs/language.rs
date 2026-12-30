@@ -233,6 +233,10 @@ impl SettingsApp {
                 }
                 card_row_sep(ui);
                 card_row(ui, tr.style, None, |ui| {
+                    if chip_button(ui, tr.bold, self.cfg.romaji.bold).clicked() {
+                        self.cfg.romaji.bold = !self.cfg.romaji.bold;
+                        changed = true;
+                    }
                     if chip_button(ui, tr.italic, self.cfg.romaji.italic).clicked() {
                         self.cfg.romaji.italic = !self.cfg.romaji.italic;
                         changed = true;
@@ -364,6 +368,10 @@ impl SettingsApp {
                 }
                 card_row_sep(ui);
                 card_row(ui, tr.style, None, |ui| {
+                    if chip_button(ui, tr.bold, self.cfg.translation.bold).clicked() {
+                        self.cfg.translation.bold = !self.cfg.translation.bold;
+                        changed = true;
+                    }
                     if chip_button(ui, tr.italic, self.cfg.translation.italic).clicked() {
                         self.cfg.translation.italic = !self.cfg.translation.italic;
                         changed = true;

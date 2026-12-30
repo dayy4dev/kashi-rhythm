@@ -35,6 +35,7 @@ pub(super) struct BlockSubSpec {
     pub(super) line_h: f32,
     pub(super) width_px: f32,
     pub(super) height_px: f32,
+    pub(super) bold: bool,
     pub(super) italic: bool,
     pub(super) rgb: [u8; 3],
     pub(super) shadow_alpha: f32,
@@ -89,6 +90,7 @@ pub(super) fn build_spec(
     text: &str,
     font: &str,
     font_px: f32,
+    bold: bool,
     italic: bool,
     max_w: f32,
     rgb: [u8; 3],
@@ -97,13 +99,18 @@ pub(super) fn build_spec(
     outline_rgb: [u8; 3],
     opacity: f32,
 ) -> Option<BlockSubSpec> {
-    let rows = wrap_strip_lines(fs, sw, renderer, text, font, font_px, italic, max_w);
+    let weight = if bold {
+        Weight::SEMIBOLD
+    } else {
+        Weight::NORMAL
+    };
+    let rows = wrap_strip_lines(fs, sw, renderer, text, font, font_px, weight, italic, max_w);
     if rows.is_empty() {
         return None;
     }
     let width_px = rows
         .iter()
-        .map(|r| renderer.measure_px_dyn(fs, sw, r, font, Weight::SEMIBOLD, italic, font_px))
+        .map(|r| renderer.measure_px_dyn(fs, sw, r, font, weight, italic, font_px))
         .fold(0.0_f32, f32::max)
         .min(max_w)
         .max(16.0);
@@ -115,6 +122,7 @@ pub(super) fn build_spec(
         line_h,
         width_px,
         height_px,
+        bold,
         italic,
         rgb,
         shadow_alpha,
@@ -184,6 +192,7 @@ pub(super) fn measure_block_subs(
                 line.romaji.trim(),
                 &cfg.font,
                 r_px,
+                cfg.romaji.bold,
                 cfg.romaji.italic,
                 max_w,
                 rgb,
@@ -233,6 +242,7 @@ pub(super) fn measure_block_subs(
             line.translation.trim(),
             &cfg.font,
             tr_px,
+            cfg.translation.bold,
             cfg.translation.italic,
             max_w,
             rgb,
@@ -347,6 +357,7 @@ pub(super) fn get_or_build_sub(
         px_q: (spec.font_px * 2.0).round() as u32,
         w_q: spec.width_px.round() as u32,
         h_q: spec.height_px.round() as u32,
+        bold: spec.bold,
         italic: spec.italic,
         fill_u32: rgb_arr_u32(spec.rgb),
         shadow_x100: (spec.shadow_alpha.clamp(0.0, 1.0) * 100.0).round() as u8,
@@ -383,7 +394,11 @@ pub(super) fn get_or_build_sub(
             line,
             font,
             fpx,
-            Weight::SEMIBOLD,
+            if spec.bold {
+                Weight::SEMIBOLD
+            } else {
+                Weight::NORMAL
+            },
             spec.italic,
             1.0,
             1.0,

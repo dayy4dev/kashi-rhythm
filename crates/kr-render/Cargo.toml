@@ -22,6 +22,7 @@ tiny-skia = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { workspace = true, features = ["dx12"], optional = true }
+windows = { workspace = true, features = ["Win32_System_Registry"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wgpu = { workspace = true, features = ["vulkan"], optional = true }

@@ -2003,6 +2003,7 @@ dependencies = [
  "raw-window-handle",
  "tiny-skia",
  "wgpu",
+ "windows 0.101.0",
 ]
 
 [[package]]

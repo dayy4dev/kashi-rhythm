@@ -89,6 +89,7 @@ impl SoftwareRenderer {
     ) -> (u32, u32, &[u8]) {
         let w = self.screen_w.max(1);
         let h = self.screen_h.max(1);
+        self.ensure_cfg_font(&cfg.font);
         self.ensure_text_fonts(track_title);
         self.ensure_text_fonts(track_artist);
         if let Some(ref cur) = stage.cur

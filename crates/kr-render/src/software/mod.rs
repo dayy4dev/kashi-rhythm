@@ -4,6 +4,7 @@ mod raster;
 mod screensaver;
 mod vinyl;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use cosmic_text::{Buffer, FontSystem, SwashCache};
@@ -13,7 +14,7 @@ use tiny_skia::{Mask, Pixmap};
 
 use crate::colors::NEUTRAL_PALETTE;
 use crate::cover::{ART_SIZE, DecodedCover, FROST_SIZE};
-use crate::fonts::{create_font_system, ensure_script_fonts};
+use crate::fonts::{create_font_system, ensure_script_fonts, ensure_user_font};
 use crate::stage_render::{StageRenderInput, StageRenderer};
 use crate::{FrameInput, LayerFrame, NotchInput};
 
@@ -122,6 +123,7 @@ pub struct SoftwareRenderer {
     notch_total_buf: Option<Buffer>,
     ss_cache: screensaver::ScreensaverCache,
     loaded_script_bits: u8,
+    loaded_user_fonts: HashSet<String>,
     frame_count: u64,
 }
 
@@ -154,6 +156,7 @@ impl SoftwareRenderer {
             notch_total_buf: None,
             ss_cache: screensaver::ScreensaverCache::default(),
             loaded_script_bits: 0,
+            loaded_user_fonts: HashSet::new(),
             frame_count: 0,
         }
     }
@@ -192,6 +195,17 @@ impl SoftwareRenderer {
         }
     }
 
+    pub(super) fn ensure_cfg_font(&mut self, family: &str) {
+        if ensure_user_font(&mut self.font_system, family, &mut self.loaded_user_fonts) {
+            self.stage_renderer.clear_cache();
+            self.swash_cache = SwashCache::new();
+            self.cached_lyrics_key = None;
+            self.cached_lyrics_base = None;
+            self.clear_notch_cache();
+            self.ss_cache.clear_text_caches();
+        }
+    }
+
     pub fn measure_block(
         &mut self,
         cfg: &Config,
@@ -199,6 +213,7 @@ impl SoftwareRenderer {
         line: &Line,
         maxw: f32,
     ) -> (f32, f32) {
+        self.ensure_cfg_font(&cfg.font);
         self.ensure_text_fonts(&line.text);
         if !line.romaji.is_empty() {
             self.ensure_text_fonts(&line.romaji);
@@ -256,6 +271,7 @@ impl SoftwareRenderer {
         overlay_alpha: f32,
         card_rect: Option<kr_core::stage::RectF>,
     ) -> Option<LayerFrame> {
+        self.ensure_cfg_font(&cfg.font);
         if let Some(ref cur) = stage.cur
             && let Some(line) = lines.get(cur.idx)
         {

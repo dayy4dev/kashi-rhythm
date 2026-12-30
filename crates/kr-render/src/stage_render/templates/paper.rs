@@ -175,6 +175,7 @@ pub(super) fn draw(
             hand_fam,
             &cfg.font,
             cfg.romaji.enabled,
+            cfg.romaji.bold,
             cfg.romaji.italic,
             cfg.romaji.opacity,
             if cfg.romaji.outline {
@@ -305,6 +306,7 @@ fn get_or_build_paper(
     family: &'static str,
     romaji_font: &str,
     romaji_enabled: bool,
+    romaji_bold: bool,
     romaji_italic: bool,
     romaji_opacity: f32,
     romaji_outline_w: f32,
@@ -336,6 +338,7 @@ fn get_or_build_paper(
         } else {
             romaji_font.to_owned()
         },
+        romaji_bold: !romaji_text.is_empty() && romaji_bold,
         romaji_italic: !romaji_text.is_empty() && romaji_italic,
         romaji_op_x100: if romaji_text.is_empty() { 0 } else { op_x100 },
         romaji_outline_w_x10: (out_w * 10.0).round() as u8,
@@ -400,7 +403,11 @@ fn get_or_build_paper(
             romaji_text,
             romaji_font,
             r_px,
-            Weight::SEMIBOLD,
+            if romaji_bold {
+                Weight::SEMIBOLD
+            } else {
+                Weight::NORMAL
+            },
             romaji_italic,
             1.0,
             1.0,
@@ -534,7 +541,7 @@ fn get_or_build_paper(
     sp
 }
 
-fn build_wave_profile(len: usize, unit_px: f32, seed: u64) -> Vec<f32> {
+pub(super) fn build_wave_profile(len: usize, unit_px: f32, seed: u64) -> Vec<f32> {
     if len == 0 {
         return Vec::new();
     }

@@ -262,6 +262,37 @@ impl SettingsApp {
             self.status = msg;
             self.status_error = err;
         }
+        #[cfg(windows)]
+        {
+            ui.add_space(18.0);
+            section_label(ui, "Startup", None);
+            group_card(ui, |ui| {
+                let mut enabled = kr_platform::windows::overlay::is_auto_start_enabled();
+                if crate::theme::card_toggle_row(
+                    ui,
+                    &mut enabled,
+                    "Run on Startup",
+                    Some("Launch Kashi Rhythm automatically when you sign in to Windows."),
+                ) {
+                    match kr_platform::windows::overlay::set_auto_start_enabled(enabled) {
+                        Ok(()) => {
+                            self.cfg.auto_start = enabled;
+                            self.mark_dirty();
+                            self.status = if enabled {
+                                "Run on Startup enabled".to_owned()
+                            } else {
+                                "Run on Startup disabled".to_owned()
+                            };
+                            self.status_error = false;
+                        }
+                        Err(err) => {
+                            self.status = err;
+                            self.status_error = true;
+                        }
+                    }
+                }
+            });
+        }
         ui.add_space(18.0);
         let mut log_refresh = false;
         let mut log_copy = false;

@@ -51,6 +51,16 @@ impl StageRenderer {
         let mut row_top = 0.0_f32;
         let ruby_on = cfg.romaji.enabled && !line.romaji_spans.is_empty();
 
+        let main_w = if cfg.font_bold {
+            Weight::BLACK
+        } else {
+            Weight::NORMAL
+        };
+        let rom_w = if cfg.romaji.bold {
+            Weight::SEMIBOLD
+        } else {
+            Weight::NORMAL
+        };
         for (r, row) in rows.iter().enumerate() {
             let x0 = match pl.align {
                 Position::Left => 0.0,
@@ -78,7 +88,7 @@ impl StageRenderer {
                     sub,
                     &cfg.font,
                     main_px,
-                    Weight::BLACK,
+                    main_w,
                     false,
                     cfg,
                     s,
@@ -92,14 +102,8 @@ impl StageRenderer {
                 );
                 let wx = x0 + w.x;
                 blit_sprite(pixmap, &sp, content_t.pre_translate(wx, base_y), eff_alpha);
-                let sub_w = Self::measure_text_width(
-                    font_system,
-                    sub,
-                    &cfg.font,
-                    main_px,
-                    Weight::BLACK,
-                    false,
-                );
+                let sub_w =
+                    Self::measure_text_width(font_system, sub, &cfg.font, main_px, main_w, false);
                 cursor = Some((wx + sub_w, base_y));
             }
             if ruby_on {
@@ -123,7 +127,7 @@ impl StageRenderer {
                             &reading,
                             &cfg.font,
                             ruby_px,
-                            Weight::SEMIBOLD,
+                            rom_w,
                             cfg.romaji.italic,
                             cfg,
                             s,
@@ -219,7 +223,11 @@ impl StageRenderer {
             &flash.text,
             &cfg.font,
             draw_px,
-            Weight::BLACK,
+            if cfg.font_bold {
+                Weight::BLACK
+            } else {
+                Weight::NORMAL
+            },
             false,
             cfg,
             cfg.scale,

@@ -101,6 +101,7 @@ fn plan_cache_distinguishes_different_text_at_same_timestamp() {
             true,
             false,
             "Segoe UI",
+            true,
             false,
         )
         .expect("plan a");
@@ -119,6 +120,7 @@ fn plan_cache_distinguishes_different_text_at_same_timestamp() {
             true,
             false,
             "Segoe UI",
+            true,
             false,
         )
         .expect("plan b");
@@ -268,6 +270,7 @@ fn paper_inline_romaji_and_translation_strip_handle_edge_cases() {
             true,
             false,
             "Lagu Sans",
+            true,
             false,
         )
         .expect("paper plan off");
@@ -287,6 +290,7 @@ fn paper_inline_romaji_and_translation_strip_handle_edge_cases() {
             true,
             true,
             "Lagu Sans",
+            true,
             false,
         )
         .expect("paper plan on");
@@ -314,6 +318,7 @@ fn paper_inline_romaji_and_translation_strip_handle_edge_cases() {
             true,
             true,
             "Lagu Sans",
+            true,
             false,
         )
         .expect("block plan");

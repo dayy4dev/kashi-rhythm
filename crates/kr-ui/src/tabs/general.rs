@@ -142,6 +142,7 @@ impl SettingsApp {
                     .selected_text(current_font)
                     .width(240.0)
                     .height(300.0)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show_ui(ui, |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.font_search)
@@ -150,6 +151,7 @@ impl SettingsApp {
                         );
                         ui.add_space(4.0);
                         let query = self.font_search.trim().to_ascii_lowercase();
+                        let mut picked: Option<String> = None;
                         egui::ScrollArea::vertical()
                             .max_height(240.0)
                             .show(ui, |ui| {
@@ -167,8 +169,7 @@ impl SettingsApp {
                                         {
                                             let selected = self.cfg.font.eq_ignore_ascii_case(font);
                                             if ui.selectable_label(selected, font).clicked() {
-                                                self.cfg.font = font.to_owned();
-                                                changed = true;
+                                                picked = Some(font.to_owned());
                                             }
                                         }
                                     }
@@ -189,8 +190,7 @@ impl SettingsApp {
                                     any = true;
                                     let selected = self.cfg.font.eq_ignore_ascii_case(font);
                                     if ui.selectable_label(selected, font).clicked() {
-                                        self.cfg.font = font.clone();
-                                        changed = true;
+                                        picked = Some(font.clone());
                                     }
                                 }
                                 if !any {
@@ -201,9 +201,22 @@ impl SettingsApp {
                                     );
                                 }
                             });
+                        if let Some(font) = picked {
+                            self.cfg.font = font;
+                            changed = true;
+                            ui.close();
+                        }
                     });
             });
             if !is_tpl {
+                card_row_sep(ui);
+                card_row(ui, "Font weight", None, |ui| {
+                    changed |= segmented_bar(
+                        ui,
+                        &mut self.cfg.font_bold,
+                        &[(false, "Regular"), (true, "Bold")],
+                    );
+                });
                 card_row_sep(ui);
                 changed |= card_slider_row_f32(
                     ui,

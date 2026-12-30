@@ -95,6 +95,7 @@ impl TemplateRenderer {
                     cfg.block_pillars,
                     cfg.romaji.enabled,
                     &cfg.font,
+                    cfg.romaji.bold,
                     cfg.romaji.italic,
                 ) {
                     items.push((e.clone(), plan, gone, false, 1.0));
@@ -133,6 +134,7 @@ impl TemplateRenderer {
                             cfg.block_pillars,
                             cfg.romaji.enabled,
                             &cfg.font,
+                            cfg.romaji.bold,
                             cfg.romaji.italic,
                         )
                     {
@@ -198,10 +200,11 @@ impl TemplateRenderer {
                         line.romaji.trim(),
                         &cfg.font,
                         r_px,
+                        cfg.romaji.bold,
                         cfg.romaji.italic,
                         max_strip_w,
-                        if is_note { 13.0 } else { 4.0 },
-                        if is_note { 8.0 } else { 2.0 },
+                        if is_note { 9.0 } else { 4.0 },
+                        if is_note { 4.5 } else { 2.0 },
                         -1.2 * tilt_mul,
                         is_note,
                         plan.seed ^ 0x524F_4D41,
@@ -214,7 +217,7 @@ impl TemplateRenderer {
                     && let Some(line) = line_ref
                     && !line.translation.trim().is_empty()
                 {
-                    let tr_px = (14.0 * s.max(0.70)).clamp(11.5, 26.0);
+                    let tr_px = (13.0 * s.max(0.70)).clamp(11.0, 24.0);
                     paper_strip::measure_strip(
                         &mut stage_renderer.template_renderer,
                         font_system,
@@ -222,10 +225,11 @@ impl TemplateRenderer {
                         line.translation.trim(),
                         &cfg.font,
                         tr_px,
+                        cfg.translation.bold,
                         cfg.translation.italic,
                         max_strip_w,
-                        if is_note { 16.0 } else { 4.0 },
-                        if is_note { 10.0 } else { 2.0 },
+                        if is_note { 10.0 } else { 4.0 },
+                        if is_note { 5.0 } else { 2.0 },
                         1.1 * tilt_mul,
                         is_note,
                         plan.seed ^ 0x5452_414E,

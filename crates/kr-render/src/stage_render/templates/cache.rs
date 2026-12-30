@@ -28,6 +28,7 @@ struct PlanKey {
     romaji_hash: u64,
     adlib_romaji_hash: u64,
     romaji_font: String,
+    romaji_bold: bool,
     romaji_italic: bool,
     idx: usize,
     template: u8,
@@ -83,6 +84,7 @@ pub(super) struct PaperKey {
     pub(super) text: String,
     pub(super) romaji: String,
     pub(super) romaji_font: String,
+    pub(super) romaji_bold: bool,
     pub(super) romaji_italic: bool,
     pub(super) romaji_op_x100: u8,
     pub(super) romaji_outline_w_x10: u8,
@@ -110,6 +112,7 @@ pub(super) struct StripKey {
     pub(super) px_q: u32,
     pub(super) w_q: u32,
     pub(super) h_q: u32,
+    pub(super) bold: bool,
     pub(super) italic: bool,
     pub(super) dark: bool,
     pub(super) is_romaji: bool,
@@ -133,6 +136,7 @@ pub(super) struct BlockSubKey {
     pub(super) px_q: u32,
     pub(super) w_q: u32,
     pub(super) h_q: u32,
+    pub(super) bold: bool,
     pub(super) italic: bool,
     pub(super) fill_u32: u32,
     pub(super) shadow_x100: u8,
@@ -411,6 +415,7 @@ impl TemplateRenderer {
         block_pillars: bool,
         paper_romaji: bool,
         romaji_font: &str,
+        romaji_bold: bool,
         romaji_italic: bool,
     ) -> Option<TemplatePlan> {
         let line = lines.get(idx)?;
@@ -454,6 +459,7 @@ impl TemplateRenderer {
             } else {
                 String::new()
             },
+            romaji_bold: use_paper_romaji && romaji_bold,
             romaji_italic: use_paper_romaji && romaji_italic,
             idx,
             template: match template {
@@ -534,7 +540,11 @@ impl TemplateRenderer {
                             swash_cache,
                             text,
                             romaji_font,
-                            Weight::SEMIBOLD,
+                            if romaji_bold {
+                                Weight::SEMIBOLD
+                            } else {
+                                Weight::NORMAL
+                            },
                             italic,
                             1.0,
                             1.0,

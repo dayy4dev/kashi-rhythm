@@ -15,30 +15,25 @@ pub(crate) fn wrap_words_capped(
     text: &str,
     font_name: &str,
     base_px: f32,
+    weight: Weight,
     maxw: f32,
     max_rows: usize,
 ) -> (Vec<LayoutRow>, f32) {
     let limit = max_rows.max(1);
     let mut px = base_px;
     let min_px = (base_px * 0.58).max(12.0);
-    let (mut rows, _) = wrap_words(font_system, text, font_name, px, maxw);
+    let (mut rows, _) = wrap_words(font_system, text, font_name, px, weight, maxw);
     while rows.len() > limit && px > min_px {
         px = (px * 0.90).max(min_px);
-        (rows, _) = wrap_words(font_system, text, font_name, px, maxw);
+        (rows, _) = wrap_words(font_system, text, font_name, px, weight, maxw);
         if (px - min_px).abs() < 0.01 {
             break;
         }
     }
     if rows.len() > limit {
-        let space = StageRenderer::measure_text_width(
-            font_system,
-            " ",
-            font_name,
-            px,
-            Weight::BLACK,
-            false,
-        )
-        .max(px * 0.28);
+        let space =
+            StageRenderer::measure_text_width(font_system, " ", font_name, px, weight, false)
+                .max(px * 0.28);
         let overflow = rows.split_off(limit);
         let last = rows.last_mut().expect("limit >= 1");
         let mut x = if last.words.is_empty() {
@@ -63,25 +58,18 @@ pub(crate) fn wrap_words(
     text: &str,
     font_name: &str,
     px: f32,
+    weight: Weight,
     maxw: f32,
 ) -> (Vec<LayoutRow>, f32) {
-    let space =
-        StageRenderer::measure_text_width(font_system, " ", font_name, px, Weight::BLACK, false)
-            .max(px * 0.28);
+    let space = StageRenderer::measure_text_width(font_system, " ", font_name, px, weight, false)
+        .max(px * 0.28);
     let mut rows = Vec::new();
     let mut cur_words = Vec::new();
     let mut x = 0.0_f32;
     let mut cstart = 0usize;
 
     for (word_idx, word) in text.split_whitespace().enumerate() {
-        let ww = StageRenderer::measure_text_width(
-            font_system,
-            word,
-            font_name,
-            px,
-            Weight::BLACK,
-            false,
-        );
+        let ww = StageRenderer::measure_text_width(font_system, word, font_name, px, weight, false);
         if !cur_words.is_empty() && x + ww > maxw {
             rows.push(LayoutRow {
                 words: cur_words,
@@ -114,6 +102,7 @@ pub(crate) fn wrap_translation(
     text: &str,
     font_name: &str,
     px: f32,
+    weight: Weight,
     italic: bool,
     maxw: f32,
 ) -> Vec<String> {
@@ -126,14 +115,8 @@ pub(crate) fn wrap_translation(
         } else {
             format!("{cur} {word}")
         };
-        let cw = StageRenderer::measure_text_width(
-            font_system,
-            &cand,
-            font_name,
-            px,
-            Weight::SEMIBOLD,
-            italic,
-        );
+        let cw =
+            StageRenderer::measure_text_width(font_system, &cand, font_name, px, weight, italic);
         if !cur.is_empty() && cw > limit {
             out.push(cur);
             cur = word.to_owned();
@@ -198,12 +181,22 @@ pub(crate) fn place_ruby(
             if le <= ls {
                 continue;
             }
+            let main_w = if cfg.font_bold {
+                Weight::BLACK
+            } else {
+                Weight::NORMAL
+            };
+            let rom_w = if cfg.romaji.bold {
+                Weight::SEMIBOLD
+            } else {
+                Weight::NORMAL
+            };
             let x_left = StageRenderer::measure_text_width(
                 font_system,
                 prefix_chars(&w.text, ls),
                 &cfg.font,
                 main_px,
-                Weight::BLACK,
+                main_w,
                 false,
             );
             let x_right = StageRenderer::measure_text_width(
@@ -211,7 +204,7 @@ pub(crate) fn place_ruby(
                 prefix_chars(&w.text, le),
                 &cfg.font,
                 main_px,
-                Weight::BLACK,
+                main_w,
                 false,
             );
             let cx = x0 + w.x + (x_left + x_right) * 0.5;
@@ -220,7 +213,7 @@ pub(crate) fn place_ruby(
                 &sp.reading,
                 &cfg.font,
                 ruby_px,
-                Weight::SEMIBOLD,
+                rom_w,
                 cfg.romaji.italic,
             );
             let rx = (cx - rw * 0.5).max(prev_right + gap);

@@ -10,6 +10,10 @@ use super::{
     TitleDropMode, TranslationProvider, TranslationSettings, TranslationTarget,
 };
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct RawConfig {
@@ -52,6 +56,8 @@ pub(super) struct RawConfig {
     color: String,
     text_color: String,
     font: String,
+    #[serde(default = "default_true")]
+    font_bold: bool,
     style: String,
     scale: f32,
     offset: f32,
@@ -88,6 +94,8 @@ pub(super) struct RawConfig {
     romaji_scale: f32,
     romaji_gap: f32,
     romaji_opacity: f32,
+    #[serde(default = "default_true")]
+    romaji_bold: bool,
     romaji_italic: bool,
     romaji_color: String,
     romaji_shadow: bool,
@@ -97,6 +105,8 @@ pub(super) struct RawConfig {
     translation_scale: f32,
     translation_gap: f32,
     translation_opacity: f32,
+    #[serde(default = "default_true")]
+    translation_bold: bool,
     translation_italic: bool,
     translation_color: String,
     translation_shadow: bool,
@@ -203,6 +213,7 @@ impl From<&Config> for RawConfig {
             color: c.color.as_str().to_owned(),
             text_color: c.text_color.to_hex(),
             font: c.font.clone(),
+            font_bold: c.font_bold,
             style: c.style.as_str().to_owned(),
             scale: c.scale,
             offset: c.offset,
@@ -237,6 +248,7 @@ impl From<&Config> for RawConfig {
             romaji_scale: c.romaji.scale,
             romaji_gap: c.romaji.gap as f32,
             romaji_opacity: c.romaji.opacity,
+            romaji_bold: c.romaji.bold,
             romaji_italic: c.romaji.italic,
             romaji_color: c.romaji.color.to_hex(),
             romaji_shadow: c.romaji.shadow,
@@ -246,6 +258,7 @@ impl From<&Config> for RawConfig {
             translation_scale: c.translation.scale,
             translation_gap: c.translation.gap as f32,
             translation_opacity: c.translation.opacity,
+            translation_bold: c.translation.bold,
             translation_italic: c.translation.italic,
             translation_color: c.translation.color.to_hex(),
             translation_shadow: c.translation.shadow,
@@ -369,6 +382,7 @@ impl From<RawConfig> for Config {
             color: ColorMode::from_code(&r.color),
             text_color: RgbColor::parse_hex(&r.text_color).unwrap_or(RgbColor::WHITE),
             font: r.font,
+            font_bold: r.font_bold,
             style: AnimationStyle::from_code(&r.style),
             scale: if r.scale.is_finite() { r.scale } else { 1.0 },
             offset: if r.offset.is_finite() { r.offset } else { 0.0 },
@@ -427,6 +441,7 @@ impl From<RawConfig> for Config {
                 scale: r.romaji_scale,
                 gap: r.romaji_gap.round() as i32,
                 opacity: r.romaji_opacity,
+                bold: r.romaji_bold,
                 italic: r.romaji_italic,
                 color: RgbColor::parse_hex(&r.romaji_color).unwrap_or(RgbColor::WHITE),
                 shadow: r.romaji_shadow,
@@ -448,6 +463,7 @@ impl From<RawConfig> for Config {
                 scale: r.translation_scale,
                 gap: r.translation_gap.round() as i32,
                 opacity: r.translation_opacity,
+                bold: r.translation_bold,
                 italic: r.translation_italic,
                 color: RgbColor::parse_hex(&r.translation_color).unwrap_or(RgbColor::WHITE),
                 shadow: r.translation_shadow,

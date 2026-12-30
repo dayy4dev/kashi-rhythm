@@ -14,10 +14,27 @@ use kr_core::lyrics::offsets::{
 use kr_core::lyrics::providers::{LyricCandidate, LyricsClient, has_word_timings};
 
 use crate::theme::{
-    CONTROL_RADIUS, accent_button, accent_button_sm, border_subtle, form_row, ghost_button_sm,
-    offset_value_editor, pill_tag, section_card_with_desc, surface_elevated, text_muted,
-    text_primary, text_secondary, themed_slider_f32,
+    CONTROL_RADIUS, accent_button, border_subtle, form_row, ghost_button_sm, offset_value_editor,
+    pill_tag, section_card_with_desc, surface_elevated, text_muted, text_primary, text_secondary,
+    themed_slider_f32,
 };
+
+fn persist_track_offset(
+    data_dir: &Path,
+    title: &str,
+    artist: &str,
+    value: f32,
+    ok_msg: String,
+    err_prefix: &str,
+) -> (String, bool) {
+    match set_track_offset(data_dir, title, artist, value) {
+        Ok(()) => {
+            let _ = send_reload_signal(data_dir);
+            (ok_msg, false)
+        }
+        Err(err) => (format!("{err_prefix}: {err}"), true),
+    }
+}
 
 enum SearchMessage {
     Results(Vec<LyricCandidate>),
@@ -61,13 +78,11 @@ impl LyricsToolsState {
                 self.sync_info = None;
             } else {
                 self.offset_value = get_track_offset(data_dir, title, artist);
-                if self.query.trim().is_empty() {
-                    self.query = if artist.trim().is_empty() {
-                        title.trim().to_owned()
-                    } else {
-                        format!("{} {}", title.trim(), artist.trim())
-                    };
-                }
+                self.query = if artist.trim().is_empty() {
+                    title.trim().to_owned()
+                } else {
+                    format!("{} {}", title.trim(), artist.trim())
+                };
             }
         }
         if !title.trim().is_empty()
@@ -339,28 +354,25 @@ pub(crate) fn render_lyrics_tools(
                         2,
                     );
                     if was_reset {
-                        match set_track_offset(data_dir, title, artist, 0.0) {
-                            Ok(()) => {
-                                let _ = send_reload_signal(data_dir);
-                                feedback = Some(("Track offset cleared".to_owned(), false));
-                            }
-                            Err(err) => {
-                                feedback = Some((format!("Failed to clear offset: {err}"), true));
-                            }
-                        }
+                        feedback = Some(persist_track_offset(
+                            data_dir,
+                            title,
+                            artist,
+                            0.0,
+                            "Track offset cleared".to_owned(),
+                            "Failed to clear offset",
+                        ));
                     } else if slider_resp.drag_stopped() || ed_changed {
                         let next = (state.offset_value * 100.0).round() / 100.0;
                         state.offset_value = next;
-                        match set_track_offset(data_dir, title, artist, next) {
-                            Ok(()) => {
-                                let _ = send_reload_signal(data_dir);
-                                feedback =
-                                    Some((format!("Saved track offset ({next:+.2} s)"), false));
-                            }
-                            Err(err) => {
-                                feedback = Some((format!("Failed to save offset: {err}"), true));
-                            }
-                        }
+                        feedback = Some(persist_track_offset(
+                            data_dir,
+                            title,
+                            artist,
+                            next,
+                            format!("Saved track offset ({next:+.2} s)"),
+                            "Failed to save offset",
+                        ));
                     }
                 });
             });
@@ -401,18 +413,14 @@ pub(crate) fn render_lyrics_tools(
                         let target =
                             (diff as f32).clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
                         state.offset_value = target;
-                        match set_track_offset(data_dir, title, artist, target) {
-                            Ok(()) => {
-                                let _ = send_reload_signal(data_dir);
-                                feedback = Some((
-                                    format!("Applied suggested offset ({target:+.2} s)"),
-                                    false,
-                                ));
-                            }
-                            Err(err) => {
-                                feedback = Some((format!("Failed to save offset: {err}"), true));
-                            }
-                        }
+                        feedback = Some(persist_track_offset(
+                            data_dir,
+                            title,
+                            artist,
+                            target,
+                            format!("Applied suggested offset ({target:+.2} s)"),
+                            "Failed to save offset",
+                        ));
                     }
                 });
                 ui.add_space(6.0);
@@ -435,20 +443,6 @@ pub(crate) fn render_lyrics_tools(
             }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                if accent_button_sm(ui, "Save Offset").clicked() {
-                    match set_track_offset(data_dir, title, artist, state.offset_value) {
-                        Ok(()) => {
-                            let _ = send_reload_signal(data_dir);
-                            feedback = Some((
-                                format!("Saved track offset ({:+.2} s)", state.offset_value),
-                                false,
-                            ));
-                        }
-                        Err(err) => {
-                            feedback = Some((format!("Failed to save offset: {err}"), true));
-                        }
-                    }
-                }
                 for (lbl, delta) in [
                     ("Too early (-0.5s)", -0.5_f32),
                     ("Too late (+0.5s)", 0.5_f32),
@@ -458,16 +452,14 @@ pub(crate) fn render_lyrics_tools(
                             .clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
                         let next = (next * 100.0).round() / 100.0;
                         state.offset_value = next;
-                        match set_track_offset(data_dir, title, artist, next) {
-                            Ok(()) => {
-                                let _ = send_reload_signal(data_dir);
-                                feedback =
-                                    Some((format!("Track offset updated ({next:+.2} s)"), false));
-                            }
-                            Err(err) => {
-                                feedback = Some((format!("Failed to save offset: {err}"), true));
-                            }
-                        }
+                        feedback = Some(persist_track_offset(
+                            data_dir,
+                            title,
+                            artist,
+                            next,
+                            format!("Track offset updated ({next:+.2} s)"),
+                            "Failed to save offset",
+                        ));
                     }
                 }
             });
@@ -521,18 +513,14 @@ pub(crate) fn render_lyrics_tools(
                             (raw_off as f32).clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
                         let rounded = (clamped * 100.0).round() / 100.0;
                         state.offset_value = rounded;
-                        match set_track_offset(data_dir, title, artist, rounded) {
-                            Ok(()) => {
-                                let _ = send_reload_signal(data_dir);
-                                feedback = Some((
-                                    format!("Synced to \"{preview}\" ({rounded:+.2} s)"),
-                                    false,
-                                ));
-                            }
-                            Err(err) => {
-                                feedback = Some((format!("Failed to save offset: {err}"), true));
-                            }
-                        }
+                        feedback = Some(persist_track_offset(
+                            data_dir,
+                            title,
+                            artist,
+                            rounded,
+                            format!("Synced to \"{preview}\" ({rounded:+.2} s)"),
+                            "Failed to save offset",
+                        ));
                     }
                 });
             }

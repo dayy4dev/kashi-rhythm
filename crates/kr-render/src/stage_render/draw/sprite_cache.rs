@@ -135,7 +135,10 @@ impl StageRenderer {
             outline_on: out_on && out_w >= 0.3,
             outline_w_x10: (out_w * 10.0).round() as u32,
             outline_col: rgb_arr_u32(out_rgb),
-            depth_on: cfg.depth.enabled && cfg.depth.layers > 0 && weight == Weight::BLACK,
+            depth_on: cfg.depth.enabled
+                && cfg.depth.layers > 0
+                && outline_override.is_none()
+                && (weight == Weight::BLACK || (!cfg.font_bold && weight == Weight::NORMAL)),
             depth_layers: cfg.depth.layers,
             depth_dx: cfg.depth.offset_x,
             depth_dy: cfg.depth.offset_y,

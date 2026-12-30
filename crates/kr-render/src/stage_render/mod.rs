@@ -171,11 +171,22 @@ impl StageRenderer {
         maxw: f32,
     ) -> (f32, f32) {
         let base_main_px = (34.0 * scale).max(11.0);
+        let main_w = if cfg.font_bold {
+            Weight::BLACK
+        } else {
+            Weight::NORMAL
+        };
+        let tr_w = if cfg.translation.bold {
+            Weight::SEMIBOLD
+        } else {
+            Weight::NORMAL
+        };
         let (rows, main_px) = wrap_words_capped(
             font_system,
             &line.text,
             &cfg.font,
             base_main_px,
+            main_w,
             maxw,
             MAX_LYRIC_ROWS,
         );
@@ -215,6 +226,7 @@ impl StageRenderer {
                 &line.translation,
                 &cfg.font,
                 tr_px,
+                tr_w,
                 cfg.translation.italic,
                 maxw,
             );
@@ -224,7 +236,7 @@ impl StageRenderer {
                     t,
                     &cfg.font,
                     tr_px,
-                    Weight::SEMIBOLD,
+                    tr_w,
                     cfg.translation.italic,
                 ));
             }
