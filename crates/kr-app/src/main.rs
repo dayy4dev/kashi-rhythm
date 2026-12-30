@@ -267,6 +267,8 @@ fn main() {
     let mut cur_scale = init_scale;
     let mut overlay_visible = true;
     let mut needs_redraw = true;
+    let mut prev_stage_animating = false;
+    let mut prev_alpha_fading = false;
     let mut prev_notch_visible = false;
     let mut settings_child: Option<Child> = None;
     let mut last_notch_draw_secs = -1.0_f64;
@@ -629,6 +631,8 @@ fn main() {
             * (1.0 - (-dt * if want_lyrics { 8.0 } else { 4.0 }).exp());
         let alpha_fading = (target_alpha - overlay_alpha).abs() > 0.002
             || (overlay_alpha - alpha_prev).abs() > 0.001;
+        let alpha_settled = prev_alpha_fading && !alpha_fading;
+        prev_alpha_fading = alpha_fading;
         let stage_animating = if demo_storage.is_some() {
             now_secs < 1.5 || stage.toast_active(now_secs)
         } else {
@@ -640,6 +644,8 @@ fn main() {
                         || (cfg.screensaver.bg_mode == kr_core::config::ScreensaverBgMode::Vinyl
                             && playing)))
         };
+        let stage_settled = prev_stage_animating && !stage_animating;
+        prev_stage_animating = stage_animating;
         let notch_state_changed = notch_visible != prev_notch_visible;
         prev_notch_visible = notch_visible;
         let notch_elapsed = card_since.map_or(0.0, |t0| (now_secs - t0).max(0.0));
@@ -652,7 +658,8 @@ fn main() {
         let notch_due = notch_visible
             && ((playing && now_secs - last_notch_draw_secs >= notch_interval)
                 || notch_prog_sec != last_notch_prog_sec);
-        let redraw_lyrics = needs_redraw || stage_animating || alpha_fading;
+        let redraw_lyrics =
+            needs_redraw || stage_animating || stage_settled || alpha_fading || alpha_settled;
         let redraw_notch = needs_redraw || notch_state_changed || notch_due;
 
         #[cfg(feature = "software-render")]

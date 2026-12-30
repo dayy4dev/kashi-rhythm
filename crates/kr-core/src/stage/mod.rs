@@ -136,11 +136,15 @@ impl Stage {
         if let Some(end) = line.end_secs {
             return end;
         }
-        let nxt = lines
-            .get(idx + 1)
-            .map_or(line.time_secs + 6.0, |l| l.time_secs);
-        if nxt - line.time_secs > 12.0 {
-            let est = (line.text.chars().count() as f64 * 0.08).clamp(3.5, 6.0);
+        let next = lines.get(idx + 1);
+        let nxt = next.map_or(line.time_secs + 6.0, |l| l.time_secs);
+        let max_hold = if next.is_some_and(|l| l.text.is_empty()) {
+            20.0
+        } else {
+            18.0
+        };
+        if nxt - line.time_secs > max_hold {
+            let est = (line.text.chars().count() as f64 * 0.12).clamp(4.5, 9.0);
             line.time_secs + est
         } else {
             nxt
@@ -226,6 +230,27 @@ mod tests {
         ];
         assert_eq!(Stage::done_fade(&instrumental, 0, 181.5), 1.0);
         assert_eq!(Stage::done_fade(&instrumental, 0, 186.0), 0.0);
+
+        // Slow line-synced lines stay visible until the next lyric or interlude marker.
+        let slow_interlude = vec![
+            Line::new(104.67, "Dina istimewa iki, tomoku langgeng tresna abadi!"),
+            Line::new(117.41, ""),
+        ];
+        assert_eq!(Stage::done_fade(&slow_interlude, 0, 116.5), 1.0);
+        assert_eq!(Stage::done_fade(&slow_interlude, 0, 118.0), 0.0);
+
+        let slow_verse = vec![
+            Line::new(
+                24.08,
+                "Aku ngarep isine panthonganmu wis tak siapi, kadonggo slirah",
+            ),
+            Line::new(40.15, "Next slow line"),
+        ];
+        assert_eq!(Stage::done_fade(&slow_verse, 0, 39.5), 1.0);
+        assert_eq!(Stage::done_fade(&slow_verse, 0, 41.0), 0.0);
+
+        let huge_empty_gap = vec![Line::new(100.0, "Short line"), Line::new(140.0, "")];
+        assert_eq!(Stage::done_fade(&huge_empty_gap, 0, 106.0), 0.0);
     }
 
     #[test]
