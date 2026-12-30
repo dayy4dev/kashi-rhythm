@@ -125,8 +125,8 @@ pub(crate) struct SettingsApp {
     pub(crate) updates: updates::UpdatesState,
     pub(crate) uninstall: uninstall::UninstallState,
     pub(crate) now_playing: now_playing::NowPlayingCard,
-    notch_preview: preview::LiveNotchPreview,
-    text_fx_preview: preview::LiveTextFxPreview,
+    notch_preview: Option<preview::LiveNotchPreview>,
+    text_fx_preview: Option<preview::LiveTextFxPreview>,
     pub(crate) fx_stage_bg: u8,
     pub(crate) confirm_action: Option<ConfirmAction>,
     pub(crate) tab: Tab,
@@ -160,10 +160,10 @@ impl SettingsApp {
         let presets_path = data_dir.join("presets.json");
         let presets = PresetStore::load(&presets_path);
         let platform = kr_platform::current_platform();
-        let has_saved_theme = std::fs::read_to_string(&cfg_path)
-            .ok()
+        let (mut cfg, raw_cfg_text) = Config::load_from_path_raw(&cfg_path);
+        let has_saved_theme = raw_cfg_text
+            .as_deref()
             .is_some_and(|text| text.contains("\"settings_dark\""));
-        let mut cfg = Config::load_from_path(&cfg_path);
         if !cfg.translation.llm_api_key.trim().is_empty()
             && platform
                 .set_secret(
@@ -217,8 +217,8 @@ impl SettingsApp {
             updates,
             uninstall: uninstall::UninstallState::default(),
             now_playing,
-            notch_preview: preview::LiveNotchPreview::new(),
-            text_fx_preview: preview::LiveTextFxPreview::new(),
+            notch_preview: None,
+            text_fx_preview: None,
             fx_stage_bg: 0,
             confirm_action: None,
             tab: initial_tab.and_then(Tab::from_arg).unwrap_or(Tab::General),

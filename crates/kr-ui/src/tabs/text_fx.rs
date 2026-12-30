@@ -73,7 +73,7 @@ impl SettingsApp {
                 kr_core::config::EditTemplate::Original => "Original",
             };
             let msg = format!(
-                "{tpl_name} is active. Text FX applies only to Classic and Typewriter; adjust Block and Editorial shadow and outline in General."
+                "{tpl_name} is active. Text FX applies only to Classic, Typewriter, and Original; adjust Block and Editorial shadow and outline in General."
             );
             let (grad_kind, msg_col) = if self.cfg.settings_dark {
                 (
@@ -167,13 +167,16 @@ impl SettingsApp {
             (None, title.to_owned(), None)
         };
 
-        let fx_tex = self.text_fx_preview.render(
-            ui.ctx(),
-            &self.cfg,
-            &sample_line,
-            self.now_playing.cover_bytes.as_deref(),
-            self.now_playing.cover_rev,
-        );
+        let fx_tex = self
+            .text_fx_preview
+            .get_or_insert_with(crate::preview::LiveTextFxPreview::new)
+            .render(
+                ui.ctx(),
+                &self.cfg,
+                &sample_line,
+                self.now_playing.cover_bytes.as_deref(),
+                self.now_playing.cover_rev,
+            );
         let cover_wash = load_ss_cover_wash(
             ui.ctx(),
             self.now_playing.cover_bytes.as_deref(),

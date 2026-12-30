@@ -24,17 +24,20 @@ impl SettingsApp {
             .unwrap_or("Play music to preview real track");
 
         // Render the exact real Notch via `kr_render::SoftwareRenderer`.
-        let notch_frame = self.notch_preview.render(
-            ui.ctx(),
-            &self.cfg,
-            title,
-            artist,
-            self.now_playing.cover_bytes.as_deref(),
-            self.now_playing.cover_rev,
-            self.now_playing.position_secs,
-            self.now_playing.duration_secs.max(1.0),
-            self.now_playing.playing,
-        );
+        let notch_frame = self
+            .notch_preview
+            .get_or_insert_with(crate::preview::LiveNotchPreview::new)
+            .render(
+                ui.ctx(),
+                &self.cfg,
+                title,
+                artist,
+                self.now_playing.cover_bytes.as_deref(),
+                self.now_playing.cover_rev,
+                self.now_playing.position_secs,
+                self.now_playing.duration_secs.max(1.0),
+                self.now_playing.playing,
+            );
         if self.now_playing.playing {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(80));

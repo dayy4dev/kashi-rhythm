@@ -26,12 +26,25 @@ fn status_badge_view(enabled: bool, raw_state: Option<&str>) -> (&'static str, e
 impl SettingsApp {
     pub fn render_integrations(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
-        let discord_state = self
-            .cfg
-            .discord
-            .enabled
-            .then(|| read_discord_state(&self.data_dir))
-            .flatten();
+        let discord_state = if self.cfg.discord.enabled {
+            let cache_id = egui::Id::unique("kr_discord_state_poll");
+            let cached = ui
+                .ctx()
+                .data(|d| d.get_temp::<(std::time::Instant, Option<String>)>(cache_id))
+                .filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(1));
+            match cached {
+                Some((_, s)) => s,
+                None => {
+                    let s = read_discord_state(&self.data_dir);
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(cache_id, (std::time::Instant::now(), s.clone()))
+                    });
+                    s
+                }
+            }
+        } else {
+            None
+        };
         let (status_label, status_color) =
             status_badge_view(self.cfg.discord.enabled, discord_state.as_deref());
 

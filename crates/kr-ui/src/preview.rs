@@ -12,6 +12,7 @@ pub(crate) struct LiveNotchPreview {
     last_cover_rev: u64,
     last_blur_radius: i32,
     tex: Option<TextureHandle>,
+    rgba_scratch: Vec<u8>,
     started: Instant,
 }
 
@@ -22,6 +23,7 @@ impl LiveNotchPreview {
             last_cover_rev: u64::MAX,
             last_blur_radius: i32::MIN,
             tex: None,
+            rgba_scratch: Vec::new(),
             started: Instant::now(),
         }
     }
@@ -86,7 +88,8 @@ impl LiveNotchPreview {
         }
         let ch = (h - top_y).max(1);
         // `render_stage_notch` outputs premultiplied BGRA; convert to premultiplied RGBA for egui.
-        let mut rgba = vec![0u8; w * ch * 4];
+        self.rgba_scratch.resize(w * ch * 4, 0);
+        let rgba = &mut self.rgba_scratch;
         for y in 0..ch {
             let src_row = (top_y + y) * w * 4;
             let dst_row = y * w * 4;
@@ -99,7 +102,7 @@ impl LiveNotchPreview {
                 rgba[di + 3] = layer.bgra_premul[si + 3];
             }
         }
-        let img = ColorImage::from_rgba_premultiplied([w, ch], &rgba);
+        let img = ColorImage::from_rgba_premultiplied([w, ch], rgba);
         let tex = match self.tex.as_mut() {
             Some(existing) => {
                 existing.set(img, TextureOptions::LINEAR);
@@ -122,6 +125,7 @@ pub(crate) struct LiveTextFxPreview {
     last_cover_rev: u64,
     tex: Option<TextureHandle>,
     tex_size: egui::Vec2,
+    rgba_scratch: Vec<u8>,
 }
 
 impl LiveTextFxPreview {
@@ -133,6 +137,7 @@ impl LiveTextFxPreview {
             last_cover_rev: u64::MAX,
             tex: None,
             tex_size: egui::vec2(460.0, 160.0),
+            rgba_scratch: Vec::new(),
         }
     }
 
@@ -240,7 +245,8 @@ impl LiveTextFxPreview {
             (0, h)
         };
         let ch = (y1 - y0).max(1);
-        let mut rgba = vec![0u8; w * ch * 4];
+        self.rgba_scratch.resize(w * ch * 4, 0);
+        let rgba = &mut self.rgba_scratch;
         for y in 0..ch {
             let src_row = (y0 + y) * w * 4;
             let dst_row = y * w * 4;
@@ -253,7 +259,7 @@ impl LiveTextFxPreview {
                 rgba[di + 3] = layer.bgra_premul[si + 3];
             }
         }
-        let img = ColorImage::from_rgba_premultiplied([w, ch], &rgba);
+        let img = ColorImage::from_rgba_premultiplied([w, ch], rgba);
         self.tex_size = egui::vec2(w as f32, ch as f32);
         let tex = match self.tex.as_mut() {
             Some(existing) => {

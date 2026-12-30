@@ -211,7 +211,10 @@ impl SettingsApp {
             card_row_sep(ui);
 
             card_row(ui, "Background color", None, |ui| {
-                changed |= color_row(ui, &mut self.cfg.screensaver.bg_color);
+                if color_row(ui, &mut self.cfg.screensaver.bg_color) {
+                    self.cfg.screensaver.bg_mode = ScreensaverBgMode::Solid;
+                    changed = true;
+                }
             });
             egui::Frame::new()
                 .inner_margin(egui::Margin {

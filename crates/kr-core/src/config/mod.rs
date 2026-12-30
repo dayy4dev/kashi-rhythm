@@ -273,15 +273,22 @@ impl Config {
 
     /// Loads `config.json` from `path`, returning defaults if missing or unreadable.
     pub fn load_from_path(path: &Path) -> Self {
-        let mut cfg = fs::read_to_string(path)
-            .map(|text| Self::from_json_lossy(&text))
+        Self::load_from_path_raw(path).0
+    }
+
+    /// Loads `config.json` and returns the raw file text so callers avoid a second read.
+    pub fn load_from_path_raw(path: &Path) -> (Self, Option<String>) {
+        let raw = fs::read_to_string(path).ok();
+        let mut cfg = raw
+            .as_deref()
+            .map(Self::from_json_lossy)
             .unwrap_or_default();
         if !cfg.discord_default_migrated {
             cfg.discord.enabled = true;
             cfg.discord_default_migrated = true;
             let _ = cfg.save_atomic(path);
         }
-        cfg
+        (cfg, raw)
     }
 
     /// Writes `config.json` atomically via a sibling `.tmp` file and rename.

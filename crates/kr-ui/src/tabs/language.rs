@@ -257,7 +257,7 @@ impl SettingsApp {
                         0.5..=4.0,
                         Some(0.25),
                         1.5,
-                        |v| format!("{v:.1} px"),
+                        |v| format!("{v:.2} px"),
                     );
                     card_row_sep(ui);
                     card_row(ui, "Outline color", None, |ui| {
@@ -388,7 +388,7 @@ impl SettingsApp {
                         0.5..=4.0,
                         Some(0.25),
                         1.5,
-                        |v| format!("{v:.1} px"),
+                        |v| format!("{v:.2} px"),
                     );
                     card_row_sep(ui);
                     card_row(ui, "Outline color", None, |ui| {
