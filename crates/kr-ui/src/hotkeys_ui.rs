@@ -26,7 +26,7 @@ fn hotkey_label(id: &str) -> &'static str {
     match id {
         "toggle" => "Toggle overlay",
         "mode" => "Cycle display mode",
-        "color" => "Toggle album / white color",
+        "color" => "Cycle color mode",
         "style" => "Cycle animation style",
         "earlier" => "Track offset +0.25 s (earlier)",
         "later" => "Track offset -0.25 s (later)",

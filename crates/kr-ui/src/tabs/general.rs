@@ -253,11 +253,19 @@ impl SettingsApp {
                             self.cfg.screen.clear();
                             changed = true;
                         }
+                        let mut found_screen = self.cfg.screen.is_empty();
                         for m in &self.monitors {
-                            if chip_button(ui, &m.label, self.cfg.screen == m.key).clicked() {
+                            let selected = self.cfg.screen == m.key;
+                            if selected {
+                                found_screen = true;
+                            }
+                            if chip_button(ui, &m.label, selected).clicked() {
                                 self.cfg.screen = m.key.clone();
                                 changed = true;
                             }
+                        }
+                        if !found_screen {
+                            pill_tag(ui, "Disconnected");
                         }
                     }
                 });

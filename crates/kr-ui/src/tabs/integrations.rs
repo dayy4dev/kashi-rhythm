@@ -156,7 +156,7 @@ impl SettingsApp {
                     &mut self.cfg.discord.show_song_button,
                     "Show song link button",
                     Some(
-                        "Uses direct Deezer/Apple Music links when available, or search links for Spotify and YouTube.",
+                        "Resolves direct Spotify, YouTube Music, YouTube, Deezer, and Apple Music links via Odesli when available.",
                     ),
                 );
                 card_row_sep(ui);
@@ -183,39 +183,41 @@ impl SettingsApp {
             Some("Keep Discord status hidden on selected players"),
         );
         group_card_pad(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                for &(id, label) in SITES {
-                    let hidden = self
-                        .cfg
-                        .discord
-                        .hidden_sites
-                        .iter()
-                        .any(|s| s.eq_ignore_ascii_case(id));
-                    if chip_button_hide(ui, label, hidden).clicked() {
-                        if hidden {
-                            self.cfg
-                                .discord
-                                .hidden_sites
-                                .retain(|s| !s.eq_ignore_ascii_case(id));
-                        } else {
-                            self.cfg.discord.hidden_sites.push(id.to_owned());
+            ui.add_enabled_ui(self.cfg.discord.enabled, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                    for &(id, label) in SITES {
+                        let hidden = self
+                            .cfg
+                            .discord
+                            .hidden_sites
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case(id));
+                        if chip_button_hide(ui, label, hidden).clicked() {
+                            if hidden {
+                                self.cfg
+                                    .discord
+                                    .hidden_sites
+                                    .retain(|s| !s.eq_ignore_ascii_case(id));
+                            } else {
+                                self.cfg.discord.hidden_sites.push(id.to_owned());
+                            }
+                            changed = true;
                         }
-                        changed = true;
                     }
+                });
+                if !self.cfg.discord.hidden_sites.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Hidden on {} site(s).",
+                            self.cfg.discord.hidden_sites.len()
+                        ))
+                        .size(11.5)
+                        .color(text_muted()),
+                    );
                 }
             });
-            if !self.cfg.discord.hidden_sites.is_empty() {
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Hidden on {} site(s).",
-                        self.cfg.discord.hidden_sites.len()
-                    ))
-                    .size(11.5)
-                    .color(text_muted()),
-                );
-            }
         });
 
         if changed {

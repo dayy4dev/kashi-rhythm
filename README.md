@@ -7,7 +7,7 @@
 <h3 align="center">Pure Rust desktop lyrics. Right over your music and games.</h3>
 
 <p align="center">
-  <strong>Synced word-by-word lyrics, romaji, translation, Dynamic Island notch, Vinyl Mode stage, and Discord Rich Presence.</strong>
+  <strong>Synced word-by-word lyrics, romaji, translation, Notch, Vinyl Mode stage, and Discord Rich Presence.</strong>
 </p>
 
 <p align="center">
@@ -82,7 +82,7 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
 ## How to Use
 
 1. **Launch Kashi Rhythm** using the installer shortcut or by opening `kashi-rhythm.exe`. It runs quietly in the background with no main window.
-2. **Play music** in Spotify, YouTube Music, Apple Music, or any supported media player/browser. Synced lyrics and the Dynamic Island notch appear automatically.
+2. **Play music** in Spotify, YouTube Music, Apple Music, or any supported media player/browser. Synced lyrics and the Notch appear automatically.
 3. **Open the System Tray icon**:
    - Look at the **bottom-right corner of the Windows taskbar** (click the small **`^`** arrow if hidden icons are collapsed).
    - **Left-click** the Kashi Rhythm icon to open **Settings**.
@@ -91,7 +91,7 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
    - **General**: Presets, JSON backup Export/Import, visual preview tiles for display mode (`Classic` / `Edit` / `Typewriter`) and interlude style (`Dots` / `Countdown Ring` / `Waveform` / `Spectrum` / `Spark`), **Perspective tilt** strength & rotation sliders, font selector, timing offset (`0.05s` step, click the number to type manually, click **Reset** twice within 3 seconds), and custom hotkeys with conflict warnings and 2-click reset confirmations.
    - **Text FX**: Pinned live preview stage with hero radial gradients for Text Color (`Album colors` / `White` / `Custom`), direct `#RRGGBB` hex editing in every color picker, Shadow, Glow, Outline, and **Text Depth (3D)**.
    - **Language**: App UI language (7 languages), Japanese/Korean romanization with hero gradient preview, and lyrics translation with order-preserving Google Translate plus optional context-aware LLM translation (`OpenAI`, `Gemini`, `OpenRouter`, `Anthropic`, `DeepSeek`, `Groq`, `OpenCode`, `Ollama`, or `Custom` `/v1` endpoint), searchable **Model** dropdown, **Saved models**, natural-tone prompt rules (no em/en dashes, strict line-count matching), automatic stale-language cache refresh on target switch, and instant Google preview upgraded automatically when LLM finishes.
-   - **Notch**: Dynamic Island card preview docked at the top edge with scale, blur, frost, opacity, and duration controls.
+   - **Notch**: Notch card preview docked at the top edge with scale, blur, frost, opacity, and duration controls.
    - **Screen Saver**: Dedicated full-screen lyric stage (`Ctrl+Alt+K`) featuring **Vinyl Mode** (default), Solid, Gradient, and Cover preview tiles, clean multi-line wipe without row bleed, `Spark` beat pulse, right-click controls that auto-sync with an open Settings window, and matching title bar.
    - **Sources**: Browser site filters, blocked apps, live-synced per-track timing offset (`0.05s` step) with player vs provider duration diff (**Apply**), quick nudges, **Line starts now** sync helper, cache **Re-fetch**, and manual lyrics search/paste.
    - **Integrations**: Optional **Discord Rich Presence** with cover art, progress bar, direct song links via **Odesli**, repo button, custom small icon URL, and per-site hiding.
@@ -106,7 +106,7 @@ Get the latest Windows x64 version from [GitHub Releases](https://github.com/day
 - **Multiple lyric sources**: NetEase, LRCLIB, LiriQo, and local `.lrc` / embedded lyric files.
 - **Interlude visuals**: Choose between `Dots`, `Countdown Ring`, `Waveform`, `Spectrum`, and `Spark` during instrumental breaks (see [Interlude Styles](#interlude-styles) above). Outro countdown rings track the real song duration and fall back to an indeterminate arc if duration is unknown.
 - **Romanization & translation** for Japanese (`IPADIC`), Korean (`ko-dic`), and context-aware multi-language lyric translation (order-preserving Google Translate plus optional multi-mode LLM API with **Windows Credential Manager** key storage and natural-tone output without em/en dashes).
-- **Dynamic Island Notch** tinted from the active album cover with an audio-reactive waveform.
+- **Notch** tinted from the active album cover with an audio-reactive waveform.
 - **Screen Saver (`Kashi Rhythm Stage`)** with **Vinyl Mode** (spinning disc with cover art, pause inertia, smooth scrolling, clean multi-line karaoke wipe, and blurred inactive lines), plus Solid, Gradient, and blurred Cover modes.
 - **Discord Rich Presence** *(optional)* with progress bar, cover art, direct song links for Spotify / YouTube Music / YouTube via Odesli, repo button, and per-site hiding.
 

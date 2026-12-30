@@ -106,7 +106,7 @@ pub enum StageGradKind {
 
 #[derive(Clone)]
 struct CachedStageGrad {
-    key: (u32, u32, u8),
+    key: (u32, u32, u8, u32),
     tex: egui::TextureHandle,
 }
 
@@ -131,7 +131,9 @@ pub fn paint_stage_gradient(ui: &egui::Ui, rect: Rect, radius: f32, kind: StageG
         StageGradKind::HeroLight => 1u8,
         StageGradKind::Notch => 2u8,
     };
-    let key = (acc_key, acc2_key, kind_id);
+    let aspect = (rect.width() / rect.height().max(1.0)).clamp(1.2, 6.0);
+    let aspect_q = (aspect * 20.0).round() as u32;
+    let key = (acc_key, acc2_key, kind_id, aspect_q);
     let cache_id = egui::Id::unique(("kr_stage_grad_tex", kind_id));
 
     let tex = if let Some(existing) = ui.ctx().data(|d| d.get_temp::<CachedStageGrad>(cache_id))
@@ -141,7 +143,6 @@ pub fn paint_stage_gradient(ui: &egui::Ui, rect: Rect, radius: f32, kind: StageG
     } else {
         let w = 96usize;
         let h = 48usize;
-        let aspect = (rect.width() / rect.height().max(1.0)).clamp(1.2, 6.0);
         let mut pixels = vec![0u8; w * h * 4];
         for y in 0..h {
             let v = (y as f32 + 0.5) / h as f32;
