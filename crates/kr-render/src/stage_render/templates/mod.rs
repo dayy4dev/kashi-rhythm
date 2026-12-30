@@ -195,7 +195,6 @@ impl TemplateRenderer {
                 let line_opt = input.lines.get(cur.idx);
                 if line_opt.is_some_and(|l| l.text.is_empty()) {
                     if items.is_empty() && input.stage.particles.is_empty() {
-                        // Fast path when no previous line or particles remain on screen.
                         return render_interlude_only(
                             font_system,
                             swash_cache,
@@ -233,8 +232,7 @@ impl TemplateRenderer {
             return None;
         }
 
-        // Place templates down to a clean safe margin using projected tilted/zoomed bounds,
-        // and expand the offscreen LayerFrame union generously so entrances never hit a clip box.
+        // Expand LayerFrame union so entrances never clip against the surface edge.
         let safe_pad = bounds::SAFE_PAD;
         let mut clamped_centers = Vec::with_capacity(items.len());
         let mut sub_pads = Vec::with_capacity(items.len());
@@ -291,7 +289,6 @@ impl TemplateRenderer {
             };
             clamped_centers.push((cx, cy));
             if template == EditTemplate::Block && !plan.pieces.is_empty() {
-                // Tight dirty bounds covering only active words + live animation overshoot.
                 let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
                 let (cam_x, cam_y, raw_u) =
                     block::sample_block_camera(plan, &starts, input.pos_secs, cfg.block_camera);

@@ -79,7 +79,6 @@ pub fn capture_rect(rect: WindowRect) -> Result<(u32, u32, Vec<u8>), String> {
             return Err("BitBlt / GetDIBits failed".to_owned());
         }
 
-        // Convert BGRA -> opaque RGBA.
         for px in buf.chunks_exact_mut(4) {
             px.swap(0, 2);
             px[3] = 255;

@@ -158,7 +158,6 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
                     );
                 }
                 DisplayMode::Edit => {
-                    // Alternating left/right stacked bars with subtle 2D perspective tilt.
                     draw_tilted_bar(lx, lx + inner_w * 0.44, cy - 12.5, 5.0, 4.0, -3.5, dim);
                     draw_tilted_bar(
                         lx + inner_w * 0.06,
@@ -186,7 +185,6 @@ pub(crate) fn display_mode_tiles(ui: &mut egui::Ui, current: &mut DisplayMode) -
                         3.5,
                         bright,
                     );
-                    // Crisp vertical typing caret right after the revealed text.
                     let caret_x = lx + typed_w + 4.5;
                     p.rect_filled(
                         Rect::from_min_size(Pos2::new(caret_x, cy - 6.0), Vec2::new(2.2, 15.0)),

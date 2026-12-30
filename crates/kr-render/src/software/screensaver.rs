@@ -619,7 +619,6 @@ fn build_traffic_lights_bgra(
         }
     };
 
-    // Yellow: Minimize
     draw_circle(&mut pm, min_x, [0xFE, 0xBC, 0x2E], [0xD8, 0x9E, 0x24]);
     if hover_button == 1 {
         let mut pb = PathBuilder::new();
@@ -637,7 +636,6 @@ fn build_traffic_lights_bgra(
         }
     }
 
-    // Green: Maximize / Restore
     draw_circle(&mut pm, max_x, [0x28, 0xC8, 0x40], [0x1A, 0xAB, 0x29]);
     if hover_button == 2 {
         let d = 2.6 * scale;
@@ -689,7 +687,6 @@ fn build_traffic_lights_bgra(
         }
     }
 
-    // Red: Close
     draw_circle(&mut pm, close_x, [0xFF, 0x5F, 0x57], [0xE0, 0x44, 0x3E]);
     if hover_button == 3 {
         let d = 2.5 * scale;

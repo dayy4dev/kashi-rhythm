@@ -257,7 +257,6 @@ impl SettingsApp {
                         );
                     }
 
-                    // Keep full track title on its own line with background mode switcher right below it.
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(&meta_label).size(11.5).color(meta_col),

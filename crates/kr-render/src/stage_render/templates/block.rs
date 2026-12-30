@@ -235,7 +235,7 @@ pub(super) fn draw(
         }
     }
 
-    // Kashi Rhythm signature: subtle 8-point Kashi star flash on punch landings and beats.
+    // Subtle 8-point star flash on punch landings and beats.
     if let Some((sx, sy, psz, k)) = star_spot {
         let star_base = if cfg.block_color == BlockColorMode::White || cfg.color == ColorMode::White
         {

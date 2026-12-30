@@ -301,7 +301,6 @@ pub fn draw_nav_icon(painter: &Painter, center: Pos2, idx: u8, color: Color32) {
         Rect::from_min_size(Pos2::new(center.x + dx, center.y + dy), egui::vec2(w, h))
     };
     match idx {
-        // General: layout card with two text bars
         0 => {
             painter.rect_stroke(r(-6.0, -5.0, 12.0, 10.0), 2.0, s, egui::StrokeKind::Inside);
             painter.line_segment(
@@ -319,7 +318,6 @@ pub fn draw_nav_icon(painter: &Painter, center: Pos2, idx: u8, color: Color32) {
                 s,
             );
         }
-        // Text FX: crisp T glyph
         1 => {
             painter.line_segment(
                 [
@@ -343,7 +341,6 @@ pub fn draw_nav_icon(painter: &Painter, center: Pos2, idx: u8, color: Color32) {
                 s,
             );
         }
-        // Language: globe ring + crosshair lines
         2 => {
             painter.circle_stroke(center, 5.5, s);
             painter.line_segment(
@@ -361,17 +358,14 @@ pub fn draw_nav_icon(painter: &Painter, center: Pos2, idx: u8, color: Color32) {
                 s,
             );
         }
-        // Notch: monitor outline + top island notch pill
         3 => {
             painter.rect_stroke(r(-6.0, -4.5, 12.0, 9.0), 2.5, s, egui::StrokeKind::Inside);
             painter.rect_filled(r(-2.8, -4.5, 5.6, 2.8), 1.0, color);
         }
-        // Screen Saver: vinyl ring + center dot
         4 => {
             painter.circle_stroke(center, 5.5, s);
             painter.circle_stroke(center, 1.9, s);
         }
-        // Sources: three staggered horizontal lines
         5 => {
             painter.line_segment(
                 [
@@ -395,7 +389,6 @@ pub fn draw_nav_icon(painter: &Painter, center: Pos2, idx: u8, color: Color32) {
                 s,
             );
         }
-        // Integrations: two linked rounded nodes
         6 => {
             painter.rect_stroke(r(-5.8, -5.5, 4.8, 4.8), 1.4, s, egui::StrokeKind::Inside);
             painter.rect_stroke(r(1.0, 0.7, 4.8, 4.8), 1.4, s, egui::StrokeKind::Inside);
@@ -414,12 +407,10 @@ pub fn draw_nav_icon(painter: &Painter, center: Pos2, idx: u8, color: Color32) {
                 s,
             );
         }
-        // Game Zones: frame with HUD corner box
         7 => {
             painter.rect_stroke(r(-6.0, -4.8, 12.0, 9.6), 1.8, s, egui::StrokeKind::Inside);
             painter.rect_stroke(r(-4.0, -0.2, 4.2, 3.2), 0.8, s, egui::StrokeKind::Inside);
         }
-        // Updates & Logs: download arrow + base bar
         _ => {
             painter.line_segment(
                 [

@@ -53,7 +53,6 @@ impl Renderer for WgpuRenderer {
                 label: Some("kr-frame-encoder"),
             });
 
-        // Always start from a fully transparent swapchain image.
         {
             let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("kr-clear-swapchain"),

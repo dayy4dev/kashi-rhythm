@@ -63,7 +63,6 @@ pub(super) fn draw(
         album_palette[0]
     };
 
-    // Draw magazine framing hairlines and minimalist corner brackets.
     let bx0 = plan.bounds.x - 0.45;
     let by0 = plan.bounds.y - 0.42;
     let bx1 = plan.bounds.right() + 0.45;
@@ -86,7 +85,6 @@ pub(super) fn draw(
     };
 
     if cfg.editorial_rules {
-        // Top-left and bottom-right geometric brackets echoing Japanese lyric print marks.
         let mut b_pb = PathBuilder::new();
         b_pb.move_to(bx0, by0 + arm);
         b_pb.line_to(bx0, by0);
@@ -98,7 +96,6 @@ pub(super) fn draw(
             pixmap.stroke_path(&path, &rule_paint(rule_a, accent), &st, cam, None);
         }
 
-        // Subtle hairline top rule drawn progressively from the alignment edge.
         let span = (bx1 - bx0) * 0.56 * frame_in;
         let (rx0, rx1) = match align {
             Position::Left => (bx0 + arm + 0.22, bx0 + arm + 0.22 + span),
@@ -128,7 +125,6 @@ pub(super) fn draw(
                     None,
                 );
             }
-            // Small Kashi star mark anchored cleanly at the hairline endpoint.
             let mut s_pb = PathBuilder::new();
             let star_r = (0.14 + 0.06 * beat) * frame_in;
             push_kashi_star(&mut s_pb, rx1 + 0.14, by0, star_r, age * 0.35);
@@ -153,7 +149,6 @@ pub(super) fn draw(
         cfg.editorial_outline_color.b,
     ];
     if cfg.editorial_numbers {
-        // Small editorial track index number (e.g. "01", "02") tucked above the line.
         let num_text = format!("{:02}", plan.line_num.min(99));
         let num_cap_r = renderer.cap_ratio(font_system, swash_cache, ed_sans, Weight::BOLD, false);
         let num_px = (0.42 * unit / num_cap_r).clamp(12.0, 64.0);

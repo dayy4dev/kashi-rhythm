@@ -507,7 +507,6 @@ impl StageRenderer {
             });
         }
 
-        // Toast only path when no lyrics are active.
         if toast_on {
             let tr = compute_toast_rect(
                 font_system,

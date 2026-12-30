@@ -77,7 +77,6 @@ pub(crate) fn edit_template_tiles(
                     tilted(lx + iw * 0.46, lx + iw, cy + 12.0, 3.5, 4.5, 2.8, dim);
                 }
                 EditTemplate::Block => {
-                    // Light header bar, thick growing poster bars, vertical pillar, and Kashi star.
                     p.rect_filled(
                         Rect::from_min_size(
                             Pos2::new(lx + 4.0, cy - 18.0),
@@ -94,7 +93,6 @@ pub(crate) fn edit_template_tiles(
                         1.6,
                         bright,
                     );
-                    // Sliced accent strip peeking slightly right.
                     p.rect_filled(
                         Rect::from_min_size(
                             Pos2::new(lx + 8.0, cy + 1.5),
@@ -111,7 +109,6 @@ pub(crate) fn edit_template_tiles(
                         1.6,
                         acc,
                     );
-                    // Vertical pillar block on the right edge.
                     p.rect_filled(
                         Rect::from_min_size(
                             Pos2::new(lx + iw * 0.73, cy - 11.0),
@@ -153,7 +150,6 @@ pub(crate) fn edit_template_tiles(
                     scrap(Pos2::new(cx - 18.0, cy - 10.5), 34.0, 14.5, -0.14);
                     scrap(Pos2::new(cx + 17.0, cy - 2.0), 38.0, 15.5, 0.12);
                     scrap(Pos2::new(cx - 4.0, cy + 12.5), 32.0, 13.5, -0.07);
-                    // Washi tape accent strip across top-left scrap.
                     let tape_col = Color32::from_rgba_unmultiplied(acc.r(), acc.g(), acc.b(), 190);
                     let tape_pts = vec![
                         Pos2::new(cx - 32.0, cy - 19.5),
@@ -183,7 +179,6 @@ pub(crate) fn edit_template_tiles(
                         Stroke::new(1.0, dim),
                     );
                     draw_kashi_star(p, x1 - 8.0, y0, 3.0, 0.0, acc, None);
-                    // Contrasting sans lead bar + taller slanted serif accent bar.
                     p.rect_filled(
                         Rect::from_min_size(
                             Pos2::new(x0 + 8.0, cy - 10.0),

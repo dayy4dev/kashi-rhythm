@@ -378,10 +378,8 @@ mod tests {
             other => panic!("expected Hit, got {other:?}"),
         }
 
-        // Duration mismatch invalidates hit.
         assert_eq!(cache_load(&dir, "Song", "Artist", 240.0), CacheLookup::Miss);
 
-        // Missing entry is cached negatively.
         cache_save(&dir, "Unknown", "Artist", 180.0, None, true, "").expect("save missing");
         assert_eq!(
             cache_load(&dir, "Unknown", "Artist", 180.0),

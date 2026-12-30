@@ -603,7 +603,6 @@ impl SoftwareRenderer {
             }
         }
 
-        // Convert tiny-skia premultiplied RGBA -> Win32 premultiplied BGRA in place.
         let mut bgra = pixmap.take();
         rgba_to_bgra_in_place(&mut bgra);
         LayerFrame {

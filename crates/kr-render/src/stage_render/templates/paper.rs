@@ -259,7 +259,6 @@ fn get_or_build_paper(
     let base_tint = if dark {
         [34.0_f32, 33.0, 40.0]
     } else {
-        // Warm off-white cream paper (#F5F1E9).
         [245.0_f32, 241.0, 233.0]
     };
     let mut small_rgba = vec![0u8; sw * sh * 4];
@@ -314,7 +313,7 @@ fn get_or_build_paper(
         paint_washi_tape(&mut out_pm, fpx, piece.seed, washi_rgb, dark, scrap_bounds);
     }
 
-    // Apply a subtle contrast lift directly on the native glyph mask to keep curves razor sharp.
+    // Lift glyph mask contrast to keep curves crisp.
     let ink_rgb = if dark { [244, 241, 234] } else { [22, 21, 24] };
     let data = out_pm.data_mut();
     for (i, &raw_a) in ink_mask.iter().enumerate().take(bw * bh) {
@@ -446,7 +445,7 @@ fn build_torn_paper_mask(
     (mask, norm)
 }
 
-// Kashi Rhythm signature: subtle translucent album-tinted washi tape tab anchored on the real scrap edge.
+// Translucent album-tinted washi tape anchored on the scrap edge.
 fn paint_washi_tape(
     pixmap: &mut Pixmap,
     fpx: f32,
