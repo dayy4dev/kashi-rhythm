@@ -19,7 +19,6 @@ use super::{
     TemplateRenderer, TplSprite, draw_tpl_sprite, draw_tpl_sprite_q, get_or_build_tpl_sprite,
 };
 use crate::colors::mix_rgb;
-use crate::fonts::pick_installed_family;
 
 pub(super) const CAM_LEAD: f64 = 0.10;
 pub(super) const CAM_LEN: f64 = 0.26;
@@ -113,16 +112,9 @@ pub(super) fn draw(
         .pre_concat(lin)
         .pre_translate(-cx, -cy);
 
-    let block_light = pick_installed_family(
-        font_system,
-        &["Bahnschrift", "DIN Alternate", "Barlow"],
-        "Segoe UI Variable Display",
-    );
-    let block_heavy = pick_installed_family(
-        font_system,
-        &["Impact", "Anton", "Oswald", "Arial Black"],
-        "Segoe UI Variable Display",
-    );
+    let fonts = renderer.resolved_fonts(font_system);
+    let block_light = fonts.block_light;
+    let block_heavy = fonts.block_heavy;
 
     let base_alpha = eff_alpha * (1.0 - out).powf(0.7);
     let mut star_spot: Option<(f32, f32, f32, f32)> = None;

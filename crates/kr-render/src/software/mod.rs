@@ -4,6 +4,8 @@ mod raster;
 mod screensaver;
 mod vinyl;
 
+use std::sync::Arc;
+
 use cosmic_text::{Buffer, FontSystem, SwashCache};
 use kr_core::config::{Config, RgbColor};
 use kr_core::lyrics::model::Line;
@@ -99,7 +101,7 @@ pub struct SoftwareRenderer {
     scale_factor: f32,
     font_system: FontSystem,
     swash_cache: SwashCache,
-    decoded_cover: Option<DecodedCover>,
+    decoded_cover: Option<Arc<DecodedCover>>,
     cover_pixmap: Option<Pixmap>,
     frosted_pixmap: Option<Pixmap>,
     cover_rev: u64,
@@ -284,19 +286,12 @@ impl SoftwareRenderer {
     }
 
     pub fn set_cover(&mut self, bytes: Option<&[u8]>, blur_radius: i32) {
-        let Some(raw) = bytes else {
-            self.decoded_cover = None;
-            self.cover_pixmap = None;
-            self.frosted_pixmap = None;
-            self.cover_rev = self.cover_rev.wrapping_add(1);
-            self.cached_blur_radius = -1;
-            self.accent_rgb = [0.45, 0.72, 1.0];
-            self.palette = NEUTRAL_PALETTE;
-            self.cached_lyrics_key = None;
-            self.cached_notch_bg_key = None;
-            return;
-        };
-        let Some(decoded) = DecodedCover::decode(raw) else {
+        let decoded = bytes.and_then(DecodedCover::decode).map(Arc::new);
+        self.set_decoded_cover(decoded, blur_radius);
+    }
+
+    pub fn set_decoded_cover(&mut self, decoded: Option<Arc<DecodedCover>>, blur_radius: i32) {
+        let Some(decoded) = decoded else {
             self.decoded_cover = None;
             self.cover_pixmap = None;
             self.frosted_pixmap = None;

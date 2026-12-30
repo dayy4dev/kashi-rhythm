@@ -140,6 +140,7 @@ pub(crate) fn spawn_media_worker(
                     cached_cover = None;
                     cover_retries = 0;
                     rev_bump = true;
+                    cover_rev_bump = true;
                 }
 
                 if let Ok(mut guard) = media_state_bg.lock() {
@@ -148,10 +149,9 @@ pub(crate) fn spawn_media_worker(
                     guard.sources = sources;
                     if rev_bump {
                         guard.lines = cached_lines.clone();
-                        guard.cover_bytes = cached_cover.clone();
-                        guard.cover_revision += 1;
                         guard.track_revision += 1;
-                    } else if cover_rev_bump {
+                    }
+                    if cover_rev_bump {
                         guard.cover_bytes = cached_cover.clone();
                         guard.cover_revision += 1;
                     }
@@ -164,7 +164,12 @@ pub(crate) fn spawn_media_worker(
                         job,
                     );
                 }
-                thread::sleep(Duration::from_millis(1000));
+                for _ in 0..10 {
+                    if !media_running_bg.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
             }
         })
         .ok()

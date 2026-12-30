@@ -14,6 +14,9 @@ use crate::lyrics::model::{CharTiming, Line};
 pub const CACHE_VERSION: u32 = 3;
 pub const MISSING_TTL_SECS: f64 = 7.0 * 86_400.0;
 const DURATION_TOLERANCE_SECS: f64 = 6.0;
+const MAX_CACHE_FILES: usize = 500;
+const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+const STALE_TMP_SECS: u64 = 3600;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedLine {
@@ -234,7 +237,66 @@ pub fn cache_save_meta(
     let json = serde_json::to_vec(&payload)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     let path = cache_path(cache_dir, title, artist);
-    write_atomic(&path, &json)
+    let is_new = !path.exists();
+    write_atomic(&path, &json)?;
+    if is_new {
+        cache_prune(cache_dir);
+    }
+    Ok(())
+}
+
+fn is_tmp_cache_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    name.starts_with(".tmp-") && name.ends_with(".tmp")
+}
+
+fn cache_prune(cache_dir: &Path) {
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total_bytes = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+        if is_tmp_cache_file(&path) {
+            if now
+                .duration_since(mtime)
+                .is_ok_and(|d| d.as_secs() >= STALE_TMP_SECS)
+            {
+                let _ = fs::remove_file(&path);
+            }
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) == Some("json") {
+            let len = meta.len();
+            total_bytes = total_bytes.saturating_add(len);
+            files.push((mtime, len, path));
+        }
+    }
+    if files.len() <= MAX_CACHE_FILES && total_bytes <= MAX_CACHE_BYTES {
+        return;
+    }
+    files.sort_by_key(|(mtime, _, _)| *mtime);
+    let mut count = files.len();
+    for (_, len, path) in files {
+        if count <= MAX_CACHE_FILES && total_bytes <= MAX_CACHE_BYTES {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            count = count.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(len);
+        }
+    }
 }
 
 pub fn cache_stats(cache_dir: &Path) -> (usize, u64) {
@@ -269,6 +331,8 @@ pub fn cache_clear(cache_dir: &Path) -> io::Result<usize> {
             && fs::remove_file(&path).is_ok()
         {
             removed += 1;
+        } else if is_tmp_cache_file(&path) {
+            let _ = fs::remove_file(&path);
         }
     }
     Ok(removed)
@@ -333,6 +397,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("mkdir");
         fs::write(dir.join("aaa.json"), b"{}").expect("write json");
+        fs::write(dir.join(".tmp-123-456.tmp"), b"stale").expect("write tmp");
         fs::write(dir.join("keep.txt"), b"ok").expect("write txt");
 
         let (count, bytes) = cache_stats(&dir);
@@ -342,6 +407,7 @@ mod tests {
         let removed = cache_clear(&dir).expect("clear");
         assert_eq!(removed, 1);
         assert_eq!(cache_stats(&dir), (0, 0));
+        assert!(!dir.join(".tmp-123-456.tmp").exists());
         assert!(dir.join("keep.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);

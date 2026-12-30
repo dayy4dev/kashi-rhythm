@@ -88,7 +88,7 @@ pub fn releases_page_url() -> String {
     format!("https://github.com/{GITHUB_REPO}/releases")
 }
 
-fn fallback_latest_release(agent: &ureq::Agent) -> Option<ReleaseInfo> {
+fn fallback_latest_release() -> Option<ReleaseInfo> {
     let latest_url = format!("https://github.com/{GITHUB_REPO}/releases/latest");
     let no_redirect: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
@@ -96,7 +96,6 @@ fn fallback_latest_release(agent: &ureq::Agent) -> Option<ReleaseInfo> {
         .http_status_as_error(false)
         .build()
         .into();
-    let _ = agent;
     let resp = no_redirect
         .get(&latest_url)
         .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
@@ -147,7 +146,7 @@ pub fn check_latest_release() -> UpdateStatus {
             return UpdateStatus::UpToDate(CURRENT_VERSION.to_owned());
         }
         Err(ureq::Error::StatusCode(403 | 429)) => {
-            if let Some(info) = fallback_latest_release(&agent) {
+            if let Some(info) = fallback_latest_release() {
                 return if is_newer(&info.version, CURRENT_VERSION) {
                     UpdateStatus::Available(info)
                 } else {
@@ -382,68 +381,86 @@ where
         return Err("Downloaded file exceeds size limit.".to_owned());
     }
 
-    let mut bytes = total_bytes
-        .and_then(|n| usize::try_from(n.min(MAX_DOWNLOAD_BYTES)).ok())
-        .map_or_else(Vec::new, Vec::with_capacity);
-    let mut reader = resp.body_mut().as_reader();
-    let mut buf = [0u8; 64 * 1024];
-    let mut downloaded = 0u64;
-    let mut last_report = 0u64;
-    on_progress(0, total_bytes);
-    loop {
-        let n = std::io::Read::read(&mut reader, &mut buf)
-            .map_err(|e| format!("Download read failed: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        downloaded = downloaded.saturating_add(n as u64);
-        if downloaded > MAX_DOWNLOAD_BYTES {
-            return Err("Downloaded file exceeds size limit.".to_owned());
-        }
-        bytes.extend_from_slice(&buf[..n]);
-        if downloaded.saturating_sub(last_report) >= 128 * 1024
-            || total_bytes.is_some_and(|t| downloaded >= t)
-        {
-            last_report = downloaded;
-            on_progress(downloaded, total_bytes);
-        }
-    }
-    on_progress(downloaded, total_bytes);
-    if bytes.is_empty() {
-        return Err("Downloaded file was empty.".to_owned());
-    }
-
     let raw_name = release
         .asset_name
         .as_deref()
         .unwrap_or("kashi-rhythm-update.exe");
     let file_name = sanitize_update_filename(raw_name);
-    let mut c_resp = agent
-        .get(checksum_url)
-        .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
-        .call()
-        .map_err(|e| format!("Checksum download failed: {e}"))?;
-    let mut c_bytes = Vec::new();
-    let mut c_reader = std::io::Read::take(c_resp.body_mut().as_reader(), MAX_CHECKSUM_BYTES + 1);
-    std::io::Read::read_to_end(&mut c_reader, &mut c_bytes)
-        .map_err(|e| format!("Checksum read failed: {e}"))?;
-    if c_bytes.len() as u64 > MAX_CHECKSUM_BYTES {
-        return Err("Checksum file exceeds size limit.".to_owned());
-    }
-    let sums_text =
-        String::from_utf8(c_bytes).map_err(|_| "Checksum file is not valid UTF-8.".to_owned())?;
-    let expected = parse_sha256sum(&sums_text, raw_name)
-        .or_else(|| parse_sha256sum(&sums_text, &file_name))
-        .ok_or_else(|| format!("No SHA-256 entry found for {file_name}."))?;
-    if !verify_sha256(&bytes, &expected) {
-        return Err("SHA-256 verification failed for downloaded update.".to_owned());
-    }
     let tmp_path = std::env::temp_dir().join(format!("kr-update-{file_name}"));
     let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Temp create failed: {e}"))?;
-    f.write_all(&bytes)
-        .map_err(|e| format!("Temp write failed: {e}"))?;
-    f.flush().map_err(|e| format!("Temp flush failed: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut reader = resp.body_mut().as_reader();
+    let mut buf = [0u8; 64 * 1024];
+    let mut downloaded = 0u64;
+    let mut last_report = 0u64;
+    on_progress(0, total_bytes);
+    let stream_res: Result<(), String> = (|| {
+        loop {
+            let n = std::io::Read::read(&mut reader, &mut buf)
+                .map_err(|e| format!("Download read failed: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            downloaded = downloaded.saturating_add(n as u64);
+            if downloaded > MAX_DOWNLOAD_BYTES {
+                return Err("Downloaded file exceeds size limit.".to_owned());
+            }
+            hasher.update(&buf[..n]);
+            f.write_all(&buf[..n])
+                .map_err(|e| format!("Temp write failed: {e}"))?;
+            if downloaded.saturating_sub(last_report) >= 128 * 1024
+                || total_bytes.is_some_and(|t| downloaded >= t)
+            {
+                last_report = downloaded;
+                on_progress(downloaded, total_bytes);
+            }
+        }
+        f.flush().map_err(|e| format!("Temp flush failed: {e}"))?;
+        Ok(())
+    })();
     drop(f);
+    if let Err(err) = stream_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    on_progress(downloaded, total_bytes);
+    if downloaded == 0 {
+        let _ = fs::remove_file(&tmp_path);
+        return Err("Downloaded file was empty.".to_owned());
+    }
+
+    let mut actual_hex = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        actual_hex.push_str(&format!("{byte:02x}"));
+    }
+    let verify_res: Result<(), String> = (|| {
+        let mut c_resp = agent
+            .get(checksum_url)
+            .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+            .call()
+            .map_err(|e| format!("Checksum download failed: {e}"))?;
+        let mut c_bytes = Vec::new();
+        let mut c_reader =
+            std::io::Read::take(c_resp.body_mut().as_reader(), MAX_CHECKSUM_BYTES + 1);
+        std::io::Read::read_to_end(&mut c_reader, &mut c_bytes)
+            .map_err(|e| format!("Checksum read failed: {e}"))?;
+        if c_bytes.len() as u64 > MAX_CHECKSUM_BYTES {
+            return Err("Checksum file exceeds size limit.".to_owned());
+        }
+        let sums_text = String::from_utf8(c_bytes)
+            .map_err(|_| "Checksum file is not valid UTF-8.".to_owned())?;
+        let expected = parse_sha256sum(&sums_text, raw_name)
+            .or_else(|| parse_sha256sum(&sums_text, &file_name))
+            .ok_or_else(|| format!("No SHA-256 entry found for {file_name}."))?;
+        if !actual_hex.eq_ignore_ascii_case(expected.trim()) {
+            return Err("SHA-256 verification failed for downloaded update.".to_owned());
+        }
+        Ok(())
+    })();
+    if let Err(err) = verify_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
 
     #[cfg(windows)]
     {

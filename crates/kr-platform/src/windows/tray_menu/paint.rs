@@ -163,6 +163,9 @@ pub(super) fn paint_popup(hdc: HDC, st: &PopupState) {
     let mut bits_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
     unsafe {
         let mem_dc = CreateCompatibleDC(Some(hdc));
+        if mem_dc.is_invalid() {
+            return;
+        }
         let Ok(dib) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0)
         else {
             let _ = DeleteDC(mem_dc);

@@ -8,8 +8,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey,
+    RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -38,68 +44,97 @@ const WM_TRAY_ICON: u32 = WM_APP + 1;
 const WM_FOREGROUND_EVENT: u32 = WM_APP + 2;
 const WM_USER_QUIT: u32 = WM_APP + 3;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const PERSONALIZE_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const RUN_VALUE: &str = "KashiRhythm";
 
 pub fn is_auto_start_enabled() -> bool {
-    use std::os::windows::process::CommandExt;
-    std::process::Command::new("reg")
-        .args(["query", RUN_KEY, "/v", RUN_VALUE])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .is_ok_and(|o| o.status.success())
+    let subkey = HSTRING::from(RUN_SUBKEY);
+    let name = HSTRING::from(RUN_VALUE);
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &subkey,
+            &name,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            None,
+        ) == ERROR_SUCCESS
+    }
 }
 
 /// Reads Windows app theme preference (`AppsUseLightTheme`: 0 = dark, 1 = light).
 pub fn system_prefers_dark() -> Option<bool> {
-    use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-            "/v",
-            "AppsUseLightTheme",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !out.status.success() {
+    let subkey = HSTRING::from(PERSONALIZE_SUBKEY);
+    let name = HSTRING::from("AppsUseLightTheme");
+    let mut val: u32 = 0;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &subkey,
+            &name,
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut val as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    if status != ERROR_SUCCESS {
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    if text.contains("0x0") {
-        Some(true)
-    } else if text.contains("0x1") {
-        Some(false)
-    } else {
-        None
+    match val {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
     }
 }
 
 pub fn set_auto_start_enabled(enabled: bool) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    let out = if enabled {
-        let exe = std::env::current_exe().map_err(|e| format!("Locate exe failed: {e}"))?;
+    let subkey = HSTRING::from(RUN_SUBKEY);
+    let name = HSTRING::from(RUN_VALUE);
+    let mut hkey = HKEY::default();
+    let open_status =
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &subkey, None, KEY_SET_VALUE, &mut hkey) };
+    if open_status != ERROR_SUCCESS {
+        if !enabled && open_status == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        return Err(format!("Registry open failed: {}", open_status.0));
+    }
+    let result = if enabled {
+        let exe = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(e) => {
+                unsafe {
+                    let _ = RegCloseKey(hkey);
+                }
+                return Err(format!("Locate exe failed: {e}"));
+            }
+        };
         let val = format!("\"{}\"", exe.display());
-        std::process::Command::new("reg")
-            .args([
-                "add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &val, "/f",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
+        let wide: Vec<u16> = val.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes =
+            unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
+        let st = unsafe { RegSetValueExW(hkey, &name, None, REG_SZ, Some(bytes)) };
+        if st == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(format!("Failed to update Windows startup entry: {}", st.0))
+        }
     } else {
-        std::process::Command::new("reg")
-            .args(["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
+        let st = unsafe { RegDeleteValueW(hkey, &name) };
+        if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
+            Ok(())
+        } else {
+            Err(format!("Failed to remove Windows startup entry: {}", st.0))
+        }
+    };
+    unsafe {
+        let _ = RegCloseKey(hkey);
     }
-    .map_err(|e| format!("Registry update failed: {e}"))?;
-    if out.status.success() || !enabled {
-        Ok(())
-    } else {
-        Err("Failed to update Windows startup entry".to_owned())
-    }
+    result
 }
 
 thread_local! {

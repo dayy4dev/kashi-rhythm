@@ -1,4 +1,6 @@
 use std::path::Path;
+#[cfg(feature = "software-render")]
+use std::sync::Arc;
 
 use kr_core::config::{Config, ScreensaverBgMode};
 #[cfg(feature = "software-render")]
@@ -7,6 +9,8 @@ use kr_core::stage::Stage;
 use kr_platform::{OverlayWindow, Platform, ScreensaverAction, ScreensaverWindow, WindowRect};
 #[cfg(feature = "software-render")]
 use kr_render::SoftwareRenderer;
+#[cfg(feature = "software-render")]
+use kr_render::cover::DecodedCover;
 
 pub(crate) struct ScreensaverHost {
     window: Option<Box<dyn ScreensaverWindow>>,
@@ -14,7 +18,9 @@ pub(crate) struct ScreensaverHost {
     pub(crate) stage: Stage,
     #[cfg(feature = "software-render")]
     renderer: Option<SoftwareRenderer>,
-    cover_bytes: Option<Vec<u8>>,
+    #[cfg(feature = "software-render")]
+    decoded_cover: Option<Arc<DecodedCover>>,
+    #[cfg(feature = "software-render")]
     cover_blur_radius: i32,
 }
 
@@ -28,17 +34,32 @@ impl ScreensaverHost {
             stage,
             #[cfg(feature = "software-render")]
             renderer: None,
-            cover_bytes: None,
+            #[cfg(feature = "software-render")]
+            decoded_cover: None,
+            #[cfg(feature = "software-render")]
             cover_blur_radius: 16,
         }
     }
 
-    pub(crate) fn set_cover(&mut self, bytes: Option<&[u8]>, blur_radius: i32) {
-        self.cover_bytes = bytes.map(|b| b.to_vec());
+    #[cfg(feature = "software-render")]
+    pub(crate) fn set_decoded_cover(
+        &mut self,
+        decoded: Option<Arc<DecodedCover>>,
+        blur_radius: i32,
+    ) {
+        self.decoded_cover = decoded;
         self.cover_blur_radius = blur_radius;
-        #[cfg(feature = "software-render")]
         if let Some(ref mut renderer) = self.renderer {
-            renderer.set_cover(self.cover_bytes.as_deref(), blur_radius);
+            renderer.set_decoded_cover(self.decoded_cover.clone(), blur_radius);
+        }
+    }
+
+    #[cfg_attr(feature = "software-render", allow(dead_code))]
+    pub(crate) fn set_cover(&mut self, _bytes: Option<&[u8]>, _blur_radius: i32) {
+        #[cfg(feature = "software-render")]
+        {
+            let decoded = _bytes.and_then(DecodedCover::decode).map(Arc::new);
+            self.set_decoded_cover(decoded, _blur_radius);
         }
     }
 
@@ -101,7 +122,7 @@ impl ScreensaverHost {
         #[cfg(feature = "software-render")]
         {
             let mut r = SoftwareRenderer::new(_w, _h, _sf);
-            r.set_cover(self.cover_bytes.as_deref(), self.cover_blur_radius);
+            r.set_decoded_cover(self.decoded_cover.clone(), self.cover_blur_radius);
             self.renderer = Some(r);
         }
         self.stage.reset_layout();

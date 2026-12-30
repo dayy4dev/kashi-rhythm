@@ -91,21 +91,13 @@ impl PresetStore {
             return false;
         };
         let mut current = cfg.clone();
+        stored.clamp();
+        current.clamp();
+        stored.block_album = stored.block_color == crate::config::BlockColorMode::Album;
+        current.block_album = current.block_color == crate::config::BlockColorMode::Album;
         strip_llm_connection(&mut stored);
         strip_llm_connection(&mut current);
-        let Ok(stored_json) = stored.to_json_pretty() else {
-            return false;
-        };
-        let Ok(current_json) = current.to_json_pretty() else {
-            return false;
-        };
-        let Ok(stored_val) = serde_json::from_str::<Value>(&stored_json) else {
-            return false;
-        };
-        let Ok(current_val) = serde_json::from_str::<Value>(&current_json) else {
-            return false;
-        };
-        stored_val == current_val
+        stored == current
     }
 
     pub fn find_matching(&self, cfg: &Config) -> Option<String> {

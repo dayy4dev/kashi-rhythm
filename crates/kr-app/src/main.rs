@@ -348,20 +348,45 @@ fn main() {
             let changed = guard.track_revision != local_rev;
             if guard.cover_revision != local_cover_rev {
                 local_cover_rev = guard.cover_revision;
-                renderer.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
-                screensaver.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
-                if let Some((cw, ch, rgba, primary)) = guard
-                    .cover_bytes
-                    .as_deref()
-                    .and_then(|bytes| kr_render::cover::decode_cover_thumb(bytes, 64))
+                #[cfg(feature = "software-render")]
                 {
-                    let (acc, btn, deep) = kr_render::colors::album_accent_triplet(Some(primary));
-                    overlay.set_tray_cover(Some((cw, ch, rgba)));
-                    overlay.set_tray_accent(acc, btn, deep);
-                } else {
-                    let (acc, btn, deep) = kr_render::colors::IDLE_ACCENT_TRIPLET;
-                    overlay.set_tray_cover(None);
-                    overlay.set_tray_accent(acc, btn, deep);
+                    let decoded = guard
+                        .cover_bytes
+                        .as_deref()
+                        .and_then(kr_render::cover::DecodedCover::decode)
+                        .map(Arc::new);
+                    renderer.set_decoded_cover(decoded.clone(), cfg.card.blur_radius);
+                    screensaver.set_decoded_cover(decoded.clone(), cfg.card.blur_radius);
+                    if let Some(ref d) = decoded {
+                        let (cw, ch, rgba) = d.thumbnail_64();
+                        let (acc, btn, deep) =
+                            kr_render::colors::album_accent_triplet(Some(d.palette[0]));
+                        overlay.set_tray_cover(Some((cw, ch, rgba)));
+                        overlay.set_tray_accent(acc, btn, deep);
+                    } else {
+                        let (acc, btn, deep) = kr_render::colors::IDLE_ACCENT_TRIPLET;
+                        overlay.set_tray_cover(None);
+                        overlay.set_tray_accent(acc, btn, deep);
+                    }
+                }
+                #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
+                {
+                    renderer.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
+                    screensaver.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
+                    if let Some((cw, ch, rgba, primary)) = guard
+                        .cover_bytes
+                        .as_deref()
+                        .and_then(|bytes| kr_render::cover::decode_cover_thumb(bytes, 64))
+                    {
+                        let (acc, btn, deep) =
+                            kr_render::colors::album_accent_triplet(Some(primary));
+                        overlay.set_tray_cover(Some((cw, ch, rgba)));
+                        overlay.set_tray_accent(acc, btn, deep);
+                    } else {
+                        let (acc, btn, deep) = kr_render::colors::IDLE_ACCENT_TRIPLET;
+                        overlay.set_tray_cover(None);
+                        overlay.set_tray_accent(acc, btn, deep);
+                    }
                 }
                 needs_redraw = true;
             }

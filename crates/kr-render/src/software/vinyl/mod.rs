@@ -46,6 +46,8 @@ pub(super) struct VinylCache {
     shadow_pixmap: Option<Pixmap>,
     sheen_pixmap: Option<Pixmap>,
     work_pixmap: Option<Pixmap>,
+    interlude_pixmap: Option<Pixmap>,
+    last_layout_sig: Option<(usize, u32, u32, u64)>,
     line_cache: HashMap<LineCacheKey, CachedVinylLine>,
     romaji_cache: Option<(SubTextKey, CachedVinylSub)>,
     tr_cache: Option<(SubTextKey, CachedVinylSub)>,
@@ -232,8 +234,44 @@ impl VinylCache {
         let gap_active = 34.0 * s;
         let gap_normal = 22.0 * s;
 
+        let mut sig_hash = 0xcbf2_9ce4_8422_2325_u64;
+        if let Some(first) = lines.first() {
+            for b in first
+                .text
+                .bytes()
+                .chain(first.time_secs.to_bits().to_le_bytes())
+            {
+                sig_hash = (sig_hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        if let Some(last) = lines.last() {
+            for b in last
+                .text
+                .bytes()
+                .chain(last.time_secs.to_bits().to_le_bytes())
+            {
+                sig_hash = (sig_hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        let layout_sig = (lines.len(), max_w_u32, (s * 100.0).round() as u32, sig_hash);
+        if self.last_layout_sig != Some(layout_sig) {
+            self.line_cache.clear();
+            self.last_layout_sig = Some(layout_sig);
+        }
+
         if self.line_cache.len() > LINE_CACHE_CAP {
             self.line_cache.retain(|k, _| k.idx.abs_diff(cur) <= 5);
+            while self.line_cache.len() > LINE_CACHE_CAP {
+                let Some(furthest) = self
+                    .line_cache
+                    .keys()
+                    .max_by_key(|k| k.idx.abs_diff(cur))
+                    .cloned()
+                else {
+                    break;
+                };
+                self.line_cache.remove(&furthest);
+            }
         }
 
         let active_ink_top: i32;
@@ -286,9 +324,17 @@ impl VinylCache {
             let active_half_h = ih as f32 * 0.5;
             active_ink_top = (center_y - active_half_h).round() as i32;
             active_ink_bottom = (center_y + active_half_h).round() as i32;
-            if let Some(mut ipm) = Pixmap::new(iw, ih) {
+            let needs_new = self
+                .interlude_pixmap
+                .as_ref()
+                .is_none_or(|p| p.width() != iw || p.height() != ih);
+            if needs_new {
+                self.interlude_pixmap = Pixmap::new(iw, ih);
+            }
+            if let Some(ipm) = self.interlude_pixmap.as_mut() {
+                ipm.fill(tiny_skia::Color::TRANSPARENT);
                 draw_interlude(
-                    &mut ipm,
+                    ipm,
                     Transform::from_translate(18.0 * s, ih as f32 * 0.5),
                     cfg.interlude_style,
                     Position::Left,

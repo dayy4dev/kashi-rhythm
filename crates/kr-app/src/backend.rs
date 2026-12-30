@@ -1,4 +1,7 @@
 #[cfg(feature = "software-render")]
+use std::sync::Arc;
+
+#[cfg(feature = "software-render")]
 use kr_core::config::Config;
 #[cfg(feature = "software-render")]
 use kr_core::lyrics::model::Line;
@@ -9,11 +12,11 @@ use kr_core::stage::Stage;
 use kr_platform::SoftwareLayer;
 use kr_platform::{OverlayWindow, Platform};
 #[cfg(feature = "software-render")]
-use kr_render::NotchInput;
-#[cfg(feature = "software-render")]
-use kr_render::SoftwareRenderer;
+use kr_render::cover::DecodedCover;
 #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
 use kr_render::{FrameInput, Renderer, WgpuRenderer};
+#[cfg(feature = "software-render")]
+use kr_render::{NotchInput, SoftwareRenderer};
 
 pub(crate) struct RenderBackend {
     #[cfg(feature = "software-render")]
@@ -146,6 +149,16 @@ impl RenderBackend {
         self.renderer.resize(width, height, scale);
     }
 
+    #[cfg(feature = "software-render")]
+    pub(crate) fn set_decoded_cover(
+        &mut self,
+        decoded: Option<Arc<DecodedCover>>,
+        blur_radius: i32,
+    ) {
+        self.renderer.set_decoded_cover(decoded, blur_radius);
+    }
+
+    #[cfg_attr(feature = "software-render", allow(dead_code))]
     pub(crate) fn set_cover(&mut self, bytes: Option<&[u8]>, blur_radius: i32) {
         #[cfg(feature = "software-render")]
         {

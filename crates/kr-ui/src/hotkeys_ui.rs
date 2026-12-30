@@ -18,6 +18,8 @@ pub(crate) struct HotkeysUiState {
     pub(crate) recording_id: Option<String>,
     pub(crate) error: Option<String>,
     pending_reset_all: Option<Instant>,
+    cached_conflicts: Vec<String>,
+    conflicts_checked_at: Option<Instant>,
 }
 
 fn hotkey_label(id: &str) -> &'static str {
@@ -148,7 +150,14 @@ pub(crate) fn render_hotkeys_card(
     overrides: &mut BTreeMap<String, String>,
     data_dir: &Path,
 ) -> bool {
-    let conflicts = read_hotkey_conflicts(data_dir);
+    if state
+        .conflicts_checked_at
+        .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+    {
+        state.cached_conflicts = read_hotkey_conflicts(data_dir);
+        state.conflicts_checked_at = Some(Instant::now());
+    }
+    let conflicts = &state.cached_conflicts;
     let mut changed = false;
     let defaults = default_hotkeys();
 

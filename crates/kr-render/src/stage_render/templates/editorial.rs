@@ -7,7 +7,6 @@ use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform
 use super::super::interlude::push_kashi_star;
 use super::{TemplateRenderer, draw_tpl_sprite, get_or_build_tpl_sprite};
 use crate::colors::mix_rgb;
-use crate::fonts::pick_installed_family;
 
 const EXIT_SECS: f32 = 0.42;
 
@@ -52,16 +51,9 @@ pub(super) fn draw(
         .pre_scale(unit * beat_sc, unit * beat_sc)
         .pre_translate(-plan.bounds.center_x(), -plan.bounds.center_y());
 
-    let ed_sans = pick_installed_family(
-        font_system,
-        &["Bahnschrift", "Segoe UI Variable Display"],
-        "Segoe UI Variable Display",
-    );
-    let ed_serif = pick_installed_family(
-        font_system,
-        &["Georgia", "Constantia", "Times New Roman"],
-        "Segoe UI Variable Display",
-    );
+    let fonts = renderer.resolved_fonts(font_system);
+    let ed_sans = fonts.ed_sans;
+    let ed_serif = fonts.ed_serif;
 
     let accent = if cfg.color == ColorMode::White {
         [235, 238, 246]

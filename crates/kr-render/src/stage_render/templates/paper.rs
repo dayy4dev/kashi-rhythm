@@ -10,7 +10,6 @@ use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 use super::super::helpers::{box_blur_3pass, rgb_arr_u32};
 use super::{PAPER_CACHE_CAP, PaperKey, PaperSprite, TemplateRenderer, rasterize_text_mask};
 use crate::colors::mix_rgb;
-use crate::fonts::pick_installed_family;
 
 const PAPER_DETAIL: f32 = 80.0;
 const HAND_STRETCH: f32 = 0.90;
@@ -46,11 +45,7 @@ pub(super) fn draw(
         .pre_scale(unit * beat_sc, unit * beat_sc)
         .pre_translate(-cx, -cy);
 
-    let hand_fam = pick_installed_family(
-        font_system,
-        &["Ink Free", "Segoe Print", "Comic Sans MS"],
-        "Segoe UI Variable Display",
-    );
+    let hand_fam = renderer.resolved_fonts(font_system).hand_fam;
     let washi_rgb = if cfg.color == ColorMode::Custom {
         [cfg.text_color.r, cfg.text_color.g, cfg.text_color.b]
     } else {

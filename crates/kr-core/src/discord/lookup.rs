@@ -1,5 +1,7 @@
 use std::collections::{HashMap, VecDeque};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(300);
 
 use serde_json::Value;
 
@@ -18,9 +20,9 @@ struct PlatformLinks {
 
 pub struct CoverLookup {
     agent: ureq::Agent,
-    cache: HashMap<String, Option<TrackMeta>>,
+    cache: HashMap<String, (Instant, Option<TrackMeta>)>,
     order: VecDeque<String>,
-    links_cache: HashMap<String, Option<PlatformLinks>>,
+    links_cache: HashMap<String, (Instant, Option<PlatformLinks>)>,
     links_order: VecDeque<String>,
 }
 
@@ -64,7 +66,9 @@ impl CoverLookup {
             normalize_name(&singer),
             normalize_name(album)
         );
-        if let Some(cached) = self.cache.get(&key) {
+        if let Some((at, cached)) = self.cache.get(&key)
+            && (cached.is_some() || at.elapsed() < NEGATIVE_CACHE_TTL)
+        {
             return cached.clone();
         }
         let use_jp = has_cjk(title) || has_cjk(artist) || has_cjk(album);
@@ -84,12 +88,14 @@ impl CoverLookup {
         }
         let found = best.map(|(_, m)| m);
         if self.order.len() >= COVER_CACHE_MAX
+            && !self.cache.contains_key(&key)
             && let Some(oldest) = self.order.pop_front()
         {
             self.cache.remove(&oldest);
         }
+        self.order.retain(|k| k != &key);
         self.order.push_back(key.clone());
-        self.cache.insert(key, found.clone());
+        self.cache.insert(key, (Instant::now(), found.clone()));
         found
     }
 
@@ -100,7 +106,9 @@ impl CoverLookup {
         if !source_url.starts_with("https://") {
             return;
         }
-        let resolved = if let Some(cached) = self.links_cache.get(&source_url) {
+        let resolved = if let Some((at, cached)) = self.links_cache.get(&source_url)
+            && (cached.is_some() || at.elapsed() < NEGATIVE_CACHE_TTL)
+        {
             cached.clone()
         } else {
             let api_url = format!(
@@ -128,12 +136,15 @@ impl CoverLookup {
                 .then_some(links)
             });
             if self.links_order.len() >= COVER_CACHE_MAX
+                && !self.links_cache.contains_key(&source_url)
                 && let Some(oldest) = self.links_order.pop_front()
             {
                 self.links_cache.remove(&oldest);
             }
+            self.links_order.retain(|k| k != &source_url);
             self.links_order.push_back(source_url.clone());
-            self.links_cache.insert(source_url, fetched.clone());
+            self.links_cache
+                .insert(source_url, (Instant::now(), fetched.clone()));
             fetched
         };
         if let Some(links) = resolved {

@@ -42,6 +42,39 @@ impl DecodedCover {
         })
     }
 
+    /// Returns a `64x64` RGBA thumbnail box-downsampled from the cached `192x192` cover art.
+    pub fn thumbnail_64(&self) -> (u32, u32, Vec<u8>) {
+        const OUT_SIDE: usize = 64;
+        const SRC_SIDE: usize = ART_SIZE as usize;
+        const STEP: usize = SRC_SIDE / OUT_SIDE;
+        let mut out = vec![0u8; OUT_SIDE * OUT_SIDE * 4];
+        let area = (STEP * STEP) as u32;
+        let half = area / 2;
+        for dy in 0..OUT_SIDE {
+            let sy0 = dy * STEP;
+            for dx in 0..OUT_SIDE {
+                let sx0 = dx * STEP;
+                let mut acc = [0u32; 4];
+                for oy in 0..STEP {
+                    let row = (sy0 + oy) * SRC_SIDE * 4;
+                    for ox in 0..STEP {
+                        let si = row + (sx0 + ox) * 4;
+                        acc[0] += self.art_rgba[si] as u32;
+                        acc[1] += self.art_rgba[si + 1] as u32;
+                        acc[2] += self.art_rgba[si + 2] as u32;
+                        acc[3] += self.art_rgba[si + 3] as u32;
+                    }
+                }
+                let di = (dy * OUT_SIDE + dx) * 4;
+                out[di] = ((acc[0] + half) / area) as u8;
+                out[di + 1] = ((acc[1] + half) / area) as u8;
+                out[di + 2] = ((acc[2] + half) / area) as u8;
+                out[di + 3] = ((acc[3] + half) / area) as u8;
+            }
+        }
+        (OUT_SIDE as u32, OUT_SIDE as u32, out)
+    }
+
     /// Computes a `48x48` Gaussian-blurred RGBA buffer for the frosted notch backdrop.
     pub fn frosted_rgba(&self, blur_radius: i32) -> Vec<u8> {
         let sigma = blur_radius.clamp(0, 32) as f32 / 4.0;
@@ -249,5 +282,21 @@ mod tests {
         }
         let accent = extract_accent(&rgba);
         assert!(accent[0] > accent[2] && accent[2] > accent[1]);
+    }
+
+    #[test]
+    fn thumbnail_64_box_downsamples_192_cover() {
+        let art_rgba = [12u8, 120, 210, 255].repeat((ART_SIZE * ART_SIZE) as usize);
+        let decoded = DecodedCover {
+            art_rgba,
+            small_rgba: Vec::new(),
+            accent_rgb: [0.0; 3],
+            palette: [[0; 3]; 3],
+        };
+        let (w, h, thumb) = decoded.thumbnail_64();
+        assert_eq!((w, h), (64, 64));
+        assert_eq!(thumb.len(), 64 * 64 * 4);
+        assert_eq!(&thumb[0..4], &[12, 120, 210, 255]);
+        assert_eq!(&thumb[thumb.len() - 4..], &[12, 120, 210, 255]);
     }
 }

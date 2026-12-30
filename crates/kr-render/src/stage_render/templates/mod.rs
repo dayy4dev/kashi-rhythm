@@ -107,8 +107,31 @@ struct PaperSprite {
     last_used: u64,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct TemplateFonts {
+    pub(super) block_light: &'static str,
+    pub(super) block_heavy: &'static str,
+    pub(super) hand_fam: &'static str,
+    pub(super) ed_sans: &'static str,
+    pub(super) ed_serif: &'static str,
+}
+
+impl Default for TemplateFonts {
+    fn default() -> Self {
+        Self {
+            block_light: "Segoe UI Variable Display",
+            block_heavy: "Segoe UI Variable Display",
+            hand_fam: "Segoe UI Variable Display",
+            ed_sans: "Segoe UI Variable Display",
+            ed_serif: "Segoe UI Variable Display",
+        }
+    }
+}
+
 pub(crate) struct TemplateRenderer {
     loaded_font_bits: u8,
+    fonts_bits: Option<u8>,
+    fonts: TemplateFonts,
     plans: HashMap<PlanKey, TemplatePlan>,
     em_widths: HashMap<EmKey, f32>,
     cap_ratios: HashMap<(&'static str, u16, bool), f32>,
@@ -127,6 +150,8 @@ impl TemplateRenderer {
     pub(crate) fn new() -> Self {
         Self {
             loaded_font_bits: 0,
+            fonts_bits: None,
+            fonts: TemplateFonts::default(),
             plans: HashMap::new(),
             em_widths: HashMap::new(),
             cap_ratios: HashMap::new(),
@@ -134,6 +159,40 @@ impl TemplateRenderer {
             papers: HashMap::new(),
             lru_clock: 0,
         }
+    }
+
+    pub(super) fn resolved_fonts(&mut self, font_system: &mut FontSystem) -> TemplateFonts {
+        if self.fonts_bits != Some(self.loaded_font_bits) {
+            self.fonts = TemplateFonts {
+                block_light: pick_installed_family(
+                    font_system,
+                    &["Bahnschrift", "DIN Alternate", "Barlow"],
+                    "Segoe UI Variable Display",
+                ),
+                block_heavy: pick_installed_family(
+                    font_system,
+                    &["Impact", "Anton", "Oswald", "Arial Black"],
+                    "Segoe UI Variable Display",
+                ),
+                hand_fam: pick_installed_family(
+                    font_system,
+                    &["Ink Free", "Segoe Print", "Comic Sans MS"],
+                    "Segoe UI Variable Display",
+                ),
+                ed_sans: pick_installed_family(
+                    font_system,
+                    &["Bahnschrift", "Segoe UI Variable Display"],
+                    "Segoe UI Variable Display",
+                ),
+                ed_serif: pick_installed_family(
+                    font_system,
+                    &["Georgia", "Constantia", "Times New Roman"],
+                    "Segoe UI Variable Display",
+                ),
+            };
+            self.fonts_bits = Some(self.loaded_font_bits);
+        }
+        self.fonts
     }
 
     pub(crate) fn clear_cache(&mut self) {
@@ -284,31 +343,12 @@ impl TemplateRenderer {
             return Some(hit.clone());
         }
 
-        let block_light = pick_installed_family(
-            font_system,
-            &["Bahnschrift", "DIN Alternate", "Barlow"],
-            "Segoe UI Variable Display",
-        );
-        let block_heavy = pick_installed_family(
-            font_system,
-            &["Impact", "Anton", "Oswald", "Arial Black"],
-            "Segoe UI Variable Display",
-        );
-        let hand_fam = pick_installed_family(
-            font_system,
-            &["Ink Free", "Segoe Print", "Comic Sans MS"],
-            "Segoe UI Variable Display",
-        );
-        let ed_sans = pick_installed_family(
-            font_system,
-            &["Bahnschrift", "Segoe UI Variable Display"],
-            "Segoe UI Variable Display",
-        );
-        let ed_serif = pick_installed_family(
-            font_system,
-            &["Georgia", "Constantia", "Times New Roman"],
-            "Segoe UI Variable Display",
-        );
+        let fonts = self.resolved_fonts(font_system);
+        let block_light = fonts.block_light;
+        let block_heavy = fonts.block_heavy;
+        let hand_fam = fonts.hand_fam;
+        let ed_sans = fonts.ed_sans;
+        let ed_serif = fonts.ed_serif;
 
         let plan = plan_template(
             template,

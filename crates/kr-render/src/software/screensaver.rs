@@ -46,6 +46,7 @@ pub(super) struct ScreensaverCache {
     title_key: Option<TitleBarCacheKey>,
     title_text_img: Option<(i32, i32, u32, u32, Vec<u8>)>,
     lights_img: Option<(u32, u32, Vec<u8>)>,
+    lyric_cfg: Option<Config>,
     vinyl: VinylCache,
 }
 
@@ -167,14 +168,29 @@ impl SoftwareRenderer {
             (0, 0)
         };
 
-        let ss_cfg = if (cfg.screensaver.font_scale - cfg.scale).abs() > 0.001 {
-            let mut copy = cfg.clone();
-            copy.scale = cfg.screensaver.font_scale;
-            Some(copy)
+        let mut ss_cfg_taken = if (cfg.screensaver.font_scale - cfg.scale).abs() > 0.001 {
+            let mut slot = self.ss_cache.lyric_cfg.take();
+            let needs_update = match slot.as_mut() {
+                Some(cached) => {
+                    let prev_scale = cached.scale;
+                    cached.scale = cfg.scale;
+                    let same = *cached == *cfg;
+                    cached.scale = prev_scale;
+                    !same
+                }
+                None => true,
+            };
+            if needs_update {
+                let mut copy = cfg.clone();
+                copy.scale = cfg.screensaver.font_scale;
+                slot = Some(copy);
+            }
+            slot
         } else {
+            self.ss_cache.lyric_cfg = None;
             None
         };
-        let lyric_cfg = ss_cfg.as_ref().unwrap_or(cfg);
+        let lyric_cfg = ss_cfg_taken.as_ref().unwrap_or(cfg);
 
         let want_idx = stage.line_to_show(lines, pos_secs);
         let cur_idx = stage.cur.as_ref().map(|e| e.idx);
@@ -247,6 +263,9 @@ impl SoftwareRenderer {
                 frame.y + drift_y,
                 frame.global_alpha,
             );
+        }
+        if ss_cfg_taken.is_some() {
+            self.ss_cache.lyric_cfg = ss_cfg_taken.take();
         }
 
         let scale = self.scale_factor.max(1.0);
