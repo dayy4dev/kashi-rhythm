@@ -35,6 +35,7 @@ pub struct Config {
     pub paper_washi: bool,
     pub paper_dark: bool,
     pub paper_tilt: f32,
+    pub paper_translation_style: PaperTranslationStyle,
     pub editorial_scale: f32,
     pub editorial_accent: bool,
     pub editorial_rules: bool,
@@ -114,6 +115,7 @@ impl Default for Config {
             paper_washi: true,
             paper_dark: false,
             paper_tilt: 1.0,
+            paper_translation_style: PaperTranslationStyle::Note,
             editorial_scale: 1.0,
             editorial_accent: true,
             editorial_rules: true,
@@ -458,6 +460,7 @@ mod tests {
             paper_washi: false,
             paper_dark: true,
             paper_tilt: 2.2,
+            paper_translation_style: PaperTranslationStyle::Clean,
             editorial_scale: 2.5,
             editorial_accent: false,
             editorial_rules: false,
@@ -505,6 +508,10 @@ mod tests {
         assert!(!reparsed.paper_washi);
         assert!(reparsed.paper_dark);
         assert_eq!(reparsed.paper_tilt, 1.5);
+        assert_eq!(
+            reparsed.paper_translation_style,
+            PaperTranslationStyle::Clean
+        );
         assert_eq!(reparsed.editorial_scale, 1.6);
         assert!(!reparsed.editorial_accent);
         assert!(!reparsed.editorial_rules);
@@ -522,6 +529,7 @@ mod tests {
         assert!((legacy.block_shadow - 0.32).abs() < 0.001);
         assert_eq!(legacy.block_outline, 0.0);
         assert_eq!(legacy.paper_tilt, 1.0);
+        assert_eq!(legacy.paper_translation_style, PaperTranslationStyle::Note);
         assert!(legacy.editorial_accent && legacy.editorial_rules && legacy.editorial_numbers);
     }
 

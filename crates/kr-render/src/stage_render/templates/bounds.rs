@@ -107,8 +107,8 @@ pub(super) fn worst_case_extents(
             (e.0 + pad_x, e.1 + pad_y, e.2 + star_pad, e.3 + pad_y)
         }
         EditTemplate::Paper => {
-            let hw = plan.bounds.w * plan.unit * 0.5 * 1.10 * beat_mul + 18.0;
-            let hh = plan.bounds.h * plan.unit * 0.5 * 1.10 * beat_mul + 18.0;
+            let hw = plan.bounds.w * plan.unit * 0.5 * 1.05 * beat_mul + 10.0;
+            let hh = plan.bounds.h * plan.unit * 0.5 * 1.05 * beat_mul + 10.0;
             (hw, hh, hw, hh)
         }
         EditTemplate::Editorial => {

@@ -1,4 +1,6 @@
-use kr_core::config::{BlockCameraFeel, BlockColorMode, Config, EditTemplate};
+use kr_core::config::{
+    BlockCameraFeel, BlockColorMode, Config, EditTemplate, PaperTranslationStyle,
+};
 
 use crate::theme::{
     card_row, card_row_sep, card_slider_row_f32, card_toggle_row, color_row, group_card,
@@ -227,6 +229,26 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
             ) {
                 cfg.paper_tilt = (tilt_pct / 100.0).clamp(0.0, 1.5);
                 changed = true;
+            }
+            if cfg.translation.enabled {
+                card_row_sep(ui);
+                card_row(
+                    ui,
+                    "Translation style",
+                    Some(
+                        "Torn Note matches the cutouts and fades in mid-line; Plain Text stays minimal.",
+                    ),
+                    |ui| {
+                        changed |= segmented_bar(
+                            ui,
+                            &mut cfg.paper_translation_style,
+                            &[
+                                (PaperTranslationStyle::Note, "Torn Note"),
+                                (PaperTranslationStyle::Clean, "Plain Text"),
+                            ],
+                        );
+                    },
+                );
             }
         }
         EditTemplate::Editorial => {

@@ -2,20 +2,20 @@ use std::sync::Arc;
 
 use cosmic_text::{FontSystem, SwashCache, Weight};
 use kr_core::animation::{clamp01, ease_out_cubic};
-use kr_core::config::{ColorMode, Config};
-use tiny_skia::{FillRule, FilterQuality, Paint, Pixmap, PixmapPaint, Stroke, Transform};
+use kr_core::config::{ColorMode, Config, PaperTranslationStyle};
+use kr_core::stage::edit_template::TemplatePlan;
+use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
-use super::super::helpers::{rgb_arr_u32, round_rect_path};
+use super::super::helpers::rgb_arr_u32;
 use super::bounds::SAFE_PAD;
-use super::paper::mask_ink_bbox;
+use super::paper::{mask_ink_bbox, synthesize_torn_paper};
 use super::raster::rasterize_text_mask;
 use super::{STRIP_CACHE_CAP, StripKey, StripSprite, TemplateRenderer};
 use crate::colors::mix_rgb;
 
 const MAX_STRIP_ROWS: usize = 3;
-const SHADOW_DX: f32 = 2.0;
-const SHADOW_DY: f32 = 3.0;
-const SHADOW_PAD: f32 = 4.0;
+const SHADOW_PAD: f32 = 10.0;
+const NOTE_DETAIL: f32 = 64.0;
 
 #[derive(Debug, Clone)]
 pub(super) struct StripSpec {
@@ -28,16 +28,16 @@ pub(super) struct StripSpec {
     pub(super) angle_deg: f32,
     pub(super) rot_hw: f32,
     pub(super) rot_hh: f32,
+    pub(super) is_note: bool,
+    pub(super) seed: u64,
 }
 
-fn rotated_half_extents(w: f32, h: f32, angle_deg: f32) -> (f32, f32) {
+fn rotated_half_extents(w: f32, h: f32, angle_deg: f32, is_note: bool) -> (f32, f32) {
     let rad = angle_deg.to_radians();
     let c = rad.cos().abs();
     let s = rad.sin().abs();
-    (
-        (w * c + h * s) * 0.5 + SHADOW_PAD,
-        (w * s + h * c) * 0.5 + SHADOW_PAD,
-    )
+    let extra = if is_note { 8.0 } else { 3.0 };
+    ((w * c + h * s) * 0.5 + extra, (w * s + h * c) * 0.5 + extra)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -153,6 +153,8 @@ pub(super) fn measure_strip(
     pad_x: f32,
     pad_y: f32,
     angle_deg: f32,
+    is_note: bool,
+    seed: u64,
 ) -> Option<StripSpec> {
     let min_w = (font_px * 3.0 + pad_x * 2.0).max(56.0);
     let clamped_max = max_strip_w.max(min_w);
@@ -168,7 +170,8 @@ pub(super) fn measure_strip(
     let strip_w = (widest + pad_x * 2.0).min(clamped_max).max(min_w);
     let line_h = (font_px * 1.28).ceil();
     let strip_h = pad_y * 2.0 + rows.len() as f32 * line_h;
-    let (rot_hw, rot_hh) = rotated_half_extents(strip_w, strip_h, angle_deg);
+    let eff_angle = if is_note { angle_deg } else { 0.0 };
+    let (rot_hw, rot_hh) = rotated_half_extents(strip_w, strip_h, eff_angle, is_note);
     Some(StripSpec {
         rows,
         font_px,
@@ -176,9 +179,11 @@ pub(super) fn measure_strip(
         line_h,
         strip_w,
         strip_h,
-        angle_deg,
+        angle_deg: eff_angle,
         rot_hw,
         rot_hh,
+        is_note,
+        seed,
     })
 }
 
@@ -206,6 +211,65 @@ pub(super) fn clamp_strip_center(
     (x, y)
 }
 
+/// Computes when the translation note should begin pasting in so it never pops up under word #1.
+pub(super) fn note_reveal_time(plan: &TemplatePlan) -> f64 {
+    let first = plan.pieces.first().map_or(0.0, |p| p.word.start);
+    let main_count = plan.pieces.iter().filter(|p| !p.word.is_adlib).count();
+    if main_count <= 2 {
+        return first;
+    }
+    let mid_idx = (main_count - 1) / 2;
+    let mid_start = plan
+        .pieces
+        .iter()
+        .filter(|p| !p.word.is_adlib)
+        .nth(mid_idx)
+        .map_or(first, |p| p.word.start);
+    mid_start.min(first + 0.55)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_mask_into(
+    dst: &mut [u8],
+    dst_w: usize,
+    dst_h: usize,
+    mask: &[u8],
+    mw: usize,
+    bbox: (usize, usize, usize, usize),
+    dst_x0: isize,
+    dst_y0: isize,
+    rgb: [u8; 3],
+    op_mul: f32,
+    gamma: f32,
+) {
+    let (sx0, sy0, sx1, sy1) = bbox;
+    for sy in sy0..sy1 {
+        let dy = dst_y0 + (sy - sy0) as isize;
+        if dy < 0 || dy >= dst_h as isize {
+            continue;
+        }
+        let s_row = sy * mw;
+        let d_row = dy as usize * dst_w;
+        for sx in sx0..sx1 {
+            let dx = dst_x0 + (sx - sx0) as isize;
+            if dx < 0 || dx >= dst_w as isize {
+                continue;
+            }
+            let raw_a = mask[s_row + sx];
+            if raw_a == 0 {
+                continue;
+            }
+            let a = ((raw_a as f32 / 255.0).powf(gamma) * op_mul).clamp(0.0, 1.0);
+            let inv = 1.0 - a;
+            let idx = (d_row + dx as usize) * 4;
+            dst[idx] = (rgb[0] as f32 * a + dst[idx] as f32 * inv).round() as u8;
+            dst[idx + 1] = (rgb[1] as f32 * a + dst[idx + 1] as f32 * inv).round() as u8;
+            dst[idx + 2] = (rgb[2] as f32 * a + dst[idx + 2] as f32 * inv).round() as u8;
+            dst[idx + 3] = (255.0 * a + dst[idx + 3] as f32 * inv).round() as u8;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn get_or_build_strip(
     renderer: &mut TemplateRenderer,
@@ -229,6 +293,7 @@ fn get_or_build_strip(
         italic,
         dark,
         is_romaji,
+        is_note: spec.is_note,
         washi_rgb: rgb_arr_u32(washi_rgb),
         op_x100: (ink_opacity.clamp(0.0, 1.0) * 100.0).round() as u8,
     };
@@ -237,90 +302,13 @@ fn get_or_build_strip(
         return hit.clone();
     }
 
-    let bw = (spec.strip_w.ceil() + SHADOW_PAD * 2.0 + 2.0).max(8.0) as u32;
-    let bh = (spec.strip_h.ceil() + SHADOW_PAD * 2.0 + 2.0).max(8.0) as u32;
-    let mut pm = Pixmap::new(bw, bh).expect("valid strip pixmap");
-    let sx = SHADOW_PAD;
-    let sy = SHADOW_PAD;
-    let corner = 2.5_f32;
-
-    if let Some(shadow_path) = round_rect_path(
-        sx + SHADOW_DX,
-        sy + SHADOW_DY,
-        spec.strip_w,
-        spec.strip_h,
-        corner,
-    ) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Default::default()
-        };
-        paint.set_color_rgba8(0, 0, 0, if dark { 88 } else { 68 });
-        pm.fill_path(
-            &shadow_path,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-    }
-
-    if let Some(card_path) = round_rect_path(sx, sy, spec.strip_w, spec.strip_h, corner) {
-        let mut fill = Paint {
-            anti_alias: true,
-            ..Default::default()
-        };
-        if dark {
-            fill.set_color_rgba8(36, 35, 42, 240);
-        } else {
-            fill.set_color_rgba8(245, 241, 233, 244);
-        }
-        pm.fill_path(
-            &card_path,
-            &fill,
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-        let mut border = Paint {
-            anti_alias: true,
-            ..Default::default()
-        };
-        if dark {
-            border.set_color_rgba8(255, 255, 255, 48);
-        } else {
-            border.set_color_rgba8(208, 198, 184, 158);
-        }
-        pm.stroke_path(
-            &card_path,
-            &border,
-            &Stroke {
-                width: 1.0,
-                ..Default::default()
-            },
-            Transform::identity(),
-            None,
-        );
-    }
-
-    let ink_rgb = if dark {
-        if is_romaji {
-            mix_rgb(washi_rgb, [242, 238, 232], 0.58)
-        } else {
-            [242, 238, 232]
-        }
-    } else if is_romaji {
-        [84, 72, 66]
-    } else {
-        [26, 25, 29]
-    };
-    let ink_mul = (0.42 + 0.58 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let edge_pad = if spec.is_note { SHADOW_PAD } else { 4.0 };
+    let bw = (spec.strip_w.ceil() + edge_pad * 2.0 + 2.0).max(8.0) as usize;
+    let bh = (spec.strip_h.ceil() + edge_pad * 2.0 + 2.0).max(8.0) as usize;
     let pad = (spec.font_px * 0.25).ceil().max(4.0);
-    let pm_w = pm.width() as usize;
-    let pm_h = pm.height() as usize;
-    let data = pm.data_mut();
 
-    for (ri, line) in spec.rows.iter().enumerate() {
+    let mut rendered = Vec::with_capacity(spec.rows.len());
+    for line in &spec.rows {
         let (mask, mw, mh, _, _) = rasterize_text_mask(
             fs,
             sw,
@@ -333,38 +321,89 @@ fn get_or_build_strip(
             1.0,
             pad,
         );
-        let Some((min_x, min_y, max_x, max_y)) = mask_ink_bbox(&mask, mw, mh) else {
-            continue;
-        };
-        let iw = max_x - min_x;
-        let ih = max_y - min_y;
-        let row_cx = sx + spec.strip_w * 0.5;
-        let row_cy = sy + spec.pad_y + (ri as f32 + 0.5) * spec.line_h;
-        let dst_x0 = (row_cx - iw as f32 * 0.5).round() as isize;
-        let dst_y0 = (row_cy - ih as f32 * 0.5).round() as isize;
-        for ly in 0..ih {
-            let py = dst_y0 + ly as isize;
-            if py < 0 || py >= pm_h as isize {
-                continue;
-            }
-            for lx in 0..iw {
-                let px = dst_x0 + lx as isize;
-                if px < 0 || px >= pm_w as isize {
-                    continue;
-                }
-                let raw_a = mask[(min_y + ly) * mw + (min_x + lx)];
-                if raw_a == 0 {
-                    continue;
-                }
-                let a = ((raw_a as f32 / 255.0).powf(0.88) * ink_mul).clamp(0.0, 1.0);
-                let inv = 1.0 - a;
-                let idx = (py as usize * pm_w + px as usize) * 4;
-                data[idx] = (ink_rgb[0] as f32 * a + data[idx] as f32 * inv).round() as u8;
-                data[idx + 1] = (ink_rgb[1] as f32 * a + data[idx + 1] as f32 * inv).round() as u8;
-                data[idx + 2] = (ink_rgb[2] as f32 * a + data[idx + 2] as f32 * inv).round() as u8;
-                data[idx + 3] = (255.0 * a + data[idx + 3] as f32 * inv).round() as u8;
+        if let Some(bb) = mask_ink_bbox(&mask, mw, mh) {
+            rendered.push((mask, mw, bb));
+        }
+    }
+
+    let mut pm = if spec.is_note {
+        let mut union = vec![0u8; bw * bh];
+        let small_unit = (spec.strip_h * 0.82).clamp(28.0, NOTE_DETAIL);
+        let sw_m = ((bw as f32 * small_unit / spec.strip_h.max(1.0)).ceil() as usize)
+            .clamp(32, bw.max(32));
+        let sh_m = ((bh as f32 * small_unit / spec.strip_h.max(1.0)).ceil() as usize)
+            .clamp(16, bh.max(16));
+        let pad_x_px = ((0.125 * small_unit) * bw as f32 / sw_m as f32).ceil() as usize;
+        let pad_y_px = ((0.105 * small_unit) * bh as f32 / sh_m as f32).ceil() as usize;
+        let x0 = (edge_pad as usize + pad_x_px.min(10)).min(bw / 2);
+        let x1 = ((edge_pad + spec.strip_w).ceil() as usize)
+            .saturating_sub(pad_x_px.min(10))
+            .clamp(x0 + 1, bw);
+        let y0 = (edge_pad as usize + pad_y_px.min(8)).min(bh / 2);
+        let y1 = ((edge_pad + spec.strip_h).ceil() as usize)
+            .saturating_sub(pad_y_px.min(8))
+            .clamp(y0 + 1, bh);
+        for y in y0..y1 {
+            let row = y * bw;
+            for x in x0..x1 {
+                union[row + x] = 255;
             }
         }
+        let (note_pm, _) =
+            synthesize_torn_paper(&union, bw, bh, sw_m, sh_m, small_unit, spec.seed, dark);
+        note_pm
+    } else {
+        Pixmap::new(bw as u32, bh as u32).expect("valid clean text pixmap")
+    };
+
+    let ink_rgb = if spec.is_note {
+        if dark {
+            if is_romaji {
+                mix_rgb(washi_rgb, [242, 238, 232], 0.58)
+            } else {
+                [242, 238, 232]
+            }
+        } else if is_romaji {
+            [84, 72, 66]
+        } else {
+            [24, 23, 27]
+        }
+    } else if is_romaji {
+        mix_rgb(washi_rgb, [248, 245, 240], 0.55)
+    } else {
+        [248, 245, 240]
+    };
+    let ink_mul = if spec.is_note {
+        (0.42 + 0.58 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+    } else {
+        (0.50 + 0.50 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+    };
+    let data = pm.data_mut();
+    for (ri, (mask, mw, bb)) in rendered.iter().enumerate() {
+        let iw = bb.2 - bb.0;
+        let ih = bb.3 - bb.1;
+        let row_cx = edge_pad + spec.strip_w * 0.5;
+        let row_cy = edge_pad + spec.pad_y + (ri as f32 + 0.5) * spec.line_h;
+        let dx0 = (row_cx - iw as f32 * 0.5).round() as isize;
+        let dy0 = (row_cy - ih as f32 * 0.5).round() as isize;
+        if !spec.is_note {
+            paint_mask_into(
+                data,
+                bw,
+                bh,
+                mask,
+                *mw,
+                *bb,
+                dx0 + 1,
+                dy0 + 1,
+                [0, 0, 0],
+                0.68,
+                1.0,
+            );
+        }
+        paint_mask_into(
+            data, bw, bh, mask, *mw, *bb, dx0, dy0, ink_rgb, ink_mul, 0.86,
+        );
     }
 
     let sp = StripSprite {
@@ -396,7 +435,8 @@ pub(super) fn draw_paper_strip(
     cfg: &Config,
     album_palette: [[u8; 3]; 3],
     is_romaji: bool,
-    age: f32,
+    pos_secs: f64,
+    reveal_at: f64,
     gone: f64,
     eff_alpha: f32,
 ) {
@@ -408,7 +448,15 @@ pub(super) fn draw_paper_strip(
     if setting_op <= 0.01 {
         return;
     }
-    let in_k = ease_out_cubic(clamp01((age + 0.05) / 0.24));
+    let dt = (pos_secs - reveal_at) as f32;
+    if spec.is_note && dt < 0.0 && gone <= 0.0 {
+        return;
+    }
+    let in_k = if spec.is_note {
+        ease_out_cubic(clamp01(dt / 0.24))
+    } else {
+        ease_out_cubic(clamp01((dt + 0.05) / 0.24))
+    };
     let out_k = if gone > 0.0 {
         clamp01(gone as f32 / 0.28)
     } else {
@@ -443,12 +491,18 @@ pub(super) fn draw_paper_strip(
         washi_rgb,
         setting_op,
     );
-    let dy = (1.0 - in_k) * 4.0 + out_k * out_k * 8.0;
+    let dy = (1.0 - in_k) * 6.0 + out_k * out_k * 8.0;
+    let sc = if spec.is_note {
+        1.0 + 0.05 * (1.0 - in_k)
+    } else {
+        1.0
+    };
     let hw = sprite.pixmap.width() as f32 * 0.5;
     let hh = sprite.pixmap.height() as f32 * 0.5;
     let tr = Transform::identity()
         .pre_translate(center.0 - origin.0, center.1 + dy - origin.1)
         .pre_rotate(spec.angle_deg)
+        .pre_scale(sc, sc)
         .pre_translate(-hw, -hh);
     let quality = if spec.angle_deg.abs() < 0.01 {
         FilterQuality::Nearest
@@ -467,4 +521,8 @@ pub(super) fn draw_paper_strip(
         tr,
         None,
     );
+}
+
+pub(super) fn paper_is_note(cfg: &Config) -> bool {
+    cfg.paper_translation_style == PaperTranslationStyle::Note
 }

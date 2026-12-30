@@ -33,7 +33,6 @@ use crate::colors::WHITE_PALETTE;
 use crate::fonts::ensure_template_fonts;
 
 struct PaperSub {
-    ext_y: (f32, f32),
     romaji: Option<paper_strip::StripSpec>,
     translation: Option<paper_strip::StripSpec>,
 }
@@ -265,12 +264,16 @@ impl TemplateRenderer {
             let line_ref = input.lines.get(e.idx);
             let base_ext = bounds::worst_case_extents(template, plan, cfg, sw);
             let (sub_top, sub_bot, p_sub) = if template == EditTemplate::Paper {
+                let is_note = paper_strip::paper_is_note(cfg);
                 let has_inline_romaji = plan
                     .pieces
                     .iter()
                     .any(|p| !p.word.is_adlib && !p.romaji.is_empty());
-                let max_strip_w = ((base_ext.0 + base_ext.2 + 120.0 * s.max(0.65))
-                    .max(280.0 * s.max(0.65)))
+                let max_strip_w = if is_note {
+                    (305.0 * s.max(0.72)).max(210.0)
+                } else {
+                    (340.0 * s.max(0.72)).max(230.0)
+                }
                 .min((sw - safe_pad * 2.0 - 20.0).max(80.0));
                 let r_spec = if !has_inline_romaji
                     && cfg.romaji.enabled
@@ -278,7 +281,7 @@ impl TemplateRenderer {
                     && let Some(line) = line_ref
                     && !line.romaji.trim().is_empty()
                 {
-                    let r_px = (12.5 * s.max(0.65)).clamp(10.0, 22.0);
+                    let r_px = (12.5 * s.max(0.68)).clamp(10.0, 22.0);
                     paper_strip::measure_strip(
                         &mut stage_renderer.template_renderer,
                         font_system,
@@ -288,9 +291,11 @@ impl TemplateRenderer {
                         r_px,
                         cfg.romaji.italic,
                         max_strip_w,
-                        12.0,
-                        5.0,
-                        -1.3 * tilt_mul,
+                        if is_note { 13.0 } else { 4.0 },
+                        if is_note { 8.0 } else { 2.0 },
+                        -1.2 * tilt_mul,
+                        is_note,
+                        plan.seed ^ 0x524F_4D41,
                     )
                 } else {
                     None
@@ -300,7 +305,7 @@ impl TemplateRenderer {
                     && let Some(line) = line_ref
                     && !line.translation.trim().is_empty()
                 {
-                    let tr_px = (14.0 * s.max(0.65)).clamp(11.0, 26.0);
+                    let tr_px = (14.0 * s.max(0.70)).clamp(11.5, 26.0);
                     paper_strip::measure_strip(
                         &mut stage_renderer.template_renderer,
                         font_system,
@@ -310,19 +315,21 @@ impl TemplateRenderer {
                         tr_px,
                         cfg.translation.italic,
                         max_strip_w,
-                        14.0,
-                        6.0,
+                        if is_note { 16.0 } else { 4.0 },
+                        if is_note { 10.0 } else { 2.0 },
                         1.1 * tilt_mul,
+                        is_note,
+                        plan.seed ^ 0x5452_414E,
                     )
                 } else {
                     None
                 };
                 let top_gap = if cfg.paper_washi {
-                    (0.14 * plan.unit).max(8.0)
+                    (0.18 * plan.unit).max(10.0)
                 } else {
-                    (0.06 * plan.unit).max(4.0)
+                    (0.12 * plan.unit).max(6.0)
                 };
-                let bot_gap = (0.04 * plan.unit).max(3.0);
+                let bot_gap = (0.14 * plan.unit).max(8.0);
                 let stop = r_spec
                     .as_ref()
                     .map_or(0.0, |sp| top_gap + sp.rot_hh * 2.0 + 4.0);
@@ -376,15 +383,28 @@ impl TemplateRenderer {
                 bounds::clamp_anchor_inside_screen((e.place.ax, e.place.cy), ext, sw, sh, safe_pad)
             };
             if template == EditTemplate::Paper {
+                let (_, cam_cy, _) = kr_core::stage::edit_template::settle_camera_pieces(
+                    &plan.views,
+                    &plan.pieces,
+                    input.pos_secs,
+                    0.05,
+                    0.60,
+                );
+                let beat_sc = 1.0 + 0.04 * beat;
+                let paper_edge_pad = (0.14 * plan.unit).max(6.0);
+                let active_top = paper::active_top_local(plan, input.pos_secs);
+                let active_bot = paper::active_bottom_local(plan, input.pos_secs);
+                let top_y = cy + (active_top - cam_cy) * plan.unit * beat_sc - paper_edge_pad;
+                let bot_y = cy + (active_bot - cam_cy) * plan.unit * beat_sc + paper_edge_pad;
                 if let Some(ref rsp) = p_sub.0 {
                     let top_gap = if cfg.paper_washi {
-                        (0.14 * plan.unit).max(8.0)
+                        (0.18 * plan.unit).max(10.0)
                     } else {
-                        (0.06 * plan.unit).max(4.0)
+                        (0.12 * plan.unit).max(6.0)
                     };
                     let (sx, sy) = paper_strip::clamp_strip_center(
                         cx,
-                        cy - base_ext.1 - top_gap - rsp.rot_hh,
+                        top_y - top_gap - rsp.rot_hh,
                         rsp,
                         sw,
                         sh,
@@ -397,24 +417,23 @@ impl TemplateRenderer {
                     ));
                 }
                 if let Some(ref tsp) = p_sub.1 {
-                    let bot_gap = (0.04 * plan.unit).max(3.0);
+                    let bot_gap = (0.14 * plan.unit).max(8.0);
                     let (sx, sy) = paper_strip::clamp_strip_center(
                         cx,
-                        cy + base_ext.3 + bot_gap + tsp.rot_hh,
+                        bot_y + bot_gap + tsp.rot_hh,
                         tsp,
                         sw,
                         sh,
                     );
                     expand(RectF::new(
-                        sx - tsp.rot_hw - 6.0,
+                        sx - tsp.rot_hw - 8.0,
                         sy - tsp.rot_hh - 12.0,
-                        tsp.rot_hw * 2.0 + 12.0,
-                        tsp.rot_hh * 2.0 + 28.0,
+                        tsp.rot_hw * 2.0 + 16.0,
+                        tsp.rot_hh * 2.0 + 30.0,
                     ));
                 }
             }
             paper_subs.push(PaperSub {
-                ext_y: (base_ext.1, base_ext.3),
                 romaji: p_sub.0,
                 translation: p_sub.1,
             });
@@ -625,17 +644,31 @@ impl TemplateRenderer {
             };
             if template == EditTemplate::Paper {
                 let first_start = plan.pieces.first().map_or(input.pos_secs, |p| p.word.start);
-                let age = (input.pos_secs - first_start).max(0.0) as f32;
-                let (ext_top, ext_bot) = p_sub.ext_y;
+                let (_, cam_cy, _) = kr_core::stage::edit_template::settle_camera_pieces(
+                    &plan.views,
+                    &plan.pieces,
+                    input.pos_secs,
+                    0.05,
+                    0.60,
+                );
+                let beat_sc = 1.0 + 0.04 * beat;
+                let paper_edge_pad = (0.14 * plan.unit).max(6.0);
+                let active_top = paper::active_top_local(plan, input.pos_secs);
+                let active_bot = paper::active_bottom_local(plan, input.pos_secs);
+                let top_y =
+                    drawn_center.1 + (active_top - cam_cy) * plan.unit * beat_sc - paper_edge_pad;
+                let bot_y =
+                    drawn_center.1 + (active_bot - cam_cy) * plan.unit * beat_sc + paper_edge_pad;
+                let note_reveal = paper_strip::note_reveal_time(plan);
                 if let Some(ref rsp) = p_sub.romaji {
                     let top_gap = if cfg.paper_washi {
-                        (0.14 * plan.unit).max(8.0)
+                        (0.18 * plan.unit).max(10.0)
                     } else {
-                        (0.06 * plan.unit).max(4.0)
+                        (0.12 * plan.unit).max(6.0)
                     };
                     let sc = paper_strip::clamp_strip_center(
                         drawn_center.0,
-                        drawn_center.1 - ext_top - top_gap - rsp.rot_hh,
+                        top_y - top_gap - rsp.rot_hh,
                         rsp,
                         sw,
                         sh,
@@ -651,16 +684,22 @@ impl TemplateRenderer {
                         cfg,
                         input.palette,
                         true,
-                        age,
+                        input.pos_secs,
+                        first_start,
                         *gone,
                         eff_alpha,
                     );
                 }
                 if let Some(ref tsp) = p_sub.translation {
-                    let bot_gap = (0.04 * plan.unit).max(3.0);
+                    let bot_gap = (0.14 * plan.unit).max(8.0);
+                    let reveal_at = if tsp.is_note {
+                        note_reveal
+                    } else {
+                        first_start
+                    };
                     let sc = paper_strip::clamp_strip_center(
                         drawn_center.0,
-                        drawn_center.1 + ext_bot + bot_gap + tsp.rot_hh,
+                        bot_y + bot_gap + tsp.rot_hh,
                         tsp,
                         sw,
                         sh,
@@ -676,7 +715,8 @@ impl TemplateRenderer {
                         cfg,
                         input.palette,
                         false,
-                        age,
+                        input.pos_secs,
+                        reveal_at,
                         *gone,
                         eff_alpha,
                     );

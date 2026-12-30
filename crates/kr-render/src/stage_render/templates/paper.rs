@@ -1,20 +1,60 @@
 use std::sync::Arc;
 
 use cosmic_text::{FontSystem, SwashCache, Weight};
-use kr_core::animation::clamp01;
+use kr_core::animation::{clamp01, ease_out_cubic};
 use kr_core::config::{ColorMode, Config};
 use kr_core::stage::SimpleRng;
-use kr_core::stage::edit_template::{PAPER_ROMAJI_RATIO, TemplatePlan, WordPiece, settle_camera};
-use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
+use kr_core::stage::edit_template::{
+    PAPER_ROMAJI_RATIO, TemplatePlan, WordPiece, settle_camera_pieces,
+};
+use tiny_skia::{
+    FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode,
+    Transform,
+};
 
 use super::super::helpers::{box_blur_3pass, rgb_arr_u32};
 use super::{PAPER_CACHE_CAP, PaperKey, PaperSprite, TemplateRenderer, rasterize_text_mask};
 use crate::colors::mix_rgb;
 
-const PAPER_DETAIL: f32 = 80.0;
+const PAPER_DETAIL: f32 = 64.0;
 const HAND_STRETCH: f32 = 0.90;
 const MAX_SPRITE_DIM: usize = 4096;
 const MAX_SPRITE_PIXELS: usize = 4 * 1024 * 1024;
+
+pub(super) fn active_bottom_local(plan: &TemplatePlan, pos_secs: f64) -> f32 {
+    let Some(first) = plan.pieces.first() else {
+        return 0.0;
+    };
+    let mut active_bot = first.rect.bottom();
+    for piece in &plan.pieces[1..] {
+        let t = (pos_secs - piece.word.start) as f32;
+        if t <= 0.0 {
+            continue;
+        }
+        let b = piece.rect.bottom();
+        if b > active_bot {
+            active_bot += (b - active_bot) * ease_out_cubic(clamp01(t / 0.28));
+        }
+    }
+    active_bot
+}
+
+pub(super) fn active_top_local(plan: &TemplatePlan, pos_secs: f64) -> f32 {
+    let Some(first) = plan.pieces.first() else {
+        return 0.0;
+    };
+    let mut active_top = first.rect.y;
+    for piece in &plan.pieces[1..] {
+        let t = (pos_secs - piece.word.start) as f32;
+        if t <= 0.0 {
+            continue;
+        }
+        if piece.rect.y < active_top {
+            active_top += (piece.rect.y - active_top) * ease_out_cubic(clamp01(t / 0.28));
+        }
+    }
+    active_top
+}
 
 pub(super) fn mask_ink_bbox(
     mask: &[u8],
@@ -91,8 +131,7 @@ pub(super) fn draw(
     if plan.pieces.is_empty() {
         return (0.0, 0.0);
     }
-    let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-    let (cx, cy, _) = settle_camera(&plan.views, &starts, pos_secs, 0.05, 0.60);
+    let (cx, cy, _) = settle_camera_pieces(&plan.views, &plan.pieces, pos_secs, 0.05, 0.60);
     let count = plan.pieces.len().max(1);
     let stagger = (0.45 / count as f32).min(0.055);
     let beat_sc = 1.0 + 0.04 * beat;
@@ -123,6 +162,10 @@ pub(super) fn draw(
         if out >= 1.0 {
             continue;
         }
+        let alpha = (eff_alpha * clamp01(0.35 + t / 0.12) * (1.0 - out).powf(0.8)).clamp(0.0, 1.0);
+        if alpha <= 0.004 {
+            continue;
+        }
         let sprite = get_or_build_paper(
             renderer,
             font_system,
@@ -138,16 +181,7 @@ pub(super) fn draw(
             cfg.paper_washi && piece.washi,
             washi_rgb,
         );
-        draw_scrap(
-            pixmap,
-            &sprite,
-            cam,
-            piece,
-            t,
-            out,
-            eff_alpha,
-            cfg.paper_tilt,
-        );
+        draw_scrap(pixmap, &sprite, cam, piece, t, out, alpha, cfg.paper_tilt);
     }
 
     (
@@ -164,7 +198,7 @@ fn draw_scrap(
     piece: &WordPiece,
     t: f32,
     out: f32,
-    base_alpha: f32,
+    alpha: f32,
     tilt_mul: f32,
 ) {
     let turn = if piece.seed & 1 == 0 { -1.0 } else { 1.0 };
@@ -178,10 +212,6 @@ fn draw_scrap(
         + 1.3 * (t * 1.1 + (piece.seed % 7) as f32).sin()
         + turn * 48.0 * fall;
     let scale_mul = 1.0 + 0.26 * slow + 0.08 * fall;
-    let alpha = (base_alpha * clamp01(0.35 + t / 0.12) * (1.0 - out).powf(0.8)).clamp(0.0, 1.0);
-    if alpha <= 0.004 {
-        return;
-    }
 
     let c = (piece.rect.center_x(), piece.rect.center_y());
     let draw_scale = piece.size / sprite.em_px.max(1.0);
@@ -189,55 +219,69 @@ fn draw_scrap(
         .pre_translate(c.0 + 0.12 * turn * rest, c.1 + 0.4 * rest + 0.9 * fall)
         .pre_rotate(angle)
         .pre_scale(scale_mul * draw_scale, scale_mul * draw_scale);
-    let hw = sprite.pixmap.width() as f32 * 0.5;
-    let hh = sprite.pixmap.height() as f32 * 0.5;
+    let w = sprite.pixmap.width() as f32;
+    let h = sprite.pixmap.height() as f32;
+    let hw = w * 0.5;
+    let hh = h * 0.5;
     let shown = clamp01(t / 0.13);
+
+    if shown < 0.99 {
+        let edge = w * shown;
+        let lean = (h * 0.35).max(1.0);
+        let top_x = edge + 0.5 * lean;
+        let bot_x = edge - 0.5 * lean;
+        if top_x <= 0.0 && bot_x <= 0.0 {
+            return;
+        }
+        if top_x < w || bot_x < w {
+            let mut pb = PathBuilder::new();
+            pb.move_to(-hw, -hh);
+            pb.line_to(-hw + top_x.clamp(0.0, w), -hh);
+            if top_x > w {
+                let ty = (top_x - w) / lean;
+                pb.line_to(hw, -hh + h * ty.clamp(0.0, 1.0));
+            }
+            if bot_x >= w {
+                pb.line_to(hw, hh);
+            } else {
+                pb.line_to(-hw + bot_x.clamp(0.0, w), hh);
+            }
+            if bot_x < 0.0 {
+                let ty = top_x / lean;
+                pb.line_to(-hw, -hh + h * ty.clamp(0.0, 1.0));
+            }
+            pb.close();
+            if let Some(path) = pb.finish() {
+                let mut paint = Paint {
+                    anti_alias: true,
+                    ..Default::default()
+                };
+                paint.shader = Pattern::new(
+                    (*sprite.pixmap).as_ref(),
+                    SpreadMode::Pad,
+                    FilterQuality::Bicubic,
+                    alpha,
+                    Transform::from_translate(-hw, -hh),
+                );
+                pixmap.fill_path(&path, &paint, FillRule::Winding, tr, None);
+            }
+            return;
+        }
+    }
+
     let paint = PixmapPaint {
         opacity: alpha,
         quality: FilterQuality::Bicubic,
         ..Default::default()
     };
-
-    if shown < 0.99 {
-        let mut wiped = (*sprite.pixmap).clone();
-        let w = wiped.width() as usize;
-        let h = wiped.height() as usize;
-        let edge = w as f32 * shown;
-        let lean = h as f32 * 0.35;
-        let data = wiped.data_mut();
-        for y in 0..h {
-            let y_norm = y as f32 / h.max(1) as f32;
-            let cut = edge + (0.5 - y_norm) * lean;
-            let start_x = (cut.floor() as isize).max(0) as usize;
-            if start_x >= w {
-                continue;
-            }
-            for x in start_x..w {
-                let idx = (y * w + x) * 4;
-                data[idx] = 0;
-                data[idx + 1] = 0;
-                data[idx + 2] = 0;
-                data[idx + 3] = 0;
-            }
-        }
-        pixmap.draw_pixmap(
-            0,
-            0,
-            wiped.as_ref(),
-            &paint,
-            tr.pre_translate(-hw, -hh),
-            None,
-        );
-    } else {
-        pixmap.draw_pixmap(
-            0,
-            0,
-            (*sprite.pixmap).as_ref(),
-            &paint,
-            tr.pre_translate(-hw, -hh),
-            None,
-        );
-    }
+    pixmap.draw_pixmap(
+        0,
+        0,
+        (*sprite.pixmap).as_ref(),
+        &paint,
+        tr.pre_translate(-hw, -hh),
+        None,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -290,8 +334,8 @@ fn get_or_build_paper(
 
     let fpx = px_q as f32;
     let small = fpx.min(PAPER_DETAIL);
-    let pad_full = (fpx * 0.56).ceil();
-    let (main_mask, sub_mask_opt, union_mask, bw, bh) = if romaji_text.is_empty() {
+    let pad_full = (fpx * 0.34).ceil().max(12.0);
+    let (main_mask, sub_mask_opt, union_opt, bw, bh) = if romaji_text.is_empty() {
         let (ink_mask, bw, bh, _, _) = rasterize_text_mask(
             font_system,
             swash_cache,
@@ -304,10 +348,9 @@ fn get_or_build_paper(
             HAND_STRETCH,
             pad_full,
         );
-        let union = ink_mask.clone();
-        (ink_mask, None, union, bw, bh)
+        (ink_mask, None, None, bw, bh)
     } else {
-        let main_pad = (fpx * 0.14).ceil().max(4.0);
+        let main_pad = (fpx * 0.12).ceil().max(4.0);
         let (m_raw, mw, mh, _, _) = rasterize_text_mask(
             font_system,
             swash_cache,
@@ -320,8 +363,8 @@ fn get_or_build_paper(
             HAND_STRETCH,
             main_pad,
         );
-        let r_px = (fpx * PAPER_ROMAJI_RATIO).clamp(11.0, 72.0);
-        let sub_pad = (r_px * 0.25).ceil().max(4.0);
+        let r_px = (fpx * PAPER_ROMAJI_RATIO).clamp(11.0, 68.0);
+        let sub_pad = (r_px * 0.22).ceil().max(4.0);
         let (s_raw, smw, smh, _, _) = rasterize_text_mask(
             font_system,
             swash_cache,
@@ -338,7 +381,7 @@ fn get_or_build_paper(
         let sb_opt = mask_ink_bbox(&s_raw, smw, smh);
         let main_iw = mb.2 - mb.0;
         let main_ih = mb.3 - mb.1;
-        let gap_px = (fpx * 0.10).round().max(3.0) as usize;
+        let gap_px = (fpx * 0.055).round().max(2.0) as usize;
         let (sub_iw, sub_ih) = sb_opt.map_or((0, 0), |b| (b.2 - b.0, b.3 - b.1));
         let content_w = main_iw.max(sub_iw).max(8);
         let content_h = if sub_ih > 0 {
@@ -375,91 +418,13 @@ fn get_or_build_paper(
             blit_mask_region(&mut union, bw, bh, &s_raw, smw, sb, sub_x0, sub_y0);
             sub_canvas
         });
-        (main_canvas, sub_canvas_opt, union, bw, bh)
+        (main_canvas, sub_canvas_opt, Some(union), bw, bh)
     };
+    let union_ref = union_opt.as_deref().unwrap_or(&main_mask);
     let sw = ((bw as f32 * small / fpx).ceil() as usize).max(16);
     let sh = ((bh as f32 * small / fpx).ceil() as usize).max(12);
-
-    // Build a continuous torn-paper mask around actual ink bounds so scraps never split internally.
-    let (small_mask, scrap_bounds) =
-        build_torn_paper_mask(&union_mask, bw, bh, sw, sh, small, piece.seed);
-    let mut rng = SimpleRng::new(piece.seed ^ 0xA5A5_5A5A);
-
-    let mut noise = vec![0u8; sw * sh];
-    for v in &mut noise {
-        *v = (rng.next_u64() & 0xFF) as u8;
-    }
-    let rough_r = ((small * 0.036).round() as usize).max(1);
-    let soft_r = ((small * 0.065).round() as usize).max(1);
-    let rough = box_blur_3pass(&noise, sw, sh, rough_r);
-    let soft = box_blur_3pass(&small_mask, sw, sh, soft_r);
-
-    let mut paper_a = vec![0u8; sw * sh];
-    let mut inner = vec![0.0_f32; sw * sh];
-    for i in 0..sw * sh {
-        let sf = soft[i] as f32 / 255.0;
-        let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.2;
-        let p = ((sf + rf * 0.095 - 0.44) * 9.5 + 0.5).clamp(0.0, 1.0);
-        paper_a[i] = (p * 255.0).round() as u8;
-        inner[i] = ((sf - 0.62) * 5.0).clamp(0.0, 1.0);
-    }
-
-    let drop_blur = box_blur_3pass(&paper_a, sw, sh, ((small * 0.09).round() as usize).max(1));
-    let dx = ((small * 0.04).round() as isize).max(1);
-    let dy = ((small * 0.09).round() as isize).max(1);
-
-    let base_tint = if dark {
-        [34.0_f32, 33.0, 40.0]
-    } else {
-        [245.0_f32, 241.0, 233.0]
-    };
-    let mut small_rgba = vec![0u8; sw * sh * 4];
-    for y in 0..sh {
-        for x in 0..sw {
-            let i = y * sw + x;
-            let p = paper_a[i] as f32 / 255.0;
-            let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.0;
-            let edge_rim = 1.0 - inner[i];
-            let tone = if dark {
-                (0.96 + 0.03 * rf + 0.30 * edge_rim).clamp(0.80, 1.38)
-            } else {
-                (0.985 + 0.025 * rf - 0.08 * edge_rim).clamp(0.75, 1.12)
-            };
-            let sy = y as isize - dy;
-            let sx = x as isize - dx;
-            let drop = if sy >= 0 && sx >= 0 && (sy as usize) < sh && (sx as usize) < sw {
-                drop_blur[sy as usize * sw + sx as usize] as f32 / 255.0
-            } else {
-                0.0
-            };
-            let a = (p + (1.0 - p) * drop * 0.50).clamp(0.0, 1.0);
-            let idx = i * 4;
-            small_rgba[idx] = (p * tone * base_tint[0]).round().clamp(0.0, 255.0) as u8;
-            small_rgba[idx + 1] = (p * tone * base_tint[1]).round().clamp(0.0, 255.0) as u8;
-            small_rgba[idx + 2] = (p * tone * base_tint[2]).round().clamp(0.0, 255.0) as u8;
-            small_rgba[idx + 3] = (a * 255.0).round() as u8;
-        }
-    }
-
-    let small_pm = Pixmap::from_vec(
-        small_rgba,
-        IntSize::from_wh(sw as u32, sh as u32).expect("valid paper small"),
-    )
-    .expect("valid paper pixmap");
-    let mut out_pm = Pixmap::new(bw as u32, bh as u32).expect("valid full paper");
-    let up_sx = bw as f32 / sw as f32;
-    let up_sy = bh as f32 / sh as f32;
-    out_pm.draw_pixmap(
-        0,
-        0,
-        small_pm.as_ref(),
-        &PixmapPaint {
-            quality: FilterQuality::Bilinear,
-            ..Default::default()
-        },
-        Transform::from_scale(up_sx, up_sy),
-        None,
-    );
+    let (mut out_pm, scrap_bounds) =
+        synthesize_torn_paper(union_ref, bw, bh, sw, sh, small, piece.seed, dark);
 
     if washi {
         paint_washi_tape(&mut out_pm, fpx, piece.seed, washi_rgb, dark, scrap_bounds);
@@ -519,6 +484,99 @@ fn get_or_build_paper(
     sp
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn synthesize_torn_paper(
+    union_mask: &[u8],
+    bw: usize,
+    bh: usize,
+    sw: usize,
+    sh: usize,
+    small: f32,
+    seed: u64,
+    dark: bool,
+) -> (Pixmap, (f32, f32, f32, f32)) {
+    // Build a continuous torn-paper mask around actual ink bounds so scraps never split internally.
+    let (small_mask, scrap_bounds) = build_torn_paper_mask(union_mask, bw, bh, sw, sh, small, seed);
+    let mut rng = SimpleRng::new(seed ^ 0xA5A5_5A5A);
+
+    let mut noise = vec![0u8; sw * sh];
+    for v in &mut noise {
+        *v = (rng.next_u64() & 0xFF) as u8;
+    }
+    let rough_r = ((small * 0.032).round() as usize).max(1);
+    let soft_r = ((small * 0.042).round() as usize).max(1);
+    let rough = box_blur_3pass(&noise, sw, sh, rough_r);
+    let soft = box_blur_3pass(&small_mask, sw, sh, soft_r);
+
+    let mut paper_a = vec![0u8; sw * sh];
+    let mut inner = vec![0.0_f32; sw * sh];
+    for i in 0..sw * sh {
+        let sf = soft[i] as f32 / 255.0;
+        let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.2;
+        let p = ((sf + rf * 0.085 - 0.46) * 10.5 + 0.5).clamp(0.0, 1.0);
+        paper_a[i] = (p * 255.0).round() as u8;
+        inner[i] = ((sf - 0.64) * 5.0).clamp(0.0, 1.0);
+    }
+
+    let drop_blur = box_blur_3pass(&paper_a, sw, sh, ((small * 0.065).round() as usize).max(1));
+    let dx = ((small * 0.035).round() as isize).max(1);
+    let dy = ((small * 0.065).round() as isize).max(1);
+
+    let base_tint = if dark {
+        [34.0_f32, 33.0, 40.0]
+    } else {
+        [245.0_f32, 241.0, 233.0]
+    };
+    let mut small_rgba = vec![0u8; sw * sh * 4];
+    for y in 0..sh {
+        for x in 0..sw {
+            let i = y * sw + x;
+            let p = paper_a[i] as f32 / 255.0;
+            let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.0;
+            let edge_rim = 1.0 - inner[i];
+            let tone = if dark {
+                (0.96 + 0.03 * rf + 0.30 * edge_rim).clamp(0.80, 1.38)
+            } else {
+                (0.985 + 0.025 * rf - 0.08 * edge_rim).clamp(0.75, 1.12)
+            };
+            let sy = y as isize - dy;
+            let sx = x as isize - dx;
+            let drop = if sy >= 0 && sx >= 0 && (sy as usize) < sh && (sx as usize) < sw {
+                drop_blur[sy as usize * sw + sx as usize] as f32 / 255.0
+            } else {
+                0.0
+            };
+            let a = (p + (1.0 - p) * drop * 0.48).clamp(0.0, 1.0);
+            let idx = i * 4;
+            small_rgba[idx] = (p * tone * base_tint[0]).round().clamp(0.0, 255.0) as u8;
+            small_rgba[idx + 1] = (p * tone * base_tint[1]).round().clamp(0.0, 255.0) as u8;
+            small_rgba[idx + 2] = (p * tone * base_tint[2]).round().clamp(0.0, 255.0) as u8;
+            small_rgba[idx + 3] = (a * 255.0).round() as u8;
+        }
+    }
+
+    let small_pm = Pixmap::from_vec(
+        small_rgba,
+        IntSize::from_wh(sw as u32, sh as u32).expect("valid paper small"),
+    )
+    .expect("valid paper pixmap");
+    let mut out_pm = Pixmap::new(bw as u32, bh as u32).expect("valid full paper");
+    let up_sx = bw as f32 / sw as f32;
+    let up_sy = bh as f32 / sh as f32;
+    out_pm.draw_pixmap(
+        0,
+        0,
+        small_pm.as_ref(),
+        &PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..Default::default()
+        },
+        Transform::from_scale(up_sx, up_sy),
+        None,
+    );
+    (out_pm, scrap_bounds)
+}
+
 fn build_torn_paper_mask(
     ink_mask: &[u8],
     bw: usize,
@@ -552,8 +610,8 @@ fn build_torn_paper_mask(
 
     let sx = sw as f32 / bw.max(1) as f32;
     let sy = sh as f32 / bh.max(1) as f32;
-    let pad_x = (small * 0.22).max(4.0);
-    let pad_y = (small * 0.20).max(4.0);
+    let pad_x = (small * 0.125).max(2.5);
+    let pad_y = (small * 0.105).max(2.5);
     let bx0 = ((min_x as f32 * sx - pad_x).floor() as isize).clamp(2, sw as isize - 3);
     let bx1 = ((max_x as f32 * sx + pad_x).ceil() as isize).clamp(bx0 + 2, sw as isize - 2);
     let by0 = ((min_y as f32 * sy - pad_y).floor() as isize).clamp(2, sh as isize - 3);
@@ -569,13 +627,13 @@ fn build_torn_paper_mask(
 
     // Add outward-only torn edge tabs so the core scrap stays 100% solid with zero interior slits.
     let mut rng = SimpleRng::new(seed);
-    let h_steps = (((bx1 - bx0) as f32 / (small * 0.16).max(3.0)).ceil() as usize).clamp(3, 18);
+    let h_steps = (((bx1 - bx0) as f32 / (small * 0.13).max(2.5)).ceil() as usize).clamp(4, 22);
     let step_w = (bx1 - bx0) as f32 / h_steps as f32;
     for s in 0..h_steps {
         let x0 = (bx0 as f32 + s as f32 * step_w).floor() as isize;
         let x1 = ((bx0 as f32 + (s + 1) as f32 * step_w).ceil() as isize + 1).min(sw as isize - 2);
-        let top_out = rng.range(0.0, small * 0.08).round() as isize;
-        let bot_out = rng.range(0.0, small * 0.08).round() as isize;
+        let top_out = rng.range(0.0, small * 0.045).round() as isize;
+        let bot_out = rng.range(0.0, small * 0.045).round() as isize;
         for y in (by0 - top_out).max(1)..by0 {
             let row = y as usize * sw;
             for x in x0.max(1)..x1 {
@@ -590,13 +648,13 @@ fn build_torn_paper_mask(
         }
     }
 
-    let v_steps = (((by1 - by0) as f32 / (small * 0.18).max(3.0)).ceil() as usize).clamp(2, 10);
+    let v_steps = (((by1 - by0) as f32 / (small * 0.14).max(2.5)).ceil() as usize).clamp(3, 12);
     let step_h = (by1 - by0) as f32 / v_steps as f32;
     for s in 0..v_steps {
         let y0 = (by0 as f32 + s as f32 * step_h).floor() as isize;
         let y1 = ((by0 as f32 + (s + 1) as f32 * step_h).ceil() as isize + 1).min(sh as isize - 2);
-        let left_out = rng.range(0.0, small * 0.07).round() as isize;
-        let right_out = rng.range(0.0, small * 0.07).round() as isize;
+        let left_out = rng.range(0.0, small * 0.045).round() as isize;
+        let right_out = rng.range(0.0, small * 0.045).round() as isize;
         for y in y0.max(1)..y1 {
             let row = y as usize * sw;
             for x in (bx0 - left_out).max(1)..bx0 {
@@ -632,8 +690,8 @@ fn paint_washi_tape(
     let s_top = scrap_bounds.1 * h;
     let s_right = scrap_bounds.2 * w;
     let s_w = (s_right - s_left).max(16.0);
-    let tape_w = (fpx * 1.08).min(s_w * 0.72).max(18.0);
-    let tape_h = (fpx * 0.27).clamp(7.0, 22.0);
+    let tape_w = (fpx * 0.92).min(s_w * 0.68).max(16.0);
+    let tape_h = (fpx * 0.22).clamp(6.0, 18.0);
     let side = if seed & 2 == 0 { -1.0 } else { 1.0 };
     let cx = s_left + s_w * if side < 0.0 { 0.28 } else { 0.72 };
     let cy = (s_top + tape_h * 0.14).max(tape_h * 0.65);

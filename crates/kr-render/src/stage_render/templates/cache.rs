@@ -11,8 +11,8 @@ use crate::fonts::pick_installed_family;
 
 pub(super) const PLAN_CACHE_CAP: usize = 8;
 pub(super) const SPRITE_CACHE_CAP: usize = 40;
-pub(super) const PAPER_CACHE_CAP: usize = 40;
-pub(super) const STRIP_CACHE_CAP: usize = 8;
+pub(super) const PAPER_CACHE_CAP: usize = 32;
+pub(super) const STRIP_CACHE_CAP: usize = 6;
 const EM_CACHE_CAP: usize = 192;
 const PROBE_PX: f32 = 100.0;
 
@@ -110,6 +110,7 @@ pub(super) struct StripKey {
     pub(super) italic: bool,
     pub(super) dark: bool,
     pub(super) is_romaji: bool,
+    pub(super) is_note: bool,
     pub(super) washi_rgb: u32,
     pub(super) op_x100: u8,
 }

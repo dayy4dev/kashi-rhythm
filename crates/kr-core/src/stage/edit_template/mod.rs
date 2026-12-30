@@ -220,6 +220,33 @@ pub fn bounds_until(pieces: &[WordPiece]) -> Vec<RectF> {
     out
 }
 
+pub fn settle_camera_pieces(
+    views: &[CameraView],
+    pieces: &[WordPiece],
+    pos_secs: f64,
+    lead: f64,
+    length: f64,
+) -> (f32, f32, f32) {
+    if views.is_empty() {
+        return (0.0, 0.0, 1.0);
+    }
+    let mut cx = views[0].cx;
+    let mut cy = views[0].cy;
+    let mut fit = views[0].fit;
+    let denom = length.max(0.01);
+    for k in 1..views.len().min(pieces.len()) {
+        let t = clamp01(((pos_secs - pieces[k].word.start + lead) / denom) as f32);
+        if t <= 0.0 {
+            break;
+        }
+        let e = t * t * (3.0 - 2.0 * t);
+        cx += (views[k].cx - views[k - 1].cx) * e;
+        cy += (views[k].cy - views[k - 1].cy) * e;
+        fit += (views[k].fit - views[k - 1].fit) * e;
+    }
+    (cx, cy, fit)
+}
+
 pub fn settle_camera(
     views: &[CameraView],
     starts: &[f64],

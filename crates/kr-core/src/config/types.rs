@@ -224,6 +224,29 @@ impl BlockCameraFeel {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PaperTranslationStyle {
+    #[default]
+    Note,
+    Clean,
+}
+
+impl PaperTranslationStyle {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Clean => "clean",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "clean" => Self::Clean,
+            _ => Self::Note,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Position {
     #[default]
     Left,

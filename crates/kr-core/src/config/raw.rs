@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use super::{
     AnimationStyle, BlockCameraFeel, BlockColorMode, ColorMode, Config, CoverCardSettings,
     DepthSettings, DiscordSettings, DisplayMode, EditTemplate, GlowSettings, HeldStyle,
-    InterludeStyle, LlmApiMode, LlmSavedModel, LyricSource, OutlineSettings, Position, RgbColor,
-    RomajiSettings, ScreensaverBgMode, ScreensaverSettings, ShadowSettings, TitleDropMode,
-    TranslationProvider, TranslationSettings, TranslationTarget,
+    InterludeStyle, LlmApiMode, LlmSavedModel, LyricSource, OutlineSettings, PaperTranslationStyle,
+    Position, RgbColor, RomajiSettings, ScreensaverBgMode, ScreensaverSettings, ShadowSettings,
+    TitleDropMode, TranslationProvider, TranslationSettings, TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +35,8 @@ pub(super) struct RawConfig {
     paper_washi: bool,
     paper_dark: bool,
     paper_tilt: f32,
+    #[serde(default)]
+    paper_translation_style: String,
     editorial_scale: f32,
     editorial_accent: bool,
     editorial_rules: bool,
@@ -179,6 +181,7 @@ impl From<&Config> for RawConfig {
             paper_washi: c.paper_washi,
             paper_dark: c.paper_dark,
             paper_tilt: c.paper_tilt,
+            paper_translation_style: c.paper_translation_style.as_str().to_owned(),
             editorial_scale: c.editorial_scale,
             editorial_accent: c.editorial_accent,
             editorial_rules: c.editorial_rules,
@@ -332,6 +335,7 @@ impl From<RawConfig> for Config {
             paper_washi: r.paper_washi,
             paper_dark: r.paper_dark,
             paper_tilt: r.paper_tilt,
+            paper_translation_style: PaperTranslationStyle::from_code(&r.paper_translation_style),
             editorial_scale: r.editorial_scale,
             editorial_accent: r.editorial_accent,
             editorial_rules: r.editorial_rules,

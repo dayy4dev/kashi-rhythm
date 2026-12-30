@@ -319,3 +319,70 @@ fn paper_inline_romaji_and_translation_strip_handle_edge_cases() {
         .expect("block plan");
     assert!(p_block.pieces.iter().all(|p| p.romaji.is_empty()));
 }
+
+#[test]
+fn paper_translation_supports_note_and_clean_styles_with_delayed_reveal() {
+    use kr_core::config::PaperTranslationStyle;
+
+    let mut fs = crate::fonts::create_font_system();
+    let mut sw = SwashCache::new();
+    let mut sr = StageRenderer::new();
+    let mut line = Line::new(0.0, "one two three four five six");
+    line.translation = "Satu dua tiga empat lima enam".to_owned();
+    let lines = vec![line, Line::new(6.0, "Next")];
+    let pal = [[124, 206, 232], [234, 96, 114], [255, 224, 178]];
+
+    for (style, t_sample) in [
+        (PaperTranslationStyle::Note, 0.05),
+        (PaperTranslationStyle::Note, 1.8),
+        (PaperTranslationStyle::Clean, 0.05),
+        (PaperTranslationStyle::Clean, 1.8),
+    ] {
+        let mut cfg = Config {
+            mode: kr_core::config::DisplayMode::Edit,
+            edit_template: EditTemplate::Paper,
+            paper_translation_style: style,
+            translation: kr_core::config::TranslationSettings {
+                enabled: true,
+                opacity: 0.75,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.clamp();
+        let mut stage = Stage::new(11);
+        stage.advance(
+            &lines,
+            Some(0),
+            0.0,
+            1280.0,
+            720.0,
+            cfg.effective_edit_scale(),
+            36.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (220.0, 56.0),
+        );
+        let mut input = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: t_sample,
+            pos_secs: t_sample,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        let frame = sr
+            .render(&mut fs, &mut sw, &mut input)
+            .expect("paper frame");
+        assert!(frame.x >= 0 && frame.y >= 0);
+        assert!(frame.x + frame.width as i32 <= 1280);
+        assert!(frame.y + frame.height as i32 <= 720);
+        assert!(frame.bgra_premul.chunks_exact(4).any(|px| px[3] > 180));
+    }
+}

@@ -4,8 +4,7 @@ use super::super::types::{RectF, SimpleRng};
 use super::{CameraView, PieceEnter, TemplatePlan, WordPiece, WordToken, bounds_until};
 
 const HAND_STRETCH: f32 = 0.90;
-pub const PAPER_ROMAJI_RATIO: f32 = 0.31;
-const PAPER_ROMAJI_EXTRA_H: f32 = 0.42;
+pub const PAPER_ROMAJI_RATIO: f32 = 0.28;
 
 fn word_size(word: &WordToken) -> f32 {
     if word.is_adlib {
@@ -18,20 +17,22 @@ fn word_size(word: &WordToken) -> f32 {
 fn per_row(mut count: usize, rng: &mut SimpleRng) -> Vec<usize> {
     let mut rows = Vec::new();
     while count > 0 {
-        let mut take = if count > 12 {
-            3
-        } else if count > 7 || rng.f32() < 0.45 {
+        let mut take = if count >= 7 {
+            if rng.f32() < 0.65 { 3 } else { 2 }
+        } else if count >= 4 {
+            if rng.f32() < 0.40 { 3 } else { 2 }
+        } else if count >= 2 {
             2
         } else {
             1
         };
         take = take.min(count);
         if let Some(&prev) = rows.last()
-            && take > 1
-            && prev == take
-            && count <= 7
+            && take == prev
+            && take == 3
+            && count > 3
         {
-            take = 1;
+            take = 2;
         }
         rows.push(take);
         count -= take;
@@ -79,7 +80,7 @@ where
                 } else {
                     measure_em(&w.romaji, true, romaji_italic) * PAPER_ROMAJI_RATIO * sz
                 };
-                main_w.max(roma_w) + 0.44
+                main_w.max(roma_w) + 0.28
             })
             .collect();
         let heights: Vec<f32> = row
@@ -87,22 +88,22 @@ where
             .zip(&sizes)
             .map(|(w, &sz)| {
                 if w.romaji.is_empty() {
-                    sz * 1.02
+                    sz * 1.08
                 } else {
-                    sz * (1.02 + PAPER_ROMAJI_EXTRA_H)
+                    sz * (1.08 + 0.46)
                 }
             })
             .collect();
-        let gaps: Vec<f32> = (0..row.len()).map(|_| rng.range(0.38, 0.96)).collect();
+        let gaps: Vec<f32> = (0..row.len()).map(|_| rng.range(0.18, 0.34)).collect();
         let total = widths.iter().sum::<f32>() + gaps.iter().skip(1).sum::<f32>();
         let mut x = if take == 1 {
-            let start = side * rng.range(0.35, 1.05) - total * 0.5;
+            let start = side * rng.range(0.16, 0.44) - total * 0.5;
             side = -side;
             start
         } else {
-            rng.range(-0.30, 0.30) - total * 0.5
+            rng.range(-0.20, 0.20) - total * 0.5
         };
-        let tall = heights.iter().copied().fold(0.0_f32, f32::max) * 1.08;
+        let tall = heights.iter().copied().fold(0.0_f32, f32::max) * 1.02;
         for (j, (((word, sz), width), high)) in row
             .into_iter()
             .zip(sizes)
@@ -113,11 +114,11 @@ where
             if j > 0 {
                 x += gaps[j];
             }
-            let top = y + (tall - high) * 0.5 + rng.range(-0.20, 0.20);
+            let top = y + (tall - high) * 0.5 + rng.range(-0.06, 0.06);
             let angle = if word.is_adlib {
-                rng.range(-15.0, 15.0)
+                rng.range(-10.0, 10.0)
             } else {
-                rng.range(-11.0, 11.0)
+                rng.range(-7.5, 7.5)
             };
             let romaji = word.romaji.clone();
             pieces.push(WordPiece {
@@ -136,7 +137,7 @@ where
             });
             x += width;
         }
-        y += tall + rng.range(0.40, 0.58);
+        y += tall + rng.range(0.22, 0.32);
     }
 
     if let Some(first) = pieces.first_mut() {
