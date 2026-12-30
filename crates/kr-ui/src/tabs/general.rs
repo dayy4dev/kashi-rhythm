@@ -1,10 +1,10 @@
 use kr_core::config::{
-    AnimationStyle, BlockColorMode, ColorMode, DisplayMode, EditTemplate, HeldStyle, Position,
-    RECOMMENDED_FONTS, TitleDropMode,
+    AnimationStyle, ColorMode, DisplayMode, HeldStyle, Position, RECOMMENDED_FONTS, TitleDropMode,
 };
 
 use crate::SettingsApp;
 use crate::hotkeys_ui::render_hotkeys_card;
+use crate::tabs::edit_template_card::render_edit_template_card;
 use crate::tabs::visual_tiles::{display_mode_tiles, edit_template_tiles, interlude_style_tiles};
 use crate::theme::{
     card_row, card_row_sep, card_row_stack, card_slider_row_f32, card_toggle_row, chip_button,
@@ -26,15 +26,19 @@ impl SettingsApp {
             section_label(
                 ui,
                 "Edit Template",
-                Some("Each template keeps its own text scale"),
+                Some("Each template keeps its own text scale and options"),
             );
             changed |= edit_template_tiles(ui, &mut self.cfg.edit_template, self.cfg.paper_dark);
+            changed |= render_edit_template_card(ui, &mut self.cfg);
         }
+
+        let is_tpl = self.cfg.active_edit_template().is_templated();
 
         ui.add_space(18.0);
         section_label(ui, "Overlay Layout", None);
         group_card(ui, |ui| {
-            card_row(ui, "Position", None, |ui| {
+            let pos_hint = is_tpl.then_some("Selecting a preset resets custom anchor");
+            card_row(ui, "Position", pos_hint, |ui| {
                 let pos_changed = segmented_bar(
                     ui,
                     &mut self.cfg.position,
@@ -44,14 +48,24 @@ impl SettingsApp {
                         (Position::Right, "Right"),
                     ],
                 );
-                if pos_changed && self.cfg.active_edit_template().is_templated() {
+                if pos_changed && is_tpl {
                     self.cfg.edit_custom_pos = false;
                 }
                 changed |= pos_changed;
             });
+            if is_tpl && !self.cfg.edit_custom_pos {
+                card_row_sep(ui);
+                changed |= card_toggle_row(
+                    ui,
+                    &mut self.cfg.edit_allow_bottom,
+                    "Allow bottom area",
+                    Some("Let automatic template placement use the lower half of the screen."),
+                );
+            }
             card_row_sep(ui);
 
-            card_row(ui, "Color palette", None, |ui| {
+            let color_hint = is_tpl.then_some("Used by template accents, washi tape, and sublines");
+            card_row(ui, "Color palette", color_hint, |ui| {
                 changed |= segmented_bar(
                     ui,
                     &mut self.cfg.color,
@@ -67,143 +81,113 @@ impl SettingsApp {
             });
             card_row_sep(ui);
 
-            card_row(ui, "Animation style", None, |ui| {
-                changed |= segmented_bar(
-                    ui,
-                    &mut self.cfg.style,
-                    &[
-                        (AnimationStyle::Kinetic, "Kinetic"),
-                        (AnimationStyle::Karaoke, "Karaoke"),
-                        (AnimationStyle::Simple, "Simple"),
-                    ],
-                );
-            });
-            card_row_sep(ui);
+            if !is_tpl {
+                card_row(ui, "Animation style", None, |ui| {
+                    changed |= segmented_bar(
+                        ui,
+                        &mut self.cfg.style,
+                        &[
+                            (AnimationStyle::Kinetic, "Kinetic"),
+                            (AnimationStyle::Karaoke, "Karaoke"),
+                            (AnimationStyle::Simple, "Simple"),
+                        ],
+                    );
+                });
+                card_row_sep(ui);
+            }
 
-            card_row(
-                ui,
-                "Font family",
-                Some("Recommended bold system faces"),
-                |ui| {
-                    let current_font = if self.cfg.font.trim().is_empty() {
-                        "Segoe UI Variable Display"
-                    } else {
-                        self.cfg.font.as_str()
-                    };
-                    egui::ComboBox::from_id_salt("installed_fonts_combo")
-                        .selected_text(current_font)
-                        .width(240.0)
-                        .height(300.0)
-                        .show_ui(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.font_search)
-                                    .desired_width(ui.available_width())
-                                    .hint_text("Search installed fonts..."),
-                            );
-                            ui.add_space(4.0);
-                            let query = self.font_search.trim().to_ascii_lowercase();
-                            egui::ScrollArea::vertical()
-                                .max_height(240.0)
-                                .show(ui, |ui| {
-                                    if query.is_empty() {
-                                        ui.label(
-                                            egui::RichText::new("Recommended")
-                                                .size(11.0)
-                                                .color(text_muted()),
-                                        );
-                                        for &font in RECOMMENDED_FONTS {
-                                            if self
-                                                .installed_fonts
-                                                .iter()
-                                                .any(|f| f.eq_ignore_ascii_case(font))
-                                            {
-                                                let selected =
-                                                    self.cfg.font.eq_ignore_ascii_case(font);
-                                                if ui.selectable_label(selected, font).clicked() {
-                                                    self.cfg.font = font.to_owned();
-                                                    changed = true;
-                                                }
+            let font_label = if is_tpl {
+                "Subline font"
+            } else {
+                "Font family"
+            };
+            let font_hint = if is_tpl {
+                "Used for romaji and translation in template mode"
+            } else {
+                "Recommended bold system faces"
+            };
+            card_row(ui, font_label, Some(font_hint), |ui| {
+                let current_font = if self.cfg.font.trim().is_empty() {
+                    "Segoe UI Variable Display"
+                } else {
+                    self.cfg.font.as_str()
+                };
+                egui::ComboBox::from_id_salt("installed_fonts_combo")
+                    .selected_text(current_font)
+                    .width(240.0)
+                    .height(300.0)
+                    .show_ui(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.font_search)
+                                .desired_width(ui.available_width())
+                                .hint_text("Search installed fonts..."),
+                        );
+                        ui.add_space(4.0);
+                        let query = self.font_search.trim().to_ascii_lowercase();
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                if query.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new("Recommended")
+                                            .size(11.0)
+                                            .color(text_muted()),
+                                    );
+                                    for &font in RECOMMENDED_FONTS {
+                                        if self
+                                            .installed_fonts
+                                            .iter()
+                                            .any(|f| f.eq_ignore_ascii_case(font))
+                                        {
+                                            let selected = self.cfg.font.eq_ignore_ascii_case(font);
+                                            if ui.selectable_label(selected, font).clicked() {
+                                                self.cfg.font = font.to_owned();
+                                                changed = true;
                                             }
                                         }
-                                        ui.separator();
-                                        ui.label(
-                                            egui::RichText::new("All installed fonts")
-                                                .size(11.0)
-                                                .color(text_muted()),
-                                        );
                                     }
-                                    let mut any = false;
-                                    for font in &self.installed_fonts {
-                                        if !query.is_empty()
-                                            && !font.to_ascii_lowercase().contains(&query)
-                                        {
-                                            continue;
-                                        }
-                                        any = true;
-                                        let selected = self.cfg.font.eq_ignore_ascii_case(font);
-                                        if ui.selectable_label(selected, font).clicked() {
-                                            self.cfg.font = font.clone();
-                                            changed = true;
-                                        }
+                                    ui.separator();
+                                    ui.label(
+                                        egui::RichText::new("All installed fonts")
+                                            .size(11.0)
+                                            .color(text_muted()),
+                                    );
+                                }
+                                let mut any = false;
+                                for font in &self.installed_fonts {
+                                    if !query.is_empty()
+                                        && !font.to_ascii_lowercase().contains(&query)
+                                    {
+                                        continue;
                                     }
-                                    if !any {
-                                        ui.label(
-                                            egui::RichText::new("No matching fonts")
-                                                .color(text_muted())
-                                                .italics(),
-                                        );
+                                    any = true;
+                                    let selected = self.cfg.font.eq_ignore_ascii_case(font);
+                                    if ui.selectable_label(selected, font).clicked() {
+                                        self.cfg.font = font.clone();
+                                        changed = true;
                                     }
-                                });
-                        });
-                },
-            );
-            card_row_sep(ui);
-
-            match self.cfg.active_edit_template() {
-                EditTemplate::Block => {
-                    changed |= card_slider_row_f32(
-                        ui,
-                        "Text scale (Block)",
-                        None,
-                        &mut self.cfg.block_scale,
-                        0.3..=1.6,
-                        None,
-                        |v| format!("{v:.2}x"),
-                    );
-                }
-                EditTemplate::Paper => {
-                    changed |= card_slider_row_f32(
-                        ui,
-                        "Text scale (Paper)",
-                        None,
-                        &mut self.cfg.paper_scale,
-                        0.3..=1.6,
-                        None,
-                        |v| format!("{v:.2}x"),
-                    );
-                }
-                EditTemplate::Editorial => {
-                    changed |= card_slider_row_f32(
-                        ui,
-                        "Text scale (Editorial)",
-                        None,
-                        &mut self.cfg.editorial_scale,
-                        0.3..=1.6,
-                        None,
-                        |v| format!("{v:.2}x"),
-                    );
-                }
-                EditTemplate::Original => {
-                    changed |= card_slider_row_f32(
-                        ui,
-                        "Text scale",
-                        None,
-                        &mut self.cfg.scale,
-                        0.4..=1.6,
-                        None,
-                        |v| format!("{v:.2}x"),
-                    );
-                }
+                                }
+                                if !any {
+                                    ui.label(
+                                        egui::RichText::new("No matching fonts")
+                                            .color(text_muted())
+                                            .italics(),
+                                    );
+                                }
+                            });
+                    });
+            });
+            if !is_tpl {
+                card_row_sep(ui);
+                changed |= card_slider_row_f32(
+                    ui,
+                    "Text scale",
+                    None,
+                    &mut self.cfg.scale,
+                    0.4..=1.6,
+                    None,
+                    |v| format!("{v:.2}x"),
+                );
             }
             card_row_sep(ui);
 
@@ -279,112 +263,66 @@ impl SettingsApp {
         }
 
         ui.add_space(18.0);
-        section_label(ui, "Edit & Animations", None);
+        let anim_section = if is_tpl {
+            "Beat & Interlude"
+        } else {
+            "Edit & Animations"
+        };
+        section_label(ui, anim_section, None);
         group_card(ui, |ui| {
-            match self.cfg.active_edit_template() {
-                EditTemplate::Original => {
-                    changed |= card_toggle_row(
+            if !is_tpl {
+                changed |= card_toggle_row(
+                    ui,
+                    &mut self.cfg.stack,
+                    "Stacked hero typography in Edit mode",
+                    Some("Emphasize the active line with layered vertical scale."),
+                );
+                card_row_sep(ui);
+                changed |= card_toggle_row(
+                    ui,
+                    &mut self.cfg.tilt,
+                    "Perspective tilt in Edit mode",
+                    Some("Apply 2D perspective skew to left and right lines (center stays flat)."),
+                );
+                card_row_sep(ui);
+                ui.add_enabled_ui(self.cfg.tilt, |ui| {
+                    let mut pct = (self.cfg.tilt_strength * 100.0).round();
+                    if card_slider_row_f32(
                         ui,
-                        &mut self.cfg.stack,
-                        "Stacked hero typography in Edit mode",
-                        Some("Emphasize the active line with layered vertical scale."),
-                    );
-                }
-                EditTemplate::Block => {
-                    card_row(
-                        ui,
-                        "Block color style",
-                        Some(
-                            "Highlight pillar and key word with Accent, or tint all bold words with Album.",
-                        ),
-                        |ui| {
-                            if segmented_bar(
-                                ui,
-                                &mut self.cfg.block_color,
-                                &[
-                                    (BlockColorMode::White, "White"),
-                                    (BlockColorMode::Accent, "Accent"),
-                                    (BlockColorMode::Album, "Album"),
-                                ],
-                            ) {
-                                self.cfg.block_album =
-                                    self.cfg.block_color == BlockColorMode::Album;
-                                changed = true;
-                            }
-                        },
-                    );
-                }
-                EditTemplate::Paper => {
-                    changed |= card_toggle_row(
-                        ui,
-                        &mut self.cfg.paper_washi,
-                        "Album-tinted washi tape",
-                        Some("Add a subtle translucent masking tape tab matching the cover art."),
-                    );
-                    card_row_sep(ui);
-                    changed |= card_toggle_row(
-                        ui,
-                        &mut self.cfg.paper_dark,
-                        "Dark paper scraps",
-                        Some("Switch from warm cream paper to dark charcoal scraps."),
-                    );
-                }
-                EditTemplate::Editorial => {
-                    card_row(
-                        ui,
-                        "Editorial typography",
-                        Some(
-                            "Pairs Bahnschrift with Georgia Italic, hairline rules, and line numbers.",
-                        ),
-                        |_| {},
-                    );
-                }
-            }
-            card_row_sep(ui);
-            changed |= card_toggle_row(
-                ui,
-                &mut self.cfg.tilt,
-                "Perspective tilt in Edit mode",
-                Some("Apply 2D perspective skew to left and right lines (center stays flat)."),
-            );
-            card_row_sep(ui);
-            ui.add_enabled_ui(self.cfg.tilt, |ui| {
-                let mut pct = (self.cfg.tilt_strength * 100.0).round();
+                        "Tilt strength",
+                        None,
+                        &mut pct,
+                        0.0..=200.0,
+                        Some(5.0),
+                        |v| format!("{v:.0}%"),
+                    ) {
+                        self.cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
+                        changed = true;
+                    }
+                });
+                card_row_sep(ui);
+                let mut rot_pct = (self.cfg.tilt_rotation * 100.0).round();
                 if card_slider_row_f32(
                     ui,
-                    "Tilt strength",
+                    "Tilt rotation",
                     None,
-                    &mut pct,
-                    0.0..=200.0,
+                    &mut rot_pct,
+                    0.0..=250.0,
                     Some(5.0),
                     |v| format!("{v:.0}%"),
                 ) {
-                    self.cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
+                    self.cfg.tilt_rotation = (rot_pct / 100.0).clamp(0.0, 2.5);
                     changed = true;
                 }
-            });
-            card_row_sep(ui);
-            let mut rot_pct = (self.cfg.tilt_rotation * 100.0).round();
-            if card_slider_row_f32(
-                ui,
-                "Tilt rotation",
-                None,
-                &mut rot_pct,
-                0.0..=250.0,
-                Some(5.0),
-                |v| format!("{v:.0}%"),
-            ) {
-                self.cfg.tilt_rotation = (rot_pct / 100.0).clamp(0.0, 2.5);
-                changed = true;
+                card_row_sep(ui);
+                changed |= card_toggle_row(
+                    ui,
+                    &mut self.cfg.particles,
+                    "Glowing particles on held notes",
+                    Some("Emit soft ambient sparks during sustained vocals."),
+                );
+                card_row_sep(ui);
             }
-            card_row_sep(ui);
-            changed |= card_toggle_row(
-                ui,
-                &mut self.cfg.particles,
-                "Glowing particles on held notes",
-                Some("Emit soft ambient sparks during sustained vocals."),
-            );
-            card_row_sep(ui);
             changed |= card_toggle_row(
                 ui,
                 &mut self.cfg.beat,
@@ -402,22 +340,24 @@ impl SettingsApp {
             });
             card_row_sep(ui);
 
-            card_row(ui, "Held-note style", None, |ui| {
-                changed |= segmented_bar(
-                    ui,
-                    &mut self.cfg.held_style,
-                    &[
-                        (HeldStyle::Kinetic, "Kinetic"),
-                        (HeldStyle::Float, "Float"),
-                        (HeldStyle::Glow, "Glow"),
-                        (HeldStyle::Stretch, "Stretch"),
-                        (HeldStyle::Shimmer, "Shimmer"),
-                        (HeldStyle::Wave, "Wave"),
-                        (HeldStyle::Off, "Off"),
-                    ],
-                );
-            });
-            card_row_sep(ui);
+            if !is_tpl {
+                card_row(ui, "Held-note style", None, |ui| {
+                    changed |= segmented_bar(
+                        ui,
+                        &mut self.cfg.held_style,
+                        &[
+                            (HeldStyle::Kinetic, "Kinetic"),
+                            (HeldStyle::Float, "Float"),
+                            (HeldStyle::Glow, "Glow"),
+                            (HeldStyle::Stretch, "Stretch"),
+                            (HeldStyle::Shimmer, "Shimmer"),
+                            (HeldStyle::Wave, "Wave"),
+                            (HeldStyle::Off, "Off"),
+                        ],
+                    );
+                });
+                card_row_sep(ui);
+            }
 
             card_row_stack(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -437,19 +377,21 @@ impl SettingsApp {
                 ui.add_space(10.0);
                 changed |= interlude_style_tiles(ui, &mut self.cfg.interlude_style);
             });
-            card_row_sep(ui);
 
-            card_row(ui, "Title drop flash", None, |ui| {
-                changed |= segmented_bar(
-                    ui,
-                    &mut self.cfg.title_drop,
-                    &[
-                        (TitleDropMode::Always, "Always"),
-                        (TitleDropMode::Desktop, "Desktop only"),
-                        (TitleDropMode::Never, "Never"),
-                    ],
-                );
-            });
+            if !is_tpl {
+                card_row_sep(ui);
+                card_row(ui, "Title drop flash", None, |ui| {
+                    changed |= segmented_bar(
+                        ui,
+                        &mut self.cfg.title_drop,
+                        &[
+                            (TitleDropMode::Always, "Always"),
+                            (TitleDropMode::Desktop, "Desktop only"),
+                            (TitleDropMode::Never, "Never"),
+                        ],
+                    );
+                });
+            }
         });
 
         ui.add_space(18.0);

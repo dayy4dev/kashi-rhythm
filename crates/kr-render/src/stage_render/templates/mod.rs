@@ -43,6 +43,7 @@ struct PlanKey {
     screen_w: u32,
     screen_h: u32,
     size_x100: u32,
+    block_pillars: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -71,6 +72,8 @@ struct TplSpriteKey {
     use_grad: bool,
     upright: bool,
     shadow_alpha_x100: u8,
+    outline_w_x10: u8,
+    outline_u32: u32,
 }
 
 #[derive(Clone)]
@@ -249,6 +252,7 @@ impl TemplateRenderer {
         screen_w: f32,
         screen_h: f32,
         size: f32,
+        block_pillars: bool,
     ) -> Option<TemplatePlan> {
         let line = lines.get(idx)?;
         let key = PlanKey {
@@ -270,6 +274,7 @@ impl TemplateRenderer {
             screen_w: screen_w.round() as u32,
             screen_h: screen_h.round() as u32,
             size_x100: (size * 100.0).round() as u32,
+            block_pillars,
         };
         if let Some(hit) = self.plans.get(&key) {
             return Some(hit.clone());
@@ -310,6 +315,7 @@ impl TemplateRenderer {
             screen_w,
             screen_h,
             size,
+            block_pillars,
             |text, heavy, italic| match template {
                 EditTemplate::Block => {
                     if heavy {
@@ -525,9 +531,10 @@ impl TemplateRenderer {
 
         let mut items: Vec<(StageEntry, TemplatePlan, f64, bool)> = Vec::new();
         if show_lyrics {
+            let exit_secs = cfg.effective_exit_secs();
             for (e, t_exit) in &input.stage.exiting {
                 let gone = (input.now_secs - *t_exit).max(0.0);
-                if gone >= template.exit_secs() {
+                if gone >= exit_secs {
                     continue;
                 }
                 if let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
@@ -541,6 +548,7 @@ impl TemplateRenderer {
                     sw,
                     sh,
                     s,
+                    cfg.block_pillars,
                 ) {
                     items.push((e.clone(), plan, gone, false));
                 }
@@ -570,6 +578,7 @@ impl TemplateRenderer {
                     sw,
                     sh,
                     s,
+                    cfg.block_pillars,
                 ) {
                     items.push((cur, plan, 0.0, true));
                 }
@@ -640,15 +649,10 @@ impl TemplateRenderer {
             if template == EditTemplate::Block && !plan.pieces.is_empty() {
                 // Tight dirty bounds covering only active words + live animation overshoot.
                 let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-                let (cam_x, cam_y, raw_u) = kr_core::stage::edit_template::settle_camera(
-                    &plan.views,
-                    &starts,
-                    input.pos_secs,
-                    block::CAM_LEAD,
-                    block::CAM_LEN,
-                );
+                let (cam_x, cam_y, raw_u) =
+                    block::sample_block_camera(plan, &starts, input.pos_secs, cfg.block_camera);
                 let out = if *gone > 0.0 {
-                    kr_core::animation::clamp01((*gone as f32) / block::EXIT_SECS)
+                    kr_core::animation::clamp01((*gone as f32) / cfg.effective_exit_secs() as f32)
                 } else {
                     0.0
                 };
@@ -663,7 +667,7 @@ impl TemplateRenderer {
                         continue;
                     }
                     let mut r = piece.rect;
-                    let entering = t < 0.22;
+                    let entering = t < 0.30;
                     if entering {
                         match piece.enter {
                             kr_core::stage::edit_template::PieceEnter::Slide => {
@@ -988,6 +992,7 @@ mod tests {
                 1280.0,
                 720.0,
                 1.0,
+                true,
             )
             .expect("plan a");
         let pb = tr
@@ -1002,6 +1007,7 @@ mod tests {
                 1280.0,
                 720.0,
                 1.0,
+                true,
             )
             .expect("plan b");
         assert_ne!(pa.pieces[0].word.text, pb.pieces[0].word.text);

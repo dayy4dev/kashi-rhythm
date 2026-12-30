@@ -196,6 +196,29 @@ impl BlockColorMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BlockCameraFeel {
+    #[default]
+    Snappy,
+    Calm,
+}
+
+impl BlockCameraFeel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Snappy => "snappy",
+            Self::Calm => "calm",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "calm" => Self::Calm,
+            _ => Self::Snappy,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Position {
     #[default]
     Left,

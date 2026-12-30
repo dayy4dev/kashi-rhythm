@@ -1,8 +1,10 @@
 use cosmic_text::{FontSystem, SwashCache, Weight};
 use kr_core::animation::clamp01;
-use kr_core::config::{BlockColorMode, ColorMode, Config};
+use kr_core::config::{BlockCameraFeel, BlockColorMode, ColorMode, Config};
 use kr_core::stage::SimpleRng;
-use kr_core::stage::edit_template::{PieceEnter, TemplatePlan, WordPiece, settle_camera};
+use kr_core::stage::edit_template::{
+    PieceEnter, TemplatePlan, WordPiece, settle_camera, settle_camera_calm,
+};
 use tiny_skia::{
     FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef,
     SpreadMode, Transform,
@@ -19,10 +21,22 @@ use super::{
 use crate::colors::mix_rgb;
 use crate::fonts::pick_installed_family;
 
-pub(super) const EXIT_SECS: f32 = 0.17;
 pub(super) const CAM_LEAD: f64 = 0.10;
 pub(super) const CAM_LEN: f64 = 0.26;
+pub(super) const CALM_CAM_TAU: f64 = 0.14;
 const PUNCH_OVERSHOOT: f32 = 0.28;
+
+pub(super) fn sample_block_camera(
+    plan: &TemplatePlan,
+    starts: &[f64],
+    pos_secs: f64,
+    feel: BlockCameraFeel,
+) -> (f32, f32, f32) {
+    match feel {
+        BlockCameraFeel::Snappy => settle_camera(&plan.views, starts, pos_secs, CAM_LEAD, CAM_LEN),
+        BlockCameraFeel::Calm => settle_camera_calm(&plan.views, starts, pos_secs, CALM_CAM_TAU),
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -44,8 +58,9 @@ pub(super) fn draw(
     cols: [[u8; 3]; 3],
     album_palette: [[u8; 3]; 3],
 ) -> ((f32, f32), (f32, f32)) {
+    let exit_secs = cfg.effective_exit_secs() as f32;
     let out = if gone > 0.0 {
-        clamp01((gone as f32) / EXIT_SECS)
+        clamp01((gone as f32) / exit_secs)
     } else {
         0.0
     };
@@ -54,7 +69,7 @@ pub(super) fn draw(
     }
 
     let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
-    let (cx, cy, raw_unit) = settle_camera(&plan.views, &starts, pos_secs, CAM_LEAD, CAM_LEN);
+    let (cx, cy, raw_unit) = sample_block_camera(plan, &starts, pos_secs, cfg.block_camera);
     let age = (pos_secs - starts[0]).max(0.0) as f32;
     let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
     let yaw_deg = plan.yaw_deg + 3.2 * (age * 0.7).sin();
@@ -119,16 +134,18 @@ pub(super) fn draw(
             continue;
         }
         let mut cut = 0.0_f32;
-        for &(target, hit_at) in &plan.slices {
-            if target == i {
-                let dt = (pos_secs - hit_at) as f32;
-                if (0.0..0.13).contains(&dt) {
-                    cut = cut.max(0.16 * (1.0 - dt / 0.13));
+        if cfg.block_glitch {
+            for &(target, hit_at) in &plan.slices {
+                if target == i {
+                    let dt = (pos_secs - hit_at) as f32;
+                    if (0.0..0.13).contains(&dt) {
+                        cut = cut.max(0.16 * (1.0 - dt / 0.13));
+                    }
                 }
             }
-        }
-        if out > 0.0 {
-            cut = 0.12 + 0.35 * out;
+            if out > 0.0 {
+                cut = 0.12 + 0.35 * out;
+            }
         }
 
         let is_heavy = piece.heavy;
@@ -161,7 +178,7 @@ pub(super) fn draw(
         };
 
         // Rasterize at the piece's peak entrance unit so words stay sharp before the camera settles.
-        let start_unit = settle_camera(&plan.views, &starts, starts[i], CAM_LEAD, CAM_LEN)
+        let start_unit = sample_block_camera(plan, &starts, starts[i], cfg.block_camera)
             .2
             .max(plan.unit);
         let enter_headroom = if piece.enter == PieceEnter::Punch {
@@ -171,6 +188,11 @@ pub(super) fn draw(
         };
         let cap_r = renderer.cap_ratio(font_system, swash_cache, family, weight, false);
         let ref_px = (piece.size * start_unit * enter_headroom / cap_r).clamp(18.0, 320.0);
+        let out_rgb = [
+            cfg.block_outline_color.r,
+            cfg.block_outline_color.g,
+            cfg.block_outline_color.b,
+        ];
         let sprite = get_or_build_tpl_sprite(
             renderer,
             font_system,
@@ -185,14 +207,29 @@ pub(super) fn draw(
             fill_rgb,
             grad,
             piece.upright,
-            0.32,
+            cfg.block_shadow,
+            cfg.block_outline,
+            out_rgb,
         );
 
         draw_piece(
-            pixmap, &sprite, cam, piece, t, base_alpha, cut, pos_secs, out,
+            pixmap,
+            &sprite,
+            cam,
+            piece,
+            t,
+            base_alpha,
+            cut,
+            pos_secs,
+            out,
+            cfg.block_trail,
+            cfg.block_camera,
         );
 
-        if is_heavy && ((t < 0.22 && piece.enter == PieceEnter::Punch) || beat > 0.18) {
+        if cfg.block_star
+            && is_heavy
+            && ((t < 0.22 && piece.enter == PieceEnter::Punch) || beat > 0.18)
+        {
             let star_in = clamp01((t - 0.02) / 0.05);
             let star_out = (1.0 - clamp01((t - 0.04) / 0.18)).powf(1.2);
             let intensity = if t < 0.22 && piece.enter == PieceEnter::Punch {
@@ -274,8 +311,14 @@ fn draw_piece(
     cut: f32,
     pos_secs: f64,
     out: f32,
+    use_trail: bool,
+    feel: BlockCameraFeel,
 ) {
-    let k = clamp01(t / 0.18);
+    let dur = match feel {
+        BlockCameraFeel::Snappy => 0.18,
+        BlockCameraFeel::Calm => 0.26,
+    };
+    let k = clamp01(t / dur);
     let e = 1.0 - (1.0 - k).powi(4);
     let rest = 1.0 - e;
 
@@ -298,12 +341,16 @@ fn draw_piece(
     match piece.enter {
         PieceEnter::Slide => {
             pt = pt.pre_translate(1.1 * sprite.cap_h * rest, 0.0);
-            trail = Some((0.5 * sprite.cap_h * rest, 0.0));
+            if use_trail {
+                trail = Some((0.5 * sprite.cap_h * rest, 0.0));
+            }
             alpha = clamp01(k * 3.0);
         }
         PieceEnter::Rise => {
             pt = pt.pre_translate(0.0, 0.75 * sprite.cap_h * rest);
-            trail = Some((0.0, 0.35 * sprite.cap_h * rest));
+            if use_trail {
+                trail = Some((0.0, 0.35 * sprite.cap_h * rest));
+            }
             alpha = clamp01(k * 2.2);
         }
         PieceEnter::Punch => {
@@ -312,11 +359,18 @@ fn draw_piece(
                 .pre_translate(w_px * 0.5, -sprite.cap_h * 0.5)
                 .pre_scale(grow, grow)
                 .pre_translate(-w_px * 0.5, sprite.cap_h * 0.5);
-            trail = Some((0.28 * sprite.cap_h * rest, 0.0));
+            if use_trail {
+                trail = Some((0.28 * sprite.cap_h * rest, 0.0));
+            }
             alpha = clamp01(k * 3.5);
         }
         PieceEnter::Type => {
-            type_frac = clamp01(t / 0.16);
+            if feel == BlockCameraFeel::Calm {
+                let u = clamp01(t / 0.24);
+                type_frac = 1.0 - (1.0 - u).powi(4);
+            } else {
+                type_frac = clamp01(t / 0.16);
+            }
         }
         _ => {
             alpha = clamp01(t / 0.12);

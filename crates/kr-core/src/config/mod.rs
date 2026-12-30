@@ -21,10 +21,25 @@ pub struct Config {
     pub block_scale: f32,
     pub block_album: bool,
     pub block_color: BlockColorMode,
+    pub block_camera: BlockCameraFeel,
+    pub block_glitch: bool,
+    pub block_trail: bool,
+    pub block_star: bool,
+    pub block_pillars: bool,
+    pub block_shadow: f32,
+    pub block_outline: f32,
+    pub block_outline_color: RgbColor,
     pub paper_scale: f32,
     pub paper_washi: bool,
     pub paper_dark: bool,
+    pub paper_tilt: f32,
     pub editorial_scale: f32,
+    pub editorial_accent: bool,
+    pub editorial_rules: bool,
+    pub editorial_numbers: bool,
+    pub editorial_shadow: f32,
+    pub editorial_outline: f32,
+    pub editorial_outline_color: RgbColor,
     pub position: Position,
     pub column_custom: bool,
     pub column_x: f32,
@@ -81,10 +96,33 @@ impl Default for Config {
             block_scale: 1.0,
             block_album: false,
             block_color: BlockColorMode::default(),
+            block_camera: BlockCameraFeel::default(),
+            block_glitch: true,
+            block_trail: true,
+            block_star: true,
+            block_pillars: true,
+            block_shadow: 0.32,
+            block_outline: 0.0,
+            block_outline_color: RgbColor {
+                r: 12,
+                g: 12,
+                b: 16,
+            },
             paper_scale: 0.9,
             paper_washi: true,
             paper_dark: false,
+            paper_tilt: 1.0,
             editorial_scale: 1.0,
+            editorial_accent: true,
+            editorial_rules: true,
+            editorial_numbers: true,
+            editorial_shadow: 0.30,
+            editorial_outline: 0.0,
+            editorial_outline_color: RgbColor {
+                r: 12,
+                g: 12,
+                b: 16,
+            },
             position: Position::default(),
             column_custom: false,
             column_x: 0.02,
@@ -149,6 +187,15 @@ impl Config {
         }
     }
 
+    pub fn effective_exit_secs(&self) -> f64 {
+        let tpl = self.active_edit_template();
+        if tpl == EditTemplate::Block && self.block_camera == BlockCameraFeel::Calm {
+            0.22
+        } else {
+            tpl.exit_secs()
+        }
+    }
+
     pub fn clamp(&mut self) {
         self.scale = self.scale.clamp(0.4, 1.6);
         self.edit_x = if self.edit_x.is_finite() {
@@ -175,6 +222,31 @@ impl Config {
             self.editorial_scale.clamp(0.3, 1.6)
         } else {
             1.0
+        };
+        self.block_shadow = if self.block_shadow.is_finite() {
+            self.block_shadow.clamp(0.0, 1.0)
+        } else {
+            0.32
+        };
+        self.block_outline = if self.block_outline.is_finite() {
+            self.block_outline.clamp(0.0, 6.0)
+        } else {
+            0.0
+        };
+        self.paper_tilt = if self.paper_tilt.is_finite() {
+            self.paper_tilt.clamp(0.0, 1.5)
+        } else {
+            1.0
+        };
+        self.editorial_shadow = if self.editorial_shadow.is_finite() {
+            self.editorial_shadow.clamp(0.0, 1.0)
+        } else {
+            0.30
+        };
+        self.editorial_outline = if self.editorial_outline.is_finite() {
+            self.editorial_outline.clamp(0.0, 6.0)
+        } else {
+            0.0
         };
         self.column_x = if self.column_x.is_finite() {
             self.column_x.clamp(0.0, 1.0)
@@ -424,18 +496,46 @@ mod tests {
             block_scale: 0.1,
             block_album: true,
             block_color: BlockColorMode::Accent,
+            block_camera: BlockCameraFeel::Calm,
+            block_glitch: false,
+            block_trail: false,
+            block_star: false,
+            block_pillars: false,
+            block_shadow: 1.5,
+            block_outline: 9.0,
+            block_outline_color: RgbColor {
+                r: 255,
+                g: 0,
+                b: 120,
+            },
             paper_scale: 0.3,
             paper_washi: false,
             paper_dark: true,
+            paper_tilt: 2.2,
             editorial_scale: 2.5,
+            editorial_accent: false,
+            editorial_rules: false,
+            editorial_numbers: false,
+            editorial_shadow: -0.5,
+            editorial_outline: 7.5,
+            editorial_outline_color: RgbColor {
+                r: 10,
+                g: 20,
+                b: 30,
+            },
             ..Default::default()
         };
         cfg.clamp();
         assert_eq!(cfg.edit_x, 0.90);
         assert_eq!(cfg.edit_y, 0.11);
         assert_eq!(cfg.block_scale, 0.3);
+        assert_eq!(cfg.block_shadow, 1.0);
+        assert_eq!(cfg.block_outline, 6.0);
         assert_eq!(cfg.paper_scale, 0.3);
+        assert_eq!(cfg.paper_tilt, 1.5);
         assert_eq!(cfg.editorial_scale, 1.6);
+        assert_eq!(cfg.editorial_shadow, 0.0);
+        assert_eq!(cfg.editorial_outline, 6.0);
         assert_eq!(cfg.effective_edit_scale(), 0.3);
 
         let json = cfg.to_json_pretty().expect("serialize");
@@ -447,10 +547,36 @@ mod tests {
         assert_eq!(reparsed.block_scale, 0.3);
         assert!(reparsed.block_album);
         assert_eq!(reparsed.block_color, BlockColorMode::Accent);
+        assert_eq!(reparsed.block_camera, BlockCameraFeel::Calm);
+        assert!(!reparsed.block_glitch);
+        assert!(!reparsed.block_trail);
+        assert!(!reparsed.block_star);
+        assert!(!reparsed.block_pillars);
+        assert_eq!(reparsed.block_shadow, 1.0);
+        assert_eq!(reparsed.block_outline, 6.0);
+        assert_eq!(reparsed.block_outline_color.r, 255);
         assert_eq!(reparsed.paper_scale, 0.3);
         assert!(!reparsed.paper_washi);
         assert!(reparsed.paper_dark);
+        assert_eq!(reparsed.paper_tilt, 1.5);
         assert_eq!(reparsed.editorial_scale, 1.6);
+        assert!(!reparsed.editorial_accent);
+        assert!(!reparsed.editorial_rules);
+        assert!(!reparsed.editorial_numbers);
+        assert_eq!(reparsed.editorial_shadow, 0.0);
+        assert_eq!(reparsed.editorial_outline, 6.0);
+        assert_eq!(reparsed.editorial_outline_color.b, 30);
+
+        // Old configs without new fields keep safe defaults matching previous behavior.
+        let legacy = Config::from_json_lossy(r#"{"mode":"edit","edit_template":"block"}"#);
+        assert_eq!(legacy.block_camera, BlockCameraFeel::Snappy);
+        assert!(
+            legacy.block_glitch && legacy.block_trail && legacy.block_star && legacy.block_pillars
+        );
+        assert!((legacy.block_shadow - 0.32).abs() < 0.001);
+        assert_eq!(legacy.block_outline, 0.0);
+        assert_eq!(legacy.paper_tilt, 1.0);
+        assert!(legacy.editorial_accent && legacy.editorial_rules && legacy.editorial_numbers);
     }
 
     #[test]

@@ -530,12 +530,7 @@ fn main() {
             needs_redraw = true;
         }
 
-        stage.tick_particles_with_exit(
-            dt,
-            pos_secs,
-            now_secs,
-            cfg.active_edit_template().exit_secs(),
-        );
+        stage.tick_particles_with_exit(dt, pos_secs, now_secs, cfg.effective_exit_secs());
         if screensaver.open {
             screensaver.stage.tick_particles(dt, pos_secs, now_secs);
         }

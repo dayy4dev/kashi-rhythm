@@ -131,6 +131,7 @@ pub(crate) fn poll_config_and_ipc(
             let discord_changed = reloaded.discord != cfg.discord;
             let layout_changed = reloaded.mode != cfg.mode
                 || reloaded.edit_template != cfg.edit_template
+                || reloaded.edit_allow_bottom != cfg.edit_allow_bottom
                 || reloaded.edit_custom_pos != cfg.edit_custom_pos
                 || (reloaded.edit_x - cfg.edit_x).abs() > 0.0005
                 || (reloaded.edit_y - cfg.edit_y).abs() > 0.0005
@@ -139,6 +140,8 @@ pub(crate) fn poll_config_and_ipc(
                 || (reloaded.editorial_scale - cfg.editorial_scale).abs() > 0.0005
                 || reloaded.block_album != cfg.block_album
                 || reloaded.block_color != cfg.block_color
+                || reloaded.block_camera != cfg.block_camera
+                || reloaded.block_pillars != cfg.block_pillars
                 || reloaded.paper_washi != cfg.paper_washi
                 || reloaded.paper_dark != cfg.paper_dark
                 || reloaded.position != cfg.position

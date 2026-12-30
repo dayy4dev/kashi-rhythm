@@ -65,6 +65,37 @@ impl SettingsApp {
         let tr = self.tr();
         let mut changed = false;
 
+        if self.cfg.active_edit_template().is_templated() {
+            let tpl_name = match self.cfg.active_edit_template() {
+                kr_core::config::EditTemplate::Block => "Kinetic Block",
+                kr_core::config::EditTemplate::Paper => "Paper Cutout",
+                kr_core::config::EditTemplate::Editorial => "Editorial",
+                kr_core::config::EditTemplate::Original => "Original",
+            };
+            let msg = format!(
+                "{tpl_name} is active. Text FX applies only to sublines; adjust Block and Editorial shadow and outline in General."
+            );
+            egui::Frame::new()
+                .fill(crate::theme::surface_elevated())
+                .stroke(egui::Stroke::new(1.0, crate::theme::border_subtle()))
+                .corner_radius(crate::theme::CONTROL_RADIUS)
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (bar, _) =
+                            ui.allocate_exact_size(egui::vec2(3.0, 16.0), egui::Sense::hover());
+                        ui.painter().rect_filled(bar, 1.5, accent());
+                        ui.label(
+                            egui::RichText::new(msg)
+                                .size(12.5)
+                                .color(crate::theme::text_secondary()),
+                        );
+                    });
+                });
+            ui.add_space(12.0);
+        }
+
         let raw_title = self
             .now_playing
             .title

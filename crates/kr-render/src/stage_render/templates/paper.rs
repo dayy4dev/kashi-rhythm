@@ -81,7 +81,16 @@ pub(super) fn draw(
             cfg.paper_washi && piece.washi,
             washi_rgb,
         );
-        draw_scrap(pixmap, &sprite, cam, piece, t, out, eff_alpha);
+        draw_scrap(
+            pixmap,
+            &sprite,
+            cam,
+            piece,
+            t,
+            out,
+            eff_alpha,
+            cfg.paper_tilt,
+        );
     }
 
     (
@@ -90,6 +99,7 @@ pub(super) fn draw(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_scrap(
     pixmap: &mut Pixmap,
     sprite: &PaperSprite,
@@ -98,6 +108,7 @@ fn draw_scrap(
     t: f32,
     out: f32,
     base_alpha: f32,
+    tilt_mul: f32,
 ) {
     let turn = if piece.seed & 1 == 0 { -1.0 } else { 1.0 };
     let k = clamp01(t / 0.42);
@@ -105,7 +116,7 @@ fn draw_scrap(
     let rest = 1.0 - e;
     let slow = (1.0 - clamp01(t / 0.75)).powi(2);
     let fall = out * out;
-    let angle = piece.angle_deg
+    let angle = piece.angle_deg * tilt_mul
         + turn * 34.0 * rest
         + 1.3 * (t * 1.1 + (piece.seed % 7) as f32).sin()
         + turn * 48.0 * fall;

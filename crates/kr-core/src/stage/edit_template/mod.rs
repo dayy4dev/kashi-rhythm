@@ -268,6 +268,38 @@ pub fn settle_camera(
     (cx, cy, fit)
 }
 
+/// Critically damped step superposition for the optional Calm camera feel.
+pub fn settle_camera_calm(
+    views: &[CameraView],
+    starts: &[f64],
+    pos_secs: f64,
+    tau_secs: f64,
+) -> (f32, f32, f32) {
+    if views.is_empty() {
+        return (0.0, 0.0, 1.0);
+    }
+    let mut cx = views[0].cx;
+    let mut cy = views[0].cy;
+    let mut fit = views[0].fit;
+    let tau = tau_secs.max(0.02);
+    for k in 1..views.len().min(starts.len()) {
+        let dt = pos_secs - starts[k];
+        if dt <= 0.0 {
+            break;
+        }
+        let u = dt / tau;
+        let e = if u > 12.0 {
+            1.0
+        } else {
+            (1.0 - (1.0 + u) * (-u).exp()) as f32
+        };
+        cx += (views[k].cx - views[k - 1].cx) * e;
+        cy += (views[k].cy - views[k - 1].cy) * e;
+        fit += (views[k].fit - views[k - 1].fit) * e;
+    }
+    (cx, cy, fit)
+}
+
 pub fn room_box(template: EditTemplate, screen_w: f32, screen_h: f32, size: f32) -> (f32, f32) {
     let (w_share, h_share) = match template {
         EditTemplate::Block => (0.32, 0.46),
@@ -366,6 +398,7 @@ pub fn plan_template<F>(
     screen_w: f32,
     screen_h: f32,
     size: f32,
+    block_pillars: bool,
     mut measure_em: F,
 ) -> Option<TemplatePlan>
 where
@@ -396,6 +429,7 @@ where
             room_h,
             screen_h,
             size,
+            block_pillars,
             &mut measure_em,
         )),
         EditTemplate::Paper => Some(paper::plan(
@@ -468,6 +502,7 @@ mod tests {
                 1920.0,
                 1080.0,
                 1.0,
+                true,
                 rough_measure,
             )
             .expect("plan");
@@ -480,6 +515,7 @@ mod tests {
                 1920.0,
                 1080.0,
                 1.0,
+                true,
                 rough_measure,
             )
             .expect("plan");
@@ -505,6 +541,7 @@ mod tests {
             1920.0,
             1080.0,
             0.3,
+            true,
             rough_measure,
         )
         .expect("paper plan");
@@ -586,6 +623,7 @@ mod tests {
             1920.0,
             1080.0,
             0.92,
+            true,
             rough_measure,
         )
         .expect("block plan");

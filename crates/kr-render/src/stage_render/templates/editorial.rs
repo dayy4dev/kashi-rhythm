@@ -93,94 +93,105 @@ pub(super) fn draw(
         ..Default::default()
     };
 
-    // Top-left and bottom-right geometric brackets echoing Japanese lyric print marks.
-    let mut b_pb = PathBuilder::new();
-    b_pb.move_to(bx0, by0 + arm);
-    b_pb.line_to(bx0, by0);
-    b_pb.line_to(bx0 + arm, by0);
-    b_pb.move_to(bx1 - arm, by1);
-    b_pb.line_to(bx1, by1);
-    b_pb.line_to(bx1, by1 - arm);
-    if let Some(path) = b_pb.finish() {
-        pixmap.stroke_path(&path, &rule_paint(rule_a, accent), &st, cam, None);
+    if cfg.editorial_rules {
+        // Top-left and bottom-right geometric brackets echoing Japanese lyric print marks.
+        let mut b_pb = PathBuilder::new();
+        b_pb.move_to(bx0, by0 + arm);
+        b_pb.line_to(bx0, by0);
+        b_pb.line_to(bx0 + arm, by0);
+        b_pb.move_to(bx1 - arm, by1);
+        b_pb.line_to(bx1, by1);
+        b_pb.line_to(bx1, by1 - arm);
+        if let Some(path) = b_pb.finish() {
+            pixmap.stroke_path(&path, &rule_paint(rule_a, accent), &st, cam, None);
+        }
+
+        // Subtle hairline top rule drawn progressively from the alignment edge.
+        let span = (bx1 - bx0) * 0.56 * frame_in;
+        let (rx0, rx1) = match align {
+            Position::Left => (bx0 + arm + 0.22, bx0 + arm + 0.22 + span),
+            Position::Right => (bx1 - arm - 0.22 - span, bx1 - arm - 0.22),
+            Position::Center => {
+                let mid = (bx0 + bx1) * 0.5;
+                (mid - span * 0.5, mid + span * 0.5)
+            }
+        };
+        if rx1 > rx0 + 0.05 {
+            let mut r_pb = PathBuilder::new();
+            r_pb.move_to(rx0, by0);
+            r_pb.line_to(rx1, by0);
+            if let Some(line_p) = r_pb.finish() {
+                let subtle = rule_paint(
+                    (base_alpha * frame_in * 0.42 * 255.0).round() as u8,
+                    [255, 255, 255],
+                );
+                pixmap.stroke_path(
+                    &line_p,
+                    &subtle,
+                    &Stroke {
+                        width: stroke_w * 0.72,
+                        ..st
+                    },
+                    cam,
+                    None,
+                );
+            }
+            // Small Kashi star mark anchored cleanly at the hairline endpoint.
+            let mut s_pb = PathBuilder::new();
+            let star_r = (0.14 + 0.06 * beat) * frame_in;
+            push_kashi_star(&mut s_pb, rx1 + 0.14, by0, star_r, age * 0.35);
+            if let Some(star) = s_pb.finish() {
+                pixmap.fill_path(
+                    &star,
+                    &rule_paint(
+                        (base_alpha * frame_in * (0.78 + 0.22 * beat) * 255.0).round() as u8,
+                        accent,
+                    ),
+                    FillRule::Winding,
+                    cam,
+                    None,
+                );
+            }
+        }
     }
 
-    // Subtle hairline top rule drawn progressively from the alignment edge.
-    let span = (bx1 - bx0) * 0.56 * frame_in;
-    let (rx0, rx1) = match align {
-        Position::Left => (bx0 + arm + 0.22, bx0 + arm + 0.22 + span),
-        Position::Right => (bx1 - arm - 0.22 - span, bx1 - arm - 0.22),
-        Position::Center => {
-            let mid = (bx0 + bx1) * 0.5;
-            (mid - span * 0.5, mid + span * 0.5)
-        }
-    };
-    if rx1 > rx0 + 0.05 {
-        let mut r_pb = PathBuilder::new();
-        r_pb.move_to(rx0, by0);
-        r_pb.line_to(rx1, by0);
-        if let Some(line_p) = r_pb.finish() {
-            let subtle = rule_paint(
-                (base_alpha * frame_in * 0.42 * 255.0).round() as u8,
-                [255, 255, 255],
-            );
-            pixmap.stroke_path(
-                &line_p,
-                &subtle,
-                &Stroke {
-                    width: stroke_w * 0.72,
-                    ..st
-                },
-                cam,
-                None,
-            );
-        }
-        // Small Kashi star mark anchored cleanly at the hairline endpoint.
-        let mut s_pb = PathBuilder::new();
-        let star_r = (0.14 + 0.06 * beat) * frame_in;
-        push_kashi_star(&mut s_pb, rx1 + 0.14, by0, star_r, age * 0.35);
-        if let Some(star) = s_pb.finish() {
-            pixmap.fill_path(
-                &star,
-                &rule_paint(
-                    (base_alpha * frame_in * (0.78 + 0.22 * beat) * 255.0).round() as u8,
-                    accent,
-                ),
-                FillRule::Winding,
-                cam,
-                None,
-            );
-        }
+    let out_rgb = [
+        cfg.editorial_outline_color.r,
+        cfg.editorial_outline_color.g,
+        cfg.editorial_outline_color.b,
+    ];
+    if cfg.editorial_numbers {
+        // Small editorial track index number (e.g. "01", "02") tucked above the line.
+        let num_text = format!("{:02}", plan.line_num.min(99));
+        let num_cap_r = renderer.cap_ratio(font_system, swash_cache, ed_sans, Weight::BOLD, false);
+        let num_px = (0.42 * unit / num_cap_r).clamp(12.0, 64.0);
+        let nsp = get_or_build_tpl_sprite(
+            renderer,
+            font_system,
+            swash_cache,
+            &num_text,
+            ed_sans,
+            num_px,
+            Weight::BOLD,
+            false,
+            1.14,
+            1.0,
+            mix_rgb(accent, [255, 255, 255], 0.25),
+            None,
+            false,
+            cfg.editorial_shadow * 0.85,
+            0.0,
+            out_rgb,
+        );
+        let n_scale = 0.42 / nsp.cap_h.max(1.0);
+        draw_tpl_sprite(
+            pixmap,
+            &nsp,
+            cam.pre_translate(bx0 + 0.10, by0 - 0.20)
+                .pre_scale(n_scale, n_scale),
+            base_alpha * frame_in * 0.85,
+        );
     }
-
-    // Small editorial track index number (e.g. "01", "02") tucked above the line.
-    let num_text = format!("{:02}", plan.line_num.min(99));
-    let num_cap_r = renderer.cap_ratio(font_system, swash_cache, ed_sans, Weight::BOLD, false);
-    let num_px = (0.42 * unit / num_cap_r).clamp(12.0, 64.0);
-    let nsp = get_or_build_tpl_sprite(
-        renderer,
-        font_system,
-        swash_cache,
-        &num_text,
-        ed_sans,
-        num_px,
-        Weight::BOLD,
-        false,
-        1.14,
-        1.0,
-        mix_rgb(accent, [255, 255, 255], 0.25),
-        None,
-        false,
-        0.25,
-    );
-    let n_scale = 0.42 / nsp.cap_h.max(1.0);
-    draw_tpl_sprite(
-        pixmap,
-        &nsp,
-        cam.pre_translate(bx0 + 0.10, by0 - 0.20)
-            .pre_scale(n_scale, n_scale),
-        base_alpha * frame_in * 0.85,
-    );
 
     for piece in &plan.pieces {
         let t = (pos_secs - piece.word.start) as f32;
@@ -199,13 +210,17 @@ pub(super) fn draw(
         };
         let tracking = if is_serif { 1.0 } else { 1.04 };
         let (fill_rgb, grad) = if is_serif && !piece.word.is_adlib {
-            match cfg.color {
-                ColorMode::White => ([255, 255, 255], None),
-                ColorMode::Custom => (cols[0], None),
-                ColorMode::Album => (
-                    mix_rgb(album_palette[0], [255, 255, 255], 0.18),
-                    Some(album_palette),
-                ),
+            if !cfg.editorial_accent {
+                ([255, 255, 255], None)
+            } else {
+                match cfg.color {
+                    ColorMode::White => ([255, 255, 255], None),
+                    ColorMode::Custom => (cols[0], None),
+                    ColorMode::Album => (
+                        mix_rgb(album_palette[0], [255, 255, 255], 0.18),
+                        Some(album_palette),
+                    ),
+                }
             }
         } else if piece.word.is_adlib {
             (mix_rgb(accent, [255, 255, 255], 0.55), None)
@@ -229,7 +244,9 @@ pub(super) fn draw(
             fill_rgb,
             grad,
             false,
-            0.30,
+            cfg.editorial_shadow,
+            cfg.editorial_outline,
+            out_rgb,
         );
         let norm_scale = piece.size / sprite.cap_h.max(1.0);
         let pt = cam

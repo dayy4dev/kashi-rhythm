@@ -1,4 +1,5 @@
 mod cover_card;
+mod edit_template_card;
 mod general;
 mod integrations;
 mod language;

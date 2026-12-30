@@ -248,9 +248,16 @@ pub(super) fn get_or_build_tpl_sprite(
     grad: Option<[[u8; 3]; 3]>,
     upright: bool,
     shadow_alpha: f32,
+    outline_w: f32,
+    outline_rgb: [u8; 3],
 ) -> TplSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
     let px_q = px.clamp(8.0, 320.0).round() as u32;
+    let out_w = if outline_w >= 0.3 {
+        outline_w.clamp(0.3, 6.0)
+    } else {
+        0.0
+    };
     let key = TplSpriteKey {
         text: text.to_owned(),
         family,
@@ -266,6 +273,12 @@ pub(super) fn get_or_build_tpl_sprite(
         use_grad: grad.is_some(),
         upright,
         shadow_alpha_x100: (shadow_alpha.clamp(0.0, 1.0) * 100.0).round() as u8,
+        outline_w_x10: (out_w * 10.0).round() as u8,
+        outline_u32: if out_w > 0.0 {
+            rgb_arr_u32(outline_rgb)
+        } else {
+            0
+        },
     };
     if let Some(hit) = renderer.sprites.get_mut(&key) {
         hit.last_used = renderer.lru_clock;
@@ -275,7 +288,7 @@ pub(super) fn get_or_build_tpl_sprite(
     let rpx = px_q as f32;
     let cap_h =
         (rpx * renderer.cap_ratio(font_system, swash_cache, family, weight, italic)).max(6.0);
-    let pad = (rpx * 0.08 + 8.0).ceil().clamp(10.0, 22.0);
+    let pad = (rpx * 0.08 + 8.0 + out_w.ceil()).ceil().clamp(10.0, 28.0);
     let (mask, bw, bh, ascent, text_w) = rasterize_text_mask(
         font_system,
         swash_cache,
@@ -302,6 +315,23 @@ pub(super) fn get_or_build_tpl_sprite(
             dy,
             [0, 0, 0],
             shadow_alpha,
+        );
+    }
+    if out_w > 0.0 {
+        // Bake outline once into the cached sprite so per-frame draw cost stays flat.
+        let rad = (out_w * (rpx / 64.0).clamp(0.65, 2.2))
+            .round()
+            .clamp(1.0, 8.0) as i32;
+        let ring = super::super::helpers::dilate_mask(&mask, bw, bh, rad);
+        super::super::helpers::composite_mask_rgba(
+            &mut rgba,
+            bw,
+            bh,
+            &ring,
+            0,
+            0,
+            outline_rgb,
+            1.0,
         );
     }
     if let Some(pal) = grad {

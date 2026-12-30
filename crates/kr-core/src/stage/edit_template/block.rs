@@ -226,6 +226,7 @@ pub(super) fn plan<F>(
     room_h: f32,
     screen_h: f32,
     size: f32,
+    block_pillars: bool,
     measure_em: &mut F,
 ) -> TemplatePlan
 where
@@ -282,7 +283,11 @@ where
         && rows[0].len() == 1
         && rows[0][0].text.chars().count() <= 5
         && rng.f32() < 0.4;
-    let pillar = choose_pillar(&rows, rng);
+    let pillar = if block_pillars {
+        choose_pillar(&rows, rng)
+    } else {
+        None
+    };
 
     let mut right_wall: Option<(f32, f32)> = None;
     let mut r = 0usize;
