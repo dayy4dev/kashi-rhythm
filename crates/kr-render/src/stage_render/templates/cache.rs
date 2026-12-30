@@ -4,7 +4,7 @@ use std::sync::Arc;
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
 use kr_core::config::{EditTemplate, Position};
 use kr_core::lyrics::model::Line;
-use kr_core::stage::edit_template::{TemplatePlan, plan_template};
+use kr_core::stage::edit_template::TemplatePlan;
 use tiny_skia::Pixmap;
 
 use crate::fonts::pick_installed_family;
@@ -12,6 +12,7 @@ use crate::fonts::pick_installed_family;
 pub(super) const PLAN_CACHE_CAP: usize = 8;
 pub(super) const SPRITE_CACHE_CAP: usize = 40;
 pub(super) const PAPER_CACHE_CAP: usize = 40;
+pub(super) const STRIP_CACHE_CAP: usize = 8;
 const EM_CACHE_CAP: usize = 192;
 const PROBE_PX: f32 = 100.0;
 
@@ -22,6 +23,11 @@ struct PlanKey {
     chars_len: usize,
     text_hash: u64,
     adlib_hash: u64,
+    paper_romaji: bool,
+    romaji_hash: u64,
+    adlib_romaji_hash: u64,
+    romaji_font: String,
+    romaji_italic: bool,
     idx: usize,
     template: u8,
     align: u8,
@@ -34,7 +40,7 @@ struct PlanKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct EmKey {
     text: String,
-    family: &'static str,
+    family: String,
     weight: u16,
     italic: bool,
     tracking_x100: u16,
@@ -74,6 +80,10 @@ pub(super) struct TplSprite {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct PaperKey {
     pub(super) text: String,
+    pub(super) romaji: String,
+    pub(super) romaji_font: String,
+    pub(super) romaji_italic: bool,
+    pub(super) romaji_op_x100: u8,
     pub(super) family: &'static str,
     pub(super) px_q: u32,
     pub(super) seed: u64,
@@ -87,6 +97,26 @@ pub(super) struct PaperKey {
 pub(super) struct PaperSprite {
     pub(super) pixmap: Arc<Pixmap>,
     pub(super) em_px: f32,
+    pub(super) last_used: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct StripKey {
+    pub(super) text: String,
+    pub(super) font: String,
+    pub(super) px_q: u32,
+    pub(super) w_q: u32,
+    pub(super) h_q: u32,
+    pub(super) italic: bool,
+    pub(super) dark: bool,
+    pub(super) is_romaji: bool,
+    pub(super) washi_rgb: u32,
+    pub(super) op_x100: u8,
+}
+
+#[derive(Clone)]
+pub(super) struct StripSprite {
+    pub(super) pixmap: Arc<Pixmap>,
     pub(super) last_used: u64,
 }
 
@@ -117,9 +147,10 @@ pub(crate) struct TemplateRenderer {
     fonts: TemplateFonts,
     plans: HashMap<PlanKey, TemplatePlan>,
     em_widths: HashMap<EmKey, f32>,
-    cap_ratios: HashMap<(&'static str, u16, bool), f32>,
+    cap_ratios: HashMap<(String, u16, bool), f32>,
     pub(super) sprites: HashMap<TplSpriteKey, TplSprite>,
     pub(super) papers: HashMap<PaperKey, PaperSprite>,
+    pub(super) paper_strips: HashMap<StripKey, StripSprite>,
     pub(super) lru_clock: u64,
 }
 
@@ -140,6 +171,7 @@ impl TemplateRenderer {
             cap_ratios: HashMap::new(),
             sprites: HashMap::new(),
             papers: HashMap::new(),
+            paper_strips: HashMap::new(),
             lru_clock: 0,
         }
     }
@@ -183,17 +215,18 @@ impl TemplateRenderer {
         self.em_widths.clear();
         self.sprites.clear();
         self.papers.clear();
+        self.paper_strips.clear();
     }
 
     pub(super) fn cap_ratio(
         &mut self,
         font_system: &mut FontSystem,
         swash_cache: &mut SwashCache,
-        family: &'static str,
+        family: &str,
         weight: Weight,
         italic: bool,
     ) -> f32 {
-        let key = (family, weight.0, italic);
+        let key = (family.to_owned(), weight.0, italic);
         if let Some(&r) = self.cap_ratios.get(&key) {
             return r;
         }
@@ -229,12 +262,40 @@ impl TemplateRenderer {
     }
 
     #[allow(clippy::too_many_arguments)]
+    pub(super) fn measure_px_dyn(
+        &mut self,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+        text: &str,
+        family: &str,
+        weight: Weight,
+        italic: bool,
+        px: f32,
+    ) -> f32 {
+        if text.is_empty() {
+            return 0.0;
+        }
+        let em = self.measure_em(
+            font_system,
+            swash_cache,
+            text,
+            family,
+            weight,
+            italic,
+            1.0,
+            1.0,
+        );
+        let cap_r = self.cap_ratio(font_system, swash_cache, family, weight, italic);
+        em * px * cap_r
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn measure_em(
         &mut self,
         font_system: &mut FontSystem,
         swash_cache: &mut SwashCache,
         text: &str,
-        family: &'static str,
+        family: &str,
         weight: Weight,
         italic: bool,
         tracking: f32,
@@ -245,7 +306,7 @@ impl TemplateRenderer {
         }
         let key = EmKey {
             text: text.to_owned(),
-            family,
+            family: family.to_owned(),
             weight: weight.0,
             italic,
             tracking_x100: (tracking * 100.0).round() as u16,
@@ -297,14 +358,52 @@ impl TemplateRenderer {
         screen_h: f32,
         size: f32,
         block_pillars: bool,
+        paper_romaji: bool,
+        romaji_font: &str,
+        romaji_italic: bool,
     ) -> Option<TemplatePlan> {
         let line = lines.get(idx)?;
+        let use_paper_romaji = template == EditTemplate::Paper && paper_romaji;
+        let romaji_hash = if use_paper_romaji {
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            for sp in &line.romaji_spans {
+                for b in (sp.byte_start as u64).to_le_bytes() {
+                    h ^= b as u64;
+                    h = h.wrapping_mul(0x0100_0000_01b3);
+                }
+                for b in (sp.byte_end as u64).to_le_bytes() {
+                    h ^= b as u64;
+                    h = h.wrapping_mul(0x0100_0000_01b3);
+                }
+                for b in sp.reading.as_bytes() {
+                    h ^= *b as u64;
+                    h = h.wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+            h
+        } else {
+            0
+        };
+        let adlib_romaji_hash = if use_paper_romaji {
+            kr_core::stage::edit_template::line_seed(idx, &line.adlib_romaji)
+        } else {
+            0
+        };
         let key = PlanKey {
             line_bits: line.time_secs.to_bits(),
             end_bits: line.end_secs.map_or(0, f64::to_bits),
             chars_len: line.chars.as_ref().map_or(0, Vec::len),
             text_hash: kr_core::stage::edit_template::line_seed(idx, &line.text),
             adlib_hash: kr_core::stage::edit_template::line_seed(idx, &line.adlib),
+            paper_romaji: use_paper_romaji,
+            romaji_hash,
+            adlib_romaji_hash,
+            romaji_font: if use_paper_romaji {
+                romaji_font.to_owned()
+            } else {
+                String::new()
+            },
+            romaji_italic: use_paper_romaji && romaji_italic,
             idx,
             template: match template {
                 EditTemplate::Original => 0,
@@ -333,7 +432,7 @@ impl TemplateRenderer {
         let ed_sans = fonts.ed_sans;
         let ed_serif = fonts.ed_serif;
 
-        let plan = plan_template(
+        let plan = kr_core::stage::edit_template::plan_template_opts(
             template,
             idx,
             lines,
@@ -343,7 +442,9 @@ impl TemplateRenderer {
             screen_h,
             size,
             block_pillars,
-            |text, heavy, italic| match template {
+            use_paper_romaji,
+            romaji_italic,
+            &mut |text, heavy, italic| match template {
                 EditTemplate::Block => {
                     if heavy {
                         let w = if block_heavy.eq_ignore_ascii_case("Impact") {
@@ -374,16 +475,31 @@ impl TemplateRenderer {
                         )
                     }
                 }
-                EditTemplate::Paper => self.measure_em(
-                    font_system,
-                    swash_cache,
-                    text,
-                    hand_fam,
-                    Weight::NORMAL,
-                    false,
-                    1.0,
-                    1.0,
-                ),
+                EditTemplate::Paper => {
+                    if heavy {
+                        self.measure_em(
+                            font_system,
+                            swash_cache,
+                            text,
+                            romaji_font,
+                            Weight::SEMIBOLD,
+                            italic,
+                            1.0,
+                            1.0,
+                        )
+                    } else {
+                        self.measure_em(
+                            font_system,
+                            swash_cache,
+                            text,
+                            hand_fam,
+                            Weight::NORMAL,
+                            false,
+                            1.0,
+                            1.0,
+                        )
+                    }
+                }
                 EditTemplate::Editorial => {
                     if italic {
                         self.measure_em(

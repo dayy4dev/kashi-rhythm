@@ -61,6 +61,7 @@ fn put_row(
         let w = measure_em(&word.text.to_uppercase(), heavy, false) * size;
         pieces.push(WordPiece {
             word,
+            romaji: String::new(),
             rect: RectF::new(x, y, w, size),
             size,
             heavy,
@@ -125,6 +126,7 @@ fn put_left_pillar(
     let span = length * thick;
     pieces.push(WordPiece {
         word,
+        romaji: String::new(),
         rect: RectF::new(0.0, y, thick, span),
         size: thick,
         heavy: true,
@@ -179,6 +181,7 @@ fn put_right_pillar(
         let start = top;
         pieces.push(WordPiece {
             word,
+            romaji: String::new(),
             rect: RectF::new(x, start, thick, span),
             size: thick,
             heavy: true,
@@ -199,6 +202,7 @@ fn put_right_pillar(
         let start = top + ((rows_h - span) * 0.5).max(-0.35);
         pieces.push(WordPiece {
             word,
+            romaji: String::new(),
             rect: RectF::new(x, start, thick, span),
             size: thick,
             heavy: true,
@@ -251,6 +255,7 @@ where
         hang = w + 0.35;
         pieces.push(WordPiece {
             word: tw,
+            romaji: String::new(),
             rect: RectF::new(-hang, 0.0, w, small),
             size: small,
             heavy: false,

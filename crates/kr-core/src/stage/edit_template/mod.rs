@@ -1,6 +1,10 @@
 mod block;
 mod editorial;
 mod paper;
+mod tokens;
+
+pub use paper::PAPER_ROMAJI_RATIO;
+pub use tokens::{is_cjk, tokenize_cjk, tokenize_with_spans};
 
 use crate::animation::clamp01;
 use crate::config::{EditTemplate, Position};
@@ -10,11 +14,11 @@ use crate::lyrics::model::Line;
 use super::types::{RectF, SimpleRng};
 
 const LINGER_SECS: f64 = 1.5;
-const CJK_CHUNK: usize = 4;
 
 #[derive(Debug, Clone)]
 pub struct WordToken {
     pub text: String,
+    pub romaji: String,
     pub cstart: usize,
     pub start: f64,
     pub score: f32,
@@ -35,6 +39,7 @@ pub enum PieceEnter {
 #[derive(Debug, Clone)]
 pub struct WordPiece {
     pub word: WordToken,
+    pub romaji: String,
     pub rect: RectF,
     pub size: f32,
     pub heavy: bool,
@@ -83,56 +88,6 @@ pub fn line_seed(idx: usize, text: &str) -> u64 {
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     h
-}
-
-pub fn is_cjk(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{3040}'..='\u{30FF}'
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            | '\u{AC00}'..='\u{D7AF}'
-    )
-}
-
-pub fn tokenize_cjk(text: &str) -> Vec<(String, usize)> {
-    let mut out = Vec::new();
-    let mut run = String::new();
-    let mut run_start = 0usize;
-    let mut char_idx = 0usize;
-
-    let flush = |run: &mut String, start: usize, out: &mut Vec<(String, usize)>| {
-        if run.is_empty() {
-            return;
-        }
-        let chars: Vec<char> = run.chars().collect();
-        if chars.len() > CJK_CHUNK + 1 && chars.iter().copied().any(is_cjk) {
-            let mut i = 0usize;
-            while i < chars.len() {
-                let end = (i + CJK_CHUNK).min(chars.len());
-                let chunk: String = chars[i..end].iter().collect();
-                out.push((chunk, start + i));
-                i = end;
-            }
-        } else {
-            out.push((std::mem::take(run), start));
-        }
-        run.clear();
-    };
-
-    for ch in text.chars() {
-        if ch.is_whitespace() {
-            flush(&mut run, run_start, &mut out);
-        } else {
-            if run.is_empty() {
-                run_start = char_idx;
-            }
-            run.push(ch);
-        }
-        char_idx += 1;
-    }
-    flush(&mut run, run_start, &mut out);
-    out
 }
 
 pub fn word_starts(line: &Line, tokens: &[(String, usize)], next_time: f64) -> Vec<f64> {
@@ -191,20 +146,38 @@ pub fn build_tokens(
     idx: usize,
     word_lines: &std::collections::HashMap<String, usize>,
 ) -> Vec<WordToken> {
+    build_tokens_impl(lines, idx, word_lines, false)
+}
+
+fn build_tokens_impl(
+    lines: &[Line],
+    idx: usize,
+    word_lines: &std::collections::HashMap<String, usize>,
+    include_romaji: bool,
+) -> Vec<WordToken> {
     let line = &lines[idx];
     let next_t = lines
         .get(idx + 1)
         .map_or(line.time_secs + 6.0, |l| l.time_secs);
-    let found = tokenize_cjk(&line.text);
-    let starts = word_starts(line, &found, next_t);
+    let found: Vec<(String, usize, String)> = if include_romaji {
+        tokenize_with_spans(&line.text, &line.romaji_spans)
+    } else {
+        tokenize_cjk(&line.text)
+            .into_iter()
+            .map(|(t, c)| (t, c, String::new()))
+            .collect()
+    };
+    let pairs: Vec<(String, usize)> = found.iter().map(|(t, c, _)| (t.clone(), *c)).collect();
+    let starts = word_starts(line, &pairs, next_t);
     let mut words: Vec<WordToken> = found
         .into_iter()
         .zip(starts)
         .enumerate()
-        .map(|(i, ((text, cstart), start))| {
+        .map(|(i, ((text, cstart, romaji), start))| {
             let score = word_score(line, word_lines, &text, cstart, i);
             WordToken {
                 text,
+                romaji,
                 cstart,
                 start,
                 score,
@@ -215,8 +188,14 @@ pub fn build_tokens(
     if !line.adlib.is_empty() {
         let last = words.last().map_or(line.time_secs, |w| w.start);
         let at = line.adlib_time_secs.unwrap_or(last + 0.2);
+        let adlib_romaji = if include_romaji {
+            line.adlib_romaji.trim().to_owned()
+        } else {
+            String::new()
+        };
         words.push(WordToken {
             text: format!("({})", line.adlib),
+            romaji: adlib_romaji,
             cstart: usize::MAX,
             start: at,
             score: 0.0,
@@ -404,11 +383,46 @@ pub fn plan_template<F>(
 where
     F: FnMut(&str, bool, bool) -> f32,
 {
+    plan_template_opts(
+        template,
+        idx,
+        lines,
+        word_lines,
+        align,
+        screen_w,
+        screen_h,
+        size,
+        block_pillars,
+        false,
+        false,
+        &mut measure_em,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn plan_template_opts<F>(
+    template: EditTemplate,
+    idx: usize,
+    lines: &[Line],
+    word_lines: &std::collections::HashMap<String, usize>,
+    align: Position,
+    screen_w: f32,
+    screen_h: f32,
+    size: f32,
+    block_pillars: bool,
+    paper_romaji: bool,
+    paper_romaji_italic: bool,
+    measure_em: &mut F,
+) -> Option<TemplatePlan>
+where
+    F: FnMut(&str, bool, bool) -> f32,
+{
     let line = lines.get(idx)?;
     if line.text.trim().is_empty() {
         return None;
     }
-    let words = build_tokens(lines, idx, word_lines);
+    let include_romaji = template == EditTemplate::Paper && paper_romaji;
+    let words = build_tokens_impl(lines, idx, word_lines, include_romaji);
     if words.is_empty() {
         return None;
     }
@@ -430,7 +444,7 @@ where
             screen_h,
             size,
             block_pillars,
-            &mut measure_em,
+            measure_em,
         )),
         EditTemplate::Paper => Some(paper::plan(
             idx,
@@ -443,7 +457,8 @@ where
             room_h,
             screen_h,
             size,
-            &mut measure_em,
+            paper_romaji_italic,
+            measure_em,
         )),
         EditTemplate::Editorial => Some(editorial::plan(
             idx,
@@ -457,7 +472,7 @@ where
             room_h,
             screen_h,
             size,
-            &mut measure_em,
+            measure_em,
         )),
         EditTemplate::Original => None,
     }

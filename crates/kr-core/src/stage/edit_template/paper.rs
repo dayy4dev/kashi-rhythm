@@ -4,6 +4,8 @@ use super::super::types::{RectF, SimpleRng};
 use super::{CameraView, PieceEnter, TemplatePlan, WordPiece, WordToken, bounds_until};
 
 const HAND_STRETCH: f32 = 0.90;
+pub const PAPER_ROMAJI_RATIO: f32 = 0.31;
+const PAPER_ROMAJI_EXTRA_H: f32 = 0.42;
 
 fn word_size(word: &WordToken) -> f32 {
     if word.is_adlib {
@@ -49,6 +51,7 @@ pub(super) fn plan<F>(
     room_h: f32,
     screen_h: f32,
     size: f32,
+    romaji_italic: bool,
     measure_em: &mut F,
 ) -> TemplatePlan
 where
@@ -69,7 +72,26 @@ where
         let widths: Vec<f32> = row
             .iter()
             .zip(&sizes)
-            .map(|(w, &sz)| measure_em(&w.text, false, false) * HAND_STRETCH * sz + 0.44)
+            .map(|(w, &sz)| {
+                let main_w = measure_em(&w.text, false, false) * HAND_STRETCH * sz;
+                let roma_w = if w.romaji.is_empty() {
+                    0.0
+                } else {
+                    measure_em(&w.romaji, true, romaji_italic) * PAPER_ROMAJI_RATIO * sz
+                };
+                main_w.max(roma_w) + 0.44
+            })
+            .collect();
+        let heights: Vec<f32> = row
+            .iter()
+            .zip(&sizes)
+            .map(|(w, &sz)| {
+                if w.romaji.is_empty() {
+                    sz * 1.02
+                } else {
+                    sz * (1.02 + PAPER_ROMAJI_EXTRA_H)
+                }
+            })
             .collect();
         let gaps: Vec<f32> = (0..row.len()).map(|_| rng.range(0.38, 0.96)).collect();
         let total = widths.iter().sum::<f32>() + gaps.iter().skip(1).sum::<f32>();
@@ -80,20 +102,27 @@ where
         } else {
             rng.range(-0.30, 0.30) - total * 0.5
         };
-        let tall = sizes.iter().copied().fold(0.0_f32, f32::max) * 1.12;
-        for (j, ((word, sz), width)) in row.into_iter().zip(sizes).zip(widths).enumerate() {
+        let tall = heights.iter().copied().fold(0.0_f32, f32::max) * 1.08;
+        for (j, (((word, sz), width), high)) in row
+            .into_iter()
+            .zip(sizes)
+            .zip(widths)
+            .zip(heights)
+            .enumerate()
+        {
             if j > 0 {
                 x += gaps[j];
             }
-            let high = sz * 1.02;
             let top = y + (tall - high) * 0.5 + rng.range(-0.20, 0.20);
             let angle = if word.is_adlib {
                 rng.range(-15.0, 15.0)
             } else {
                 rng.range(-11.0, 11.0)
             };
+            let romaji = word.romaji.clone();
             pieces.push(WordPiece {
                 word,
+                romaji,
                 rect: RectF::new(x, top, width, high),
                 size: sz,
                 heavy: false,
@@ -107,7 +136,7 @@ where
             });
             x += width;
         }
-        y += tall + rng.range(0.36, 0.54);
+        y += tall + rng.range(0.40, 0.58);
     }
 
     if let Some(first) = pieces.first_mut() {

@@ -96,7 +96,7 @@ pub(super) fn rasterize_text_mask(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
     text: &str,
-    family: &'static str,
+    family: &str,
     px: f32,
     weight: Weight,
     italic: bool,

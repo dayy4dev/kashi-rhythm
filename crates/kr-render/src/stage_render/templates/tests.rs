@@ -99,6 +99,9 @@ fn plan_cache_distinguishes_different_text_at_same_timestamp() {
             720.0,
             1.0,
             true,
+            false,
+            "Segoe UI",
+            false,
         )
         .expect("plan a");
     let pb = tr
@@ -114,7 +117,205 @@ fn plan_cache_distinguishes_different_text_at_same_timestamp() {
             720.0,
             1.0,
             true,
+            false,
+            "Segoe UI",
+            false,
         )
         .expect("plan b");
     assert_ne!(pa.pieces[0].word.text, pb.pieces[0].word.text);
+}
+
+#[test]
+fn paper_inline_romaji_and_translation_strip_handle_edge_cases() {
+    use kr_core::lyrics::model::RomajiSpan;
+
+    let mut fs = crate::fonts::create_font_system();
+    let mut sw = SwashCache::new();
+    let mut sr = StageRenderer::new();
+
+    let jp_text = "みっつ まっすぐなこの気持ち 気づいて";
+    let mut jp = Line::new(0.0, jp_text);
+    jp.romaji = "mittsu massugu na kono kimochi kizuite".to_owned();
+    jp.translation =
+        "Ketiga, sadari perasaanku yang tulus ini meski terasa panjang sekali untuk satu baris"
+            .to_owned();
+    jp.adlib = "お願い".to_owned();
+    jp.adlib_romaji = "onegai".to_owned();
+    jp.romaji_spans = ["みっつ", "まっすぐ", "な", "この", "気持ち", "気づいて"]
+        .into_iter()
+        .zip(["mittsu", "massugu", "na", "kono", "kimochi", "kizuite"])
+        .map(|(n, r)| {
+            let s = jp_text.find(n).unwrap();
+            RomajiSpan {
+                byte_start: s,
+                byte_end: s + n.len(),
+                reading: r.to_owned(),
+            }
+        })
+        .collect();
+
+    let kr_text = "그렇게나 말하고 싶던 I say I love you";
+    let mut kr = Line::new(4.0, kr_text);
+    kr.romaji = "geureokena malhago sipdeon I say I love you".to_owned();
+    kr.translation = "Yang begitu ingin kukatakan, aku cinta padamu".to_owned();
+    kr.romaji_spans = [
+        ("그렇게나", "geureokena"),
+        ("말하고", "malhago"),
+        ("싶던", "sipdeon"),
+    ]
+    .into_iter()
+    .map(|(n, r)| {
+        let s = kr_text.find(n).unwrap();
+        RomajiSpan {
+            byte_start: s,
+            byte_end: s + n.len(),
+            reading: r.to_owned(),
+        }
+    })
+    .collect();
+
+    let mut fallback = Line::new(8.0, "Fallback romaji line");
+    fallback.romaji = "line without spans".to_owned();
+    fallback.translation = "Baris cadangan tanpa span".to_owned();
+
+    let lines = vec![jp, kr, fallback];
+    let pal = [[244, 134, 162], [116, 190, 255], [255, 224, 178]];
+
+    for (idx, dark, pos, custom_pos, glow) in [
+        (0, false, Position::Right, Some((0.90, 0.50)), true),
+        (0, true, Position::Left, Some((0.10, 0.89)), true),
+        (1, false, Position::Center, None, false),
+        (2, true, Position::Right, Some((0.90, 0.11)), false),
+    ] {
+        let mut cfg = Config {
+            mode: kr_core::config::DisplayMode::Edit,
+            edit_template: EditTemplate::Paper,
+            paper_dark: dark,
+            paper_washi: true,
+            paper_tilt: 1.0,
+            position: pos,
+            edit_custom_pos: custom_pos.is_some(),
+            edit_x: custom_pos.map_or(0.5, |p| p.0),
+            edit_y: custom_pos.map_or(0.5, |p| p.1),
+            romaji: kr_core::config::RomajiSettings {
+                enabled: true,
+                opacity: 0.8,
+                ..Default::default()
+            },
+            translation: kr_core::config::TranslationSettings {
+                enabled: true,
+                opacity: 0.5,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.glow.enabled = glow;
+        cfg.outline.enabled = glow;
+        cfg.clamp();
+
+        let mut stage = Stage::new(7);
+        let t0 = lines[idx].time_secs;
+        stage.advance(
+            &lines,
+            Some(idx),
+            t0,
+            1280.0,
+            720.0,
+            cfg.effective_edit_scale(),
+            36.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (220.0, 56.0),
+        );
+        let mut input = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: t0 + 2.0,
+            pos_secs: t0 + 2.0,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        let frame = sr
+            .render(&mut fs, &mut sw, &mut input)
+            .expect("paper frame");
+        assert!(frame.x >= 0 && frame.y >= 0);
+        assert!(frame.x + frame.width as i32 <= 1280);
+        assert!(frame.y + frame.height as i32 <= 720);
+        assert!(frame.bgra_premul.chunks_exact(4).any(|px| px[3] > 200));
+    }
+
+    // Plan cache must separate romaji on/off and never leak romaji into Block/Editorial.
+    let wl = HashMap::new();
+    let p_off = sr
+        .template_renderer
+        .get_or_build_plan(
+            &mut fs,
+            &mut sw,
+            EditTemplate::Paper,
+            &lines,
+            &wl,
+            0,
+            Position::Center,
+            1280.0,
+            720.0,
+            0.9,
+            true,
+            false,
+            "Lagu Sans",
+            false,
+        )
+        .expect("paper plan off");
+    let p_on = sr
+        .template_renderer
+        .get_or_build_plan(
+            &mut fs,
+            &mut sw,
+            EditTemplate::Paper,
+            &lines,
+            &wl,
+            0,
+            Position::Center,
+            1280.0,
+            720.0,
+            0.9,
+            true,
+            true,
+            "Lagu Sans",
+            false,
+        )
+        .expect("paper plan on");
+    assert!(p_off.pieces.iter().all(|p| p.romaji.is_empty()));
+    assert!(p_on.pieces.iter().any(|p| p.romaji == "kimochi"));
+    assert!(
+        p_on.pieces
+            .iter()
+            .any(|p| p.word.is_adlib && p.romaji == "onegai")
+    );
+
+    let p_block = sr
+        .template_renderer
+        .get_or_build_plan(
+            &mut fs,
+            &mut sw,
+            EditTemplate::Block,
+            &lines,
+            &wl,
+            0,
+            Position::Center,
+            1280.0,
+            720.0,
+            0.9,
+            true,
+            true,
+            "Lagu Sans",
+            false,
+        )
+        .expect("block plan");
+    assert!(p_block.pieces.iter().all(|p| p.romaji.is_empty()));
 }

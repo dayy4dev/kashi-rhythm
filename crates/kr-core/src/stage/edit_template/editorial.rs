@@ -144,6 +144,7 @@ where
             let top = y + (row_h - item.size);
             pieces.push(WordPiece {
                 word: item.word,
+                romaji: String::new(),
                 rect: RectF::new(x, top, item.width, item.size),
                 size: item.size,
                 heavy: item.italic,

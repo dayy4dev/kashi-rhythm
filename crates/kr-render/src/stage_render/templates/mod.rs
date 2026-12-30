@@ -3,12 +3,16 @@ mod bounds;
 mod cache;
 mod editorial;
 mod paper;
+mod paper_strip;
 mod raster;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use cache::TemplateRenderer;
-use cache::{PAPER_CACHE_CAP, PaperKey, PaperSprite, SPRITE_CACHE_CAP, TplSprite, TplSpriteKey};
+use cache::{
+    PAPER_CACHE_CAP, PaperKey, PaperSprite, SPRITE_CACHE_CAP, STRIP_CACHE_CAP, StripKey,
+    StripSprite, TplSprite, TplSpriteKey,
+};
 use raster::{
     draw_tpl_sprite, draw_tpl_sprite_q, get_or_build_tpl_sprite, rasterize_text_mask,
     render_interlude_only,
@@ -27,6 +31,12 @@ use super::sprite::blit_sprite;
 use crate::LayerFrame;
 use crate::colors::WHITE_PALETTE;
 use crate::fonts::ensure_template_fonts;
+
+struct PaperSub {
+    ext_y: (f32, f32),
+    romaji: Option<paper_strip::StripSpec>,
+    translation: Option<paper_strip::StripSpec>,
+}
 
 impl TemplateRenderer {
     #[allow(clippy::too_many_arguments)]
@@ -187,6 +197,9 @@ impl TemplateRenderer {
                     sh,
                     s,
                     cfg.block_pillars,
+                    cfg.romaji.enabled,
+                    &cfg.font,
+                    cfg.romaji.italic,
                 ) {
                     items.push((e.clone(), plan, gone, false));
                 }
@@ -218,6 +231,9 @@ impl TemplateRenderer {
                     sh,
                     s,
                     cfg.block_pillars,
+                    cfg.romaji.enabled,
+                    &cfg.font,
+                    cfg.romaji.italic,
                 ) {
                     items.push((cur, plan, 0.0, true));
                 }
@@ -236,6 +252,7 @@ impl TemplateRenderer {
         let safe_pad = bounds::SAFE_PAD;
         let mut clamped_centers = Vec::with_capacity(items.len());
         let mut sub_pads = Vec::with_capacity(items.len());
+        let mut paper_subs: Vec<PaperSub> = Vec::with_capacity(items.len());
         let mut union: Option<RectF> = None;
         let mut expand = |r: RectF| {
             union = Some(match union {
@@ -243,23 +260,94 @@ impl TemplateRenderer {
                 None => r,
             });
         };
+        let tilt_mul = cfg.paper_tilt.clamp(0.0, 1.6);
         for (e, plan, gone, _) in &items {
             let line_ref = input.lines.get(e.idx);
-            let sub_top =
-                if cfg.romaji.enabled && line_ref.is_some_and(|l| !l.romaji.trim().is_empty()) {
+            let base_ext = bounds::worst_case_extents(template, plan, cfg, sw);
+            let (sub_top, sub_bot, p_sub) = if template == EditTemplate::Paper {
+                let has_inline_romaji = plan
+                    .pieces
+                    .iter()
+                    .any(|p| !p.word.is_adlib && !p.romaji.is_empty());
+                let max_strip_w = ((base_ext.0 + base_ext.2 + 120.0 * s.max(0.65))
+                    .max(280.0 * s.max(0.65)))
+                .min((sw - safe_pad * 2.0 - 20.0).max(80.0));
+                let r_spec = if !has_inline_romaji
+                    && cfg.romaji.enabled
+                    && cfg.romaji.opacity > 0.01
+                    && let Some(line) = line_ref
+                    && !line.romaji.trim().is_empty()
+                {
+                    let r_px = (12.5 * s.max(0.65)).clamp(10.0, 22.0);
+                    paper_strip::measure_strip(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        line.romaji.trim(),
+                        &cfg.font,
+                        r_px,
+                        cfg.romaji.italic,
+                        max_strip_w,
+                        12.0,
+                        5.0,
+                        -1.3 * tilt_mul,
+                    )
+                } else {
+                    None
+                };
+                let tr_spec = if cfg.translation.enabled
+                    && cfg.translation.opacity > 0.01
+                    && let Some(line) = line_ref
+                    && !line.translation.trim().is_empty()
+                {
+                    let tr_px = (14.0 * s.max(0.65)).clamp(11.0, 26.0);
+                    paper_strip::measure_strip(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        line.translation.trim(),
+                        &cfg.font,
+                        tr_px,
+                        cfg.translation.italic,
+                        max_strip_w,
+                        14.0,
+                        6.0,
+                        1.1 * tilt_mul,
+                    )
+                } else {
+                    None
+                };
+                let top_gap = if cfg.paper_washi {
+                    (0.14 * plan.unit).max(8.0)
+                } else {
+                    (0.06 * plan.unit).max(4.0)
+                };
+                let bot_gap = (0.04 * plan.unit).max(3.0);
+                let stop = r_spec
+                    .as_ref()
+                    .map_or(0.0, |sp| top_gap + sp.rot_hh * 2.0 + 4.0);
+                let sbot = tr_spec
+                    .as_ref()
+                    .map_or(0.0, |sp| bot_gap + sp.rot_hh * 2.0 + 8.0);
+                (stop, sbot, (r_spec, tr_spec))
+            } else {
+                let stop = if cfg.romaji.enabled
+                    && line_ref.is_some_and(|l| !l.romaji.trim().is_empty())
+                {
                     28.0 * s.max(0.55)
                 } else {
                     0.0
                 };
-            let sub_bot = if cfg.translation.enabled
-                && line_ref.is_some_and(|l| !l.translation.trim().is_empty())
-            {
-                44.0 * s.max(0.55)
-            } else {
-                0.0
+                let sbot = if cfg.translation.enabled
+                    && line_ref.is_some_and(|l| !l.translation.trim().is_empty())
+                {
+                    44.0 * s.max(0.55)
+                } else {
+                    0.0
+                };
+                (stop, sbot, (None, None))
             };
             sub_pads.push((sub_top, sub_bot));
-            let base_ext = bounds::worst_case_extents(template, plan, cfg, sw);
             let ext = (
                 base_ext.0,
                 base_ext.1 + sub_top,
@@ -287,6 +375,49 @@ impl TemplateRenderer {
             } else {
                 bounds::clamp_anchor_inside_screen((e.place.ax, e.place.cy), ext, sw, sh, safe_pad)
             };
+            if template == EditTemplate::Paper {
+                if let Some(ref rsp) = p_sub.0 {
+                    let top_gap = if cfg.paper_washi {
+                        (0.14 * plan.unit).max(8.0)
+                    } else {
+                        (0.06 * plan.unit).max(4.0)
+                    };
+                    let (sx, sy) = paper_strip::clamp_strip_center(
+                        cx,
+                        cy - base_ext.1 - top_gap - rsp.rot_hh,
+                        rsp,
+                        sw,
+                        sh,
+                    );
+                    expand(RectF::new(
+                        sx - rsp.rot_hw - 6.0,
+                        sy - rsp.rot_hh - 6.0,
+                        rsp.rot_hw * 2.0 + 12.0,
+                        rsp.rot_hh * 2.0 + 12.0,
+                    ));
+                }
+                if let Some(ref tsp) = p_sub.1 {
+                    let bot_gap = (0.04 * plan.unit).max(3.0);
+                    let (sx, sy) = paper_strip::clamp_strip_center(
+                        cx,
+                        cy + base_ext.3 + bot_gap + tsp.rot_hh,
+                        tsp,
+                        sw,
+                        sh,
+                    );
+                    expand(RectF::new(
+                        sx - tsp.rot_hw - 6.0,
+                        sy - tsp.rot_hh - 12.0,
+                        tsp.rot_hw * 2.0 + 12.0,
+                        tsp.rot_hh * 2.0 + 28.0,
+                    ));
+                }
+            }
+            paper_subs.push(PaperSub {
+                ext_y: (base_ext.1, base_ext.3),
+                romaji: p_sub.0,
+                translation: p_sub.1,
+            });
             clamped_centers.push((cx, cy));
             if template == EditTemplate::Block && !plan.pieces.is_empty() {
                 let starts: Vec<f64> = plan.pieces.iter().map(|p| p.word.start).collect();
@@ -421,8 +552,11 @@ impl TemplateRenderer {
         let mut pixmap = Pixmap::new(buf_w, buf_h)?;
         let origin = (x0 as f32, y0 as f32);
 
-        for (((e, plan, gone, is_cur), &center), &sub_pad) in
-            items.iter().zip(&clamped_centers).zip(&sub_pads)
+        for ((((e, plan, gone, is_cur), &center), &sub_pad), p_sub) in items
+            .iter()
+            .zip(&clamped_centers)
+            .zip(&sub_pads)
+            .zip(&paper_subs)
         {
             let eff_alpha = if *is_cur {
                 input.overlay_alpha
@@ -489,7 +623,65 @@ impl TemplateRenderer {
                 ),
                 EditTemplate::Original => (center, (0.0, 0.0)),
             };
-            if *is_cur && let Some(line) = input.lines.get(e.idx) {
+            if template == EditTemplate::Paper {
+                let first_start = plan.pieces.first().map_or(input.pos_secs, |p| p.word.start);
+                let age = (input.pos_secs - first_start).max(0.0) as f32;
+                let (ext_top, ext_bot) = p_sub.ext_y;
+                if let Some(ref rsp) = p_sub.romaji {
+                    let top_gap = if cfg.paper_washi {
+                        (0.14 * plan.unit).max(8.0)
+                    } else {
+                        (0.06 * plan.unit).max(4.0)
+                    };
+                    let sc = paper_strip::clamp_strip_center(
+                        drawn_center.0,
+                        drawn_center.1 - ext_top - top_gap - rsp.rot_hh,
+                        rsp,
+                        sw,
+                        sh,
+                    );
+                    paper_strip::draw_paper_strip(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        &mut pixmap,
+                        origin,
+                        sc,
+                        rsp,
+                        cfg,
+                        input.palette,
+                        true,
+                        age,
+                        *gone,
+                        eff_alpha,
+                    );
+                }
+                if let Some(ref tsp) = p_sub.translation {
+                    let bot_gap = (0.04 * plan.unit).max(3.0);
+                    let sc = paper_strip::clamp_strip_center(
+                        drawn_center.0,
+                        drawn_center.1 + ext_bot + bot_gap + tsp.rot_hh,
+                        tsp,
+                        sw,
+                        sh,
+                    );
+                    paper_strip::draw_paper_strip(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        &mut pixmap,
+                        origin,
+                        sc,
+                        tsp,
+                        cfg,
+                        input.palette,
+                        false,
+                        age,
+                        *gone,
+                        eff_alpha,
+                    );
+                }
+            } else if *is_cur && let Some(line) = input.lines.get(e.idx) {
                 let mut tr_renderer = std::mem::take(&mut stage_renderer.template_renderer);
                 tr_renderer.render_sublines(
                     stage_renderer,

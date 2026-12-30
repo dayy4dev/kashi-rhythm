@@ -4,7 +4,7 @@ use cosmic_text::{FontSystem, SwashCache, Weight};
 use kr_core::animation::clamp01;
 use kr_core::config::{ColorMode, Config};
 use kr_core::stage::SimpleRng;
-use kr_core::stage::edit_template::{TemplatePlan, WordPiece, settle_camera};
+use kr_core::stage::edit_template::{PAPER_ROMAJI_RATIO, TemplatePlan, WordPiece, settle_camera};
 use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 
 use super::super::helpers::{box_blur_3pass, rgb_arr_u32};
@@ -13,6 +13,64 @@ use crate::colors::mix_rgb;
 
 const PAPER_DETAIL: f32 = 80.0;
 const HAND_STRETCH: f32 = 0.90;
+const MAX_SPRITE_DIM: usize = 4096;
+const MAX_SPRITE_PIXELS: usize = 4 * 1024 * 1024;
+
+pub(super) fn mask_ink_bbox(
+    mask: &[u8],
+    w: usize,
+    h: usize,
+) -> Option<(usize, usize, usize, usize)> {
+    let mut min_x = w;
+    let mut min_y = h;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            if mask[row + x] > 10 {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    (min_x <= max_x && min_y <= max_y).then_some((min_x, min_y, max_x + 1, max_y + 1))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blit_mask_region(
+    dst: &mut [u8],
+    dst_w: usize,
+    dst_h: usize,
+    src: &[u8],
+    src_w: usize,
+    bbox: (usize, usize, usize, usize),
+    dst_x0: isize,
+    dst_y0: isize,
+) {
+    let (sx0, sy0, sx1, sy1) = bbox;
+    for sy in sy0..sy1 {
+        let dy = dst_y0 + (sy - sy0) as isize;
+        if dy < 0 || dy >= dst_h as isize {
+            continue;
+        }
+        let s_row = sy * src_w;
+        let d_row = dy as usize * dst_w;
+        for sx in sx0..sx1 {
+            let dx = dst_x0 + (sx - sx0) as isize;
+            if dx < 0 || dx >= dst_w as isize {
+                continue;
+            }
+            let v = src[s_row + sx];
+            let di = d_row + dx as usize;
+            if v > dst[di] {
+                dst[di] = v;
+            }
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -71,6 +129,10 @@ pub(super) fn draw(
             swash_cache,
             piece,
             hand_fam,
+            &cfg.font,
+            cfg.romaji.enabled,
+            cfg.romaji.italic,
+            cfg.romaji.opacity,
             unit,
             cfg.paper_dark,
             cfg.paper_washi && piece.washi,
@@ -185,6 +247,10 @@ fn get_or_build_paper(
     swash_cache: &mut SwashCache,
     piece: &WordPiece,
     family: &'static str,
+    romaji_font: &str,
+    romaji_enabled: bool,
+    romaji_italic: bool,
+    romaji_opacity: f32,
     unit: f32,
     dark: bool,
     washi: bool,
@@ -193,8 +259,22 @@ fn get_or_build_paper(
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
     let px = ((piece.size * unit * 1.28).round() as u32).clamp(18, 240);
     let px_q = (px / 2).max(6) * 2;
+    let romaji_text = if romaji_enabled && romaji_opacity > 0.01 {
+        piece.romaji.trim()
+    } else {
+        ""
+    };
+    let op_x100 = (romaji_opacity.clamp(0.0, 1.0) * 100.0).round() as u8;
     let key = PaperKey {
         text: piece.word.text.clone(),
+        romaji: romaji_text.to_owned(),
+        romaji_font: if romaji_text.is_empty() {
+            String::new()
+        } else {
+            romaji_font.to_owned()
+        },
+        romaji_italic: !romaji_text.is_empty() && romaji_italic,
+        romaji_op_x100: if romaji_text.is_empty() { 0 } else { op_x100 },
         family,
         px_q,
         seed: piece.seed,
@@ -211,26 +291,98 @@ fn get_or_build_paper(
     let fpx = px_q as f32;
     let small = fpx.min(PAPER_DETAIL);
     let pad_full = (fpx * 0.56).ceil();
-    let pad_small = (small * 0.56).ceil();
-    let (ink_mask, bw, bh, _, _) = rasterize_text_mask(
-        font_system,
-        swash_cache,
-        &piece.word.text,
-        family,
-        fpx,
-        Weight::NORMAL,
-        false,
-        1.0,
-        HAND_STRETCH,
-        pad_full,
-    );
+    let (main_mask, sub_mask_opt, union_mask, bw, bh) = if romaji_text.is_empty() {
+        let (ink_mask, bw, bh, _, _) = rasterize_text_mask(
+            font_system,
+            swash_cache,
+            &piece.word.text,
+            family,
+            fpx,
+            Weight::NORMAL,
+            false,
+            1.0,
+            HAND_STRETCH,
+            pad_full,
+        );
+        let union = ink_mask.clone();
+        (ink_mask, None, union, bw, bh)
+    } else {
+        let main_pad = (fpx * 0.14).ceil().max(4.0);
+        let (m_raw, mw, mh, _, _) = rasterize_text_mask(
+            font_system,
+            swash_cache,
+            &piece.word.text,
+            family,
+            fpx,
+            Weight::NORMAL,
+            false,
+            1.0,
+            HAND_STRETCH,
+            main_pad,
+        );
+        let r_px = (fpx * PAPER_ROMAJI_RATIO).clamp(11.0, 72.0);
+        let sub_pad = (r_px * 0.25).ceil().max(4.0);
+        let (s_raw, smw, smh, _, _) = rasterize_text_mask(
+            font_system,
+            swash_cache,
+            romaji_text,
+            romaji_font,
+            r_px,
+            Weight::SEMIBOLD,
+            romaji_italic,
+            1.0,
+            1.0,
+            sub_pad,
+        );
+        let mb = mask_ink_bbox(&m_raw, mw, mh).unwrap_or((0, 0, mw, mh));
+        let sb_opt = mask_ink_bbox(&s_raw, smw, smh);
+        let main_iw = mb.2 - mb.0;
+        let main_ih = mb.3 - mb.1;
+        let gap_px = (fpx * 0.10).round().max(3.0) as usize;
+        let (sub_iw, sub_ih) = sb_opt.map_or((0, 0), |b| (b.2 - b.0, b.3 - b.1));
+        let content_w = main_iw.max(sub_iw).max(8);
+        let content_h = if sub_ih > 0 {
+            main_ih + gap_px + sub_ih
+        } else {
+            main_ih
+        }
+        .max(8);
+        let bh = (content_h + pad_full as usize * 2 + 4).clamp(1, MAX_SPRITE_DIM);
+        let max_bw = (MAX_SPRITE_PIXELS / bh).clamp(1, MAX_SPRITE_DIM);
+        let bw = (content_w + pad_full as usize * 2 + 4).clamp(1, max_bw);
+
+        let mut main_canvas = vec![0u8; bw * bh];
+        let mut union = vec![0u8; bw * bh];
+        let content_y0 = ((bh as isize - content_h as isize) / 2).max(0);
+        let main_x0 = (bw as isize - main_iw as isize) / 2;
+        blit_mask_region(
+            &mut main_canvas,
+            bw,
+            bh,
+            &m_raw,
+            mw,
+            mb,
+            main_x0,
+            content_y0,
+        );
+        blit_mask_region(&mut union, bw, bh, &m_raw, mw, mb, main_x0, content_y0);
+
+        let sub_canvas_opt = sb_opt.map(|sb| {
+            let mut sub_canvas = vec![0u8; bw * bh];
+            let sub_x0 = (bw as isize - sub_iw as isize) / 2;
+            let sub_y0 = content_y0 + main_ih as isize + gap_px as isize;
+            blit_mask_region(&mut sub_canvas, bw, bh, &s_raw, smw, sb, sub_x0, sub_y0);
+            blit_mask_region(&mut union, bw, bh, &s_raw, smw, sb, sub_x0, sub_y0);
+            sub_canvas
+        });
+        (main_canvas, sub_canvas_opt, union, bw, bh)
+    };
     let sw = ((bw as f32 * small / fpx).ceil() as usize).max(16);
     let sh = ((bh as f32 * small / fpx).ceil() as usize).max(12);
 
     // Build a continuous torn-paper mask around actual ink bounds so scraps never split internally.
     let (small_mask, scrap_bounds) =
-        build_torn_paper_mask(&ink_mask, bw, bh, sw, sh, small, piece.seed);
-    let _ = pad_small;
+        build_torn_paper_mask(&union_mask, bw, bh, sw, sh, small, piece.seed);
     let mut rng = SimpleRng::new(piece.seed ^ 0xA5A5_5A5A);
 
     let mut noise = vec![0u8; sw * sh];
@@ -316,7 +468,7 @@ fn get_or_build_paper(
     // Lift glyph mask contrast to keep curves crisp.
     let ink_rgb = if dark { [244, 241, 234] } else { [22, 21, 24] };
     let data = out_pm.data_mut();
-    for (i, &raw_a) in ink_mask.iter().enumerate().take(bw * bh) {
+    for (i, &raw_a) in main_mask.iter().enumerate().take(bw * bh) {
         if raw_a == 0 {
             continue;
         }
@@ -327,6 +479,26 @@ fn get_or_build_paper(
         data[idx + 1] = (ink_rgb[1] as f32 * a + data[idx + 1] as f32 * inv).round() as u8;
         data[idx + 2] = (ink_rgb[2] as f32 * a + data[idx + 2] as f32 * inv).round() as u8;
         data[idx + 3] = (255.0 * a + data[idx + 3] as f32 * inv).round() as u8;
+    }
+    if let Some(sub_mask) = sub_mask_opt {
+        let roma_rgb = if dark {
+            mix_rgb(washi_rgb, [242, 238, 232], 0.58)
+        } else {
+            [84, 72, 66]
+        };
+        let op_mul = (0.40 + 0.60 * romaji_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        for (i, &raw_a) in sub_mask.iter().enumerate().take(bw * bh) {
+            if raw_a == 0 {
+                continue;
+            }
+            let a = ((raw_a as f32 / 255.0).powf(0.88) * op_mul).clamp(0.0, 1.0);
+            let inv = 1.0 - a;
+            let idx = i * 4;
+            data[idx] = (roma_rgb[0] as f32 * a + data[idx] as f32 * inv).round() as u8;
+            data[idx + 1] = (roma_rgb[1] as f32 * a + data[idx + 1] as f32 * inv).round() as u8;
+            data[idx + 2] = (roma_rgb[2] as f32 * a + data[idx + 2] as f32 * inv).round() as u8;
+            data[idx + 3] = (255.0 * a + data[idx + 3] as f32 * inv).round() as u8;
+        }
     }
 
     let sp = PaperSprite {
