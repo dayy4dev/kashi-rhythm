@@ -2,26 +2,27 @@
 
 | File | Description |
 | :--- | :--- |
-| **`KashiRhythm-Setup-v0.9.0.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
+| **`KashiRhythm-Setup-v0.9.1.exe`** | **Recommended.** Windows installer with shortcuts and optional startup entry. |
 | `kashi-rhythm.exe` | Portable standalone executable (no installer required). |
 | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloaded files. |
 
 > **Windows SmartScreen:** If Windows shows *"Windows protected your PC"*, click **More info** -> **Run anyway**. See the [README](https://github.com/dayy4dev/kashi-rhythm#download) for details.
 
-## What's New in v0.9.0
+## What's New in v0.9.1
 
-### Edit Mode Templates
-- **Three New Lyric Templates**: Added `Block`, `Paper Cutout`, and `Editorial` templates under `Edit` mode with per-template customization controls in `General` and an informational banner in `Text FX`.
-- **Sharper Rendering & Smooth Pacing**: Improved text sharpness (SSAA and pixel snapping), fixed torn-paper seams and washi tape alignment, prevented edge clipping with safe screen clamping, added album/white accent options for `Block`, and tuned animation pacing for smooth 60 fps playback.
-- **Dedicated Template Position Editor**: Added anchor-only drag positioning for Edit templates without changing box size or overwriting `Classic`/`Typewriter` layout settings.
+### Template Sublines & Typography
+- **Romaji & Translation Across All Edit Templates**: Added embedded per-scrap romaji and contoured translation notes (`Note` and `Clean` styles) for `Paper Cutout`, camera-aligned 2x SSAA sublines for `Block`, and crisp 1:1 header/footer sublines for `Editorial`.
+- **Subline Outline & Outro Fade**: Added independent outline toggle, width, and color controls for Romanization and Translation across Classic, Typewriter, and Edit templates, plus automatic outro fade-out during instrumental endings.
+- **On-Demand User Fonts & Weight Controls**: Lazy-loaded selected system and user fonts from the Windows Registry (fixing font selection in the overlay), kept the `Font family` search dropdown open when clicking inside the search box, and added `Regular`/`Bold` controls for main lyrics, romaji, and translations.
+- **Startup Toggle & UI Cleanup**: Added the `Run on Startup` toggle under `Updates & Logs`, tightened `Paper Cutout` collage spacing and contoured translation notes, aligned outline slider precision to `0.25 px`, and cleaned up redundant controls in `Sources`.
 
-### Settings UI & UX Polish
-- **Editable Slider Values & Reset Icons**: Made slider value badges directly editable across Settings and replaced text reset buttons with compact reset icons featuring two-click confirmation (including in `Hotkeys`).
-- **Consistent Notch Naming & Keyboard Flow**: Standardized naming to `Notch` across the UI, translations, and README; prevented unhandled `Esc` from closing Settings; wired remaining translation strings; and added focus rings plus `Enter`/`Space` activation for zone chips and section toggles.
-- **External Config Reload**: Settings now reloads external changes to `config.json` before saving so toggles changed outside the window are not overwritten.
+### Major RAM & CPU Optimization
+- **Idle Working Set Under 15 MB**: Trimmed working set after startup, hide, pause, cover decode, and template switch; released hidden Win32 DIBs and raw cover buffers; capped sprite cache dimensions; reset `SwashCache` on hide; and parked the WASAPI beat listener when inactive.
+- **Lazy CJK Fonts, Shared Renderer & Evictable Dicts**: Lazy-loaded CJK fallback fonts per script (~42 MB saved when unused), shared a single `SoftwareRenderer`/`FontSystem` between the overlay and Screen Saver, evicted Lindera dictionaries when romaji is disabled, and merged JP/KR segmentation into a single pass.
+- **Render & Background Efficiency**: Capped background enrichment workers to a single thread, reused a shared `ureq::Agent`, lazy-initialized Settings previews with reusable RGBA buffers, switched moving sprite draws to `Bilinear`, and eliminated redundant per-frame calculations.
 
-### Fixes, Performance & Stability
-- **Lyric & Rendering Fixes**: Used real track duration for the outro `Countdown Ring`, prevented multi-line Vinyl wipe bleed, strengthened the `Spark` beat pulse, cleared stale in-memory translations when switching target language, tightened LLM translation prompting, and fixed Amazon Music/browser site matching, Notch artist fade, right-aligned Screen Saver clock, and `gpu-wgpu` parity.
-- **Updater & Resource Hygiene**: Added streaming update downloads with incremental SHA-256 verification, bounded the lyrics disk cache (`500` files / `32 MB`) with stale temp cleanup, added a 5-minute Discord negative-cache TTL, shared decoded album covers with exact 3x3 downsampling, cached template fonts, replaced `reg.exe` subprocess calls with native Win32 Registry APIs, and hardened panic/leak paths.
+### Reliability & Bug Fixes
+- **Screen Saver & Overlay Isolation**: Prevented stale Screen Saver `WM_SIZE` events from shrinking the shared overlay renderer (fixing off-center lyrics), and ensured hidden Screen Saver windows stay hidden when exiting fullscreen.
+- **Updater, Visual & Safety Fixes**: Verified `SHA256SUMS.txt` before downloading update binaries, fixed the `Paper Cutout` wipe-in wedge artifact, kept `Editorial` crisp on beats, prevented unstretched upright pillars from squashing in `Block`, synchronized `Block` dirty rects with camera bounds, added mutex-protected log rotation with tail seeking, and fixed SMTC timestamp subtraction and hotkey recv timeouts.
 
-**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.8.0...v0.9.0
+**Full Changelog**: https://github.com/dayy4dev/kashi-rhythm/compare/v0.9.0...v0.9.1
