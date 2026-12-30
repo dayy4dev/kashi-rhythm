@@ -190,26 +190,44 @@ impl SettingsApp {
                 card_row_sep(ui);
 
                 let mut pct = self.cfg.romaji.scale * 100.0;
-                if card_slider_row_f32(ui, tr.scale, None, &mut pct, 20.0..=60.0, None, |v| {
-                    format!("{v:.0}%")
-                }) {
+                if card_slider_row_f32(
+                    ui,
+                    "romaji_scale",
+                    tr.scale,
+                    None,
+                    &mut pct,
+                    20.0..=60.0,
+                    None,
+                    32.0,
+                    |v| format!("{v:.0}%"),
+                ) {
                     self.cfg.romaji.scale = pct / 100.0;
                     changed = true;
                 }
                 card_row_sep(ui);
                 changed |= card_slider_row_i32(
                     ui,
+                    "romaji_gap",
                     tr.vertical_gap,
                     None,
                     &mut self.cfg.romaji.gap,
                     -6..=16,
+                    1,
                     |v| format!("{v} px"),
                 );
                 card_row_sep(ui);
                 let mut op_pct = self.cfg.romaji.opacity * 100.0;
-                if card_slider_row_f32(ui, tr.opacity, None, &mut op_pct, 20.0..=100.0, None, |v| {
-                    format!("{v:.0}%")
-                }) {
+                if card_slider_row_f32(
+                    ui,
+                    "romaji_opacity",
+                    tr.opacity,
+                    None,
+                    &mut op_pct,
+                    20.0..=100.0,
+                    None,
+                    80.0,
+                    |v| format!("{v:.0}%"),
+                ) {
                     self.cfg.romaji.opacity = op_pct / 100.0;
                     changed = true;
                 }
@@ -281,26 +299,44 @@ impl SettingsApp {
                 card_row_sep(ui);
 
                 let mut pct = self.cfg.translation.scale * 100.0;
-                if card_slider_row_f32(ui, tr.scale, None, &mut pct, 15.0..=80.0, None, |v| {
-                    format!("{v:.0}%")
-                }) {
+                if card_slider_row_f32(
+                    ui,
+                    "tr_scale",
+                    tr.scale,
+                    None,
+                    &mut pct,
+                    15.0..=80.0,
+                    None,
+                    50.0,
+                    |v| format!("{v:.0}%"),
+                ) {
                     self.cfg.translation.scale = pct / 100.0;
                     changed = true;
                 }
                 card_row_sep(ui);
                 changed |= card_slider_row_i32(
                     ui,
+                    "tr_gap",
                     tr.vertical_gap,
                     None,
                     &mut self.cfg.translation.gap,
                     -4..=24,
+                    2,
                     |v| format!("{v} px"),
                 );
                 card_row_sep(ui);
                 let mut op_pct = self.cfg.translation.opacity * 100.0;
-                if card_slider_row_f32(ui, tr.opacity, None, &mut op_pct, 20.0..=100.0, None, |v| {
-                    format!("{v:.0}%")
-                }) {
+                if card_slider_row_f32(
+                    ui,
+                    "tr_opacity",
+                    tr.opacity,
+                    None,
+                    &mut op_pct,
+                    20.0..=100.0,
+                    None,
+                    82.0,
+                    |v| format!("{v:.0}%"),
+                ) {
                     self.cfg.translation.opacity = op_pct / 100.0;
                     changed = true;
                 }

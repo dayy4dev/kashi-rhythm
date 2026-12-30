@@ -3,7 +3,8 @@ use kr_core::config::RgbColor;
 
 use super::super::*;
 use super::{
-    danger_ghost_button_sm, ghost_button_sm, themed_slider_f32, themed_slider_i32, toggle_switch,
+    ghost_button_sm, slider_value_controls_f32, slider_value_controls_i32, themed_slider_f32,
+    themed_slider_i32, toggle_switch,
 };
 
 pub fn section_label(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
@@ -202,39 +203,50 @@ pub fn card_toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, desc: Opti
     changed
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn card_slider_row_f32(
     ui: &mut egui::Ui,
+    id_salt: &str,
     title: &str,
     desc: Option<&str>,
     val: &mut f32,
     range: std::ops::RangeInclusive<f32>,
     step: Option<f32>,
+    default: f32,
     fmt: impl FnOnce(f32) -> String,
 ) -> bool {
     let badge = fmt(*val);
     let mut changed = false;
     card_row(ui, title, desc, |ui| {
-        ui.spacing_mut().slider_width = 150.0;
-        changed = themed_slider_f32(ui, val, range, step).changed();
-        slider_value_badge(ui, &badge);
+        ui.spacing_mut().slider_width = 138.0;
+        let r = range.clone();
+        changed |= themed_slider_f32(ui, val, range, step).changed();
+        let (ed_changed, _) =
+            slider_value_controls_f32(ui, id_salt, &badge, val, r, default, 58.0, None);
+        changed |= ed_changed;
     });
     changed
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn card_slider_row_i32(
     ui: &mut egui::Ui,
+    id_salt: &str,
     title: &str,
     desc: Option<&str>,
     val: &mut i32,
     range: std::ops::RangeInclusive<i32>,
+    default: i32,
     fmt: impl FnOnce(i32) -> String,
 ) -> bool {
     let badge = fmt(*val);
     let mut changed = false;
     card_row(ui, title, desc, |ui| {
-        ui.spacing_mut().slider_width = 150.0;
-        changed = themed_slider_i32(ui, val, range).changed();
-        slider_value_badge(ui, &badge);
+        ui.spacing_mut().slider_width = 138.0;
+        let r = range.clone();
+        changed |= themed_slider_i32(ui, val, range).changed();
+        let (ed_changed, _) = slider_value_controls_i32(ui, id_salt, &badge, val, r, default, 58.0);
+        changed |= ed_changed;
     });
     changed
 }
@@ -407,149 +419,6 @@ pub fn color_row(ui: &mut egui::Ui, color: &mut RgbColor) -> bool {
         });
     ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft));
     changed
-}
-
-pub fn slider_value_badge(ui: &mut egui::Ui, text: &str) {
-    egui::Frame::new()
-        .fill(field_bg())
-        .stroke(Stroke::new(1.0, border_subtle()))
-        .corner_radius(INNER_RADIUS)
-        .inner_margin(Margin::symmetric(6, 3))
-        .show(ui, |ui| {
-            ui.allocate_ui_with_layout(
-                Vec2::new(44.0, 16.0),
-                Layout::centered_and_justified(egui::Direction::LeftToRight),
-                |ui| {
-                    ui.label(egui::RichText::new(text).size(11.5).color(text_secondary()));
-                },
-            );
-        });
-}
-
-/// Interactive timing offset row: click the numeric badge to type with the keyboard,
-/// and use the adjacent Reset button (requires 2 clicks within 3 seconds).
-/// Returns `(value_changed, reset_confirmed)`.
-pub fn offset_value_editor(
-    ui: &mut egui::Ui,
-    id_salt: &str,
-    value: &mut f32,
-    min: f32,
-    max: f32,
-    decimals: usize,
-) -> (bool, bool) {
-    use std::time::{Duration, Instant};
-
-    let edit_id = egui::Id::unique((id_salt, "editing"));
-    let buf_id = egui::Id::unique((id_salt, "buf"));
-    let confirm_id = egui::Id::unique((id_salt, "reset_confirm_at"));
-
-    let mut changed = false;
-    let mut reset_confirmed = false;
-    let mut editing = ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(edit_id))
-        .unwrap_or(false);
-
-    if editing {
-        let mut buf = ui
-            .ctx()
-            .data(|d| d.get_temp::<String>(buf_id))
-            .unwrap_or_else(|| format!("{:.prec$}", *value, prec = decimals));
-        let te_id = egui::Id::unique((id_salt, "text_edit"));
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut buf)
-                .id(te_id)
-                .desired_width(66.0)
-                .margin(Margin::symmetric(6, 4))
-                .font(egui::FontId::proportional(11.5)),
-        );
-        if !resp.has_focus() && ui.ctx().memory(|m| m.focused().is_none()) {
-            resp.request_focus();
-        }
-        let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let submitted = ui.input(|i| i.key_pressed(egui::Key::Enter)) || resp.lost_focus();
-        if cancelled {
-            editing = false;
-        } else if submitted {
-            let cleaned = buf.trim().trim_end_matches('s').trim().replace(',', ".");
-            if let Ok(parsed) = cleaned.parse::<f32>()
-                && parsed.is_finite()
-            {
-                let clamped = parsed.clamp(min, max);
-                if (clamped - *value).abs() > f32::EPSILON {
-                    *value = clamped;
-                    changed = true;
-                }
-            }
-            editing = false;
-        }
-        ui.ctx().data_mut(|d| {
-            d.insert_temp(edit_id, editing);
-            d.insert_temp(buf_id, buf);
-        });
-    } else {
-        let label = format!("{:+.prec$} s", *value, prec = decimals);
-        let resp = ui
-            .add(
-                egui::Button::new(
-                    egui::RichText::new(label)
-                        .size(11.5)
-                        .color(text_secondary()),
-                )
-                .fill(field_bg())
-                .stroke(Stroke::new(1.0, border_subtle()))
-                .min_size(Vec2::new(64.0, 26.0))
-                .corner_radius(INNER_RADIUS),
-            )
-            .on_hover_text("Click to type offset value")
-            .on_hover_cursor(egui::CursorIcon::Text);
-        if resp.clicked() {
-            ui.ctx().data_mut(|d| {
-                d.insert_temp(edit_id, true);
-                d.insert_temp(buf_id, format!("{:.prec$}", *value, prec = decimals));
-            });
-            ui.ctx().request_repaint();
-        }
-    }
-
-    ui.add_space(4.0);
-
-    let timeout = Duration::from_secs(3);
-    let mut confirm_at = ui
-        .ctx()
-        .data(|d| d.get_temp::<Option<Instant>>(confirm_id))
-        .flatten();
-    if let Some(t0) = confirm_at {
-        if t0.elapsed() >= timeout {
-            confirm_at = None;
-            ui.ctx()
-                .data_mut(|d| d.remove::<Option<Instant>>(confirm_id));
-        } else {
-            ui.ctx().request_repaint_after(Duration::from_millis(120));
-        }
-    }
-
-    let confirming = confirm_at.is_some();
-    let btn_resp = if confirming {
-        danger_ghost_button_sm(ui, "Confirm?")
-    } else {
-        ghost_button_sm(ui, "Reset")
-    };
-    if btn_resp.clicked() {
-        if confirming {
-            *value = 0.0;
-            changed = true;
-            reset_confirmed = true;
-            ui.ctx()
-                .data_mut(|d| d.remove::<Option<Instant>>(confirm_id));
-        } else {
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(confirm_id, Some(Instant::now())));
-            ui.ctx().request_repaint_after(timeout);
-        }
-    }
-
-    (changed, reset_confirmed)
 }
 
 pub fn kbd_badge(ui: &mut egui::Ui, label: &str) {

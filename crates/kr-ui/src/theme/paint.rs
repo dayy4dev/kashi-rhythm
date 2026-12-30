@@ -247,6 +247,26 @@ pub fn draw_check_icon(painter: &Painter, center: Pos2, size: f32, color: Color3
     painter.line_segment([p1, p2], stroke);
 }
 
+/// Crisp counter-clockwise circular arrow icon for per-slider reset buttons.
+pub fn draw_reset_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let r = size * 0.40;
+    let stroke = Stroke::new(1.35, color);
+    let start_deg = -135.0_f32;
+    let end_deg = 145.0_f32;
+    let segs = 14usize;
+    let mut pts = Vec::with_capacity(segs + 1);
+    for i in 0..=segs {
+        let t = i as f32 / segs as f32;
+        let a = (start_deg + (end_deg - start_deg) * t).to_radians();
+        pts.push(Pos2::new(center.x + a.cos() * r, center.y + a.sin() * r));
+    }
+    let tip = pts[0];
+    painter.add(egui::Shape::line(pts, stroke));
+    let arm = size * 0.25;
+    painter.line_segment([tip, Pos2::new(tip.x, tip.y - arm)], stroke);
+    painter.line_segment([tip, Pos2::new(tip.x + arm, tip.y)], stroke);
+}
+
 pub fn draw_eye_off_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
     let hw = size * 0.52;
     let hh = size * 0.30;

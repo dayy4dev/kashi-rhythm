@@ -5,8 +5,8 @@ use crate::tabs::visual_tiles::screensaver_bg_tiles;
 use crate::theme::{
     CONTROL_RADIUS, active_tint_gradient, border_focus, border_hover, border_subtle, card_row,
     card_row_sep, card_row_stack, card_slider_row_f32, card_toggle_row, color_row, field_bg,
-    group_card, note_bg, paint_rounded_vgrad, section_label, slider_value_badge, surface_elevated,
-    text_muted, text_primary, themed_slider_u32,
+    group_card, note_bg, paint_rounded_vgrad, section_label, slider_value_controls_u32,
+    surface_elevated, text_muted, text_primary, themed_slider_u32,
 };
 
 fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) -> egui::Response {
@@ -187,11 +187,13 @@ impl SettingsApp {
 
             changed |= card_slider_row_f32(
                 ui,
+                "ss_font_scale",
                 "Lyric font scale",
                 None,
                 &mut self.cfg.screensaver.font_scale,
                 0.6..=2.2,
                 Some(0.05),
+                1.15,
                 |v| format!("{v:.2}x"),
             );
             card_row_sep(ui);
@@ -289,11 +291,21 @@ impl SettingsApp {
                     } else {
                         format!("{} min", self.cfg.screensaver.auto_idle_mins)
                     };
-                    ui.spacing_mut().slider_width = 150.0;
+                    ui.spacing_mut().slider_width = 138.0;
                     changed |=
                         themed_slider_u32(ui, &mut self.cfg.screensaver.auto_idle_mins, 0..=60)
                             .changed();
-                    slider_value_badge(ui, &label);
+                    let (ed_changed, _) = slider_value_controls_u32(
+                        ui,
+                        "ss_auto_idle",
+                        &label,
+                        &mut self.cfg.screensaver.auto_idle_mins,
+                        0..=60,
+                        0,
+                        58.0,
+                        true,
+                    );
+                    changed |= ed_changed;
                 },
             );
             card_row_sep(ui);

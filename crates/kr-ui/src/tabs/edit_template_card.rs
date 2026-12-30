@@ -34,11 +34,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
         EditTemplate::Block => {
             changed |= card_slider_row_f32(
                 ui,
+                "tpl_blk_scale",
                 "Text scale (Block)",
                 None,
                 &mut cfg.block_scale,
                 0.3..=1.6,
                 None,
+                1.0,
                 |v| format!("{v:.2}x"),
             );
             card_row_sep(ui);
@@ -81,11 +83,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
             let mut sh_pct = (cfg.block_shadow * 100.0).round();
             if card_slider_row_f32(
                 ui,
+                "tpl_blk_shadow",
                 "Text shadow",
                 Some("Set to 0% to disable."),
                 &mut sh_pct,
                 0.0..=100.0,
                 Some(2.0),
+                32.0,
                 |v| format!("{v:.0}%"),
             ) {
                 cfg.block_shadow = (sh_pct / 100.0).clamp(0.0, 1.0);
@@ -94,11 +98,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
             card_row_sep(ui);
             changed |= card_slider_row_f32(
                 ui,
+                "tpl_blk_outline",
                 "Text outline",
                 Some("Set to 0.0 px to disable."),
                 &mut cfg.block_outline,
                 0.0..=6.0,
                 Some(0.25),
+                0.0,
                 |v| format!("{v:.1} px"),
             );
             if cfg.block_outline >= 0.3 {
@@ -147,11 +153,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
                 let mut pct = (cfg.tilt_strength * 100.0).round();
                 if card_slider_row_f32(
                     ui,
+                    "tpl_blk_tilt_str",
                     "Tilt strength",
                     None,
                     &mut pct,
                     0.0..=200.0,
                     Some(5.0),
+                    100.0,
                     |v| format!("{v:.0}%"),
                 ) {
                     cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
@@ -161,11 +169,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
                 let mut rot_pct = (cfg.tilt_rotation * 100.0).round();
                 if card_slider_row_f32(
                     ui,
+                    "tpl_blk_tilt_rot",
                     "Tilt rotation",
                     None,
                     &mut rot_pct,
                     0.0..=250.0,
                     Some(5.0),
+                    100.0,
                     |v| format!("{v:.0}%"),
                 ) {
                     cfg.tilt_rotation = (rot_pct / 100.0).clamp(0.0, 2.5);
@@ -176,11 +186,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
         EditTemplate::Paper => {
             changed |= card_slider_row_f32(
                 ui,
+                "tpl_ppr_scale",
                 "Text scale (Paper)",
                 None,
                 &mut cfg.paper_scale,
                 0.3..=1.6,
                 None,
+                0.9,
                 |v| format!("{v:.2}x"),
             );
             card_row_sep(ui);
@@ -204,11 +216,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
             let mut tilt_pct = (cfg.paper_tilt * 100.0).round();
             if card_slider_row_f32(
                 ui,
+                "tpl_ppr_tilt",
                 "Scrap tilt amount",
                 Some("Set to 0% for straight, neat cutouts."),
                 &mut tilt_pct,
                 0.0..=150.0,
                 Some(5.0),
+                100.0,
                 |v| format!("{v:.0}%"),
             ) {
                 cfg.paper_tilt = (tilt_pct / 100.0).clamp(0.0, 1.5);
@@ -218,11 +232,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
         EditTemplate::Editorial => {
             changed |= card_slider_row_f32(
                 ui,
+                "tpl_edt_scale",
                 "Text scale (Editorial)",
                 None,
                 &mut cfg.editorial_scale,
                 0.3..=1.6,
                 None,
+                1.0,
                 |v| format!("{v:.2}x"),
             );
             card_row_sep(ui);
@@ -242,11 +258,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
             let mut sh_pct = (cfg.editorial_shadow * 100.0).round();
             if card_slider_row_f32(
                 ui,
+                "tpl_edt_shadow",
                 "Text shadow",
                 Some("Set to 0% to disable."),
                 &mut sh_pct,
                 0.0..=100.0,
                 Some(2.0),
+                30.0,
                 |v| format!("{v:.0}%"),
             ) {
                 cfg.editorial_shadow = (sh_pct / 100.0).clamp(0.0, 1.0);
@@ -255,11 +273,13 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
             card_row_sep(ui);
             changed |= card_slider_row_f32(
                 ui,
+                "tpl_edt_outline",
                 "Text outline",
                 Some("Set to 0.0 px to disable."),
                 &mut cfg.editorial_outline,
                 0.0..=6.0,
                 Some(0.25),
+                0.0,
                 |v| format!("{v:.1} px"),
             );
             if cfg.editorial_outline >= 0.3 {

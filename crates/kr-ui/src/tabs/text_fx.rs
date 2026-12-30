@@ -354,38 +354,52 @@ impl SettingsApp {
                 card_row_sep(ui);
                 ui.add_enabled_ui(app.cfg.shadow.enabled, |ui| {
                     let mut pct = app.cfg.shadow.opacity * 100.0;
-                    if card_slider_row_f32(ui, "Opacity", None, &mut pct, 0.0..=100.0, None, |v| {
-                        format!("{v:.0}%")
-                    }) {
+                    if card_slider_row_f32(
+                        ui,
+                        "fx_sh_opacity",
+                        "Opacity",
+                        None,
+                        &mut pct,
+                        0.0..=100.0,
+                        None,
+                        70.0,
+                        |v| format!("{v:.0}%"),
+                    ) {
                         app.cfg.shadow.opacity = pct / 100.0;
                         *changed = true;
                     }
                     card_row_sep(ui);
                     *changed |= card_slider_row_f32(
                         ui,
+                        "fx_sh_blur",
                         "Blur",
                         None,
                         &mut app.cfg.shadow.blur,
                         0.0..=2.0,
                         None,
+                        0.6,
                         |v| format!("{v:.2}"),
                     );
                     card_row_sep(ui);
                     *changed |= card_slider_row_i32(
                         ui,
+                        "fx_sh_off_x",
                         "Offset X",
                         None,
                         &mut app.cfg.shadow.offset_x,
                         -16..=16,
+                        0,
                         |v| format!("{v} px"),
                     );
                     card_row_sep(ui);
                     *changed |= card_slider_row_i32(
                         ui,
+                        "fx_sh_off_y",
                         "Offset Y",
                         None,
                         &mut app.cfg.shadow.offset_y,
                         -16..=16,
+                        1,
                         |v| format!("{v} px"),
                     );
                     card_row_sep(ui);
@@ -413,11 +427,13 @@ impl SettingsApp {
                     let mut pct = app.cfg.glow.intensity * 100.0;
                     if card_slider_row_f32(
                         ui,
+                        "fx_glow_intensity",
                         "Intensity",
                         None,
                         &mut pct,
                         0.0..=200.0,
                         None,
+                        80.0,
                         |v| format!("{v:.0}%"),
                     ) {
                         app.cfg.glow.intensity = pct / 100.0;
@@ -443,11 +459,13 @@ impl SettingsApp {
                 ui.add_enabled_ui(app.cfg.outline.enabled, |ui| {
                     *changed |= card_slider_row_f32(
                         ui,
+                        "fx_outline_width",
                         "Width",
                         None,
                         &mut app.cfg.outline.width,
                         0.5..=4.0,
                         None,
+                        1.5,
                         |v| format!("{v:.2} px"),
                     );
                     card_row_sep(ui);
@@ -474,28 +492,34 @@ impl SettingsApp {
                 ui.add_enabled_ui(app.cfg.depth.enabled, |ui| {
                     *changed |= card_slider_row_i32(
                         ui,
+                        "fx_depth_layers",
                         "Layers",
                         None,
                         &mut app.cfg.depth.layers,
                         1..=8,
+                        2,
                         |v| format!("{v} px"),
                     );
                     card_row_sep(ui);
                     *changed |= card_slider_row_i32(
                         ui,
+                        "fx_depth_off_x",
                         "Step X",
                         None,
                         &mut app.cfg.depth.offset_x,
                         -4..=4,
+                        1,
                         |v| format!("{v} px"),
                     );
                     card_row_sep(ui);
                     *changed |= card_slider_row_i32(
                         ui,
+                        "fx_depth_off_y",
                         "Step Y",
                         None,
                         &mut app.cfg.depth.offset_y,
                         -4..=4,
+                        1,
                         |v| format!("{v} px"),
                     );
                     card_row_sep(ui);

@@ -430,26 +430,59 @@ impl PositionEditorState {
         let (bx, by, bw) = Self::effective_box(cfg);
         let mut x_pct = bx * 100.0;
         let mut y_pct = by * 100.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 8.0);
             let max_x = (1.0 - bw).max(0.0) * 100.0;
             let max_y = (1.0 - BAND_H_FRAC).max(0.0) * 100.0;
+            let def_x = match cfg.position {
+                Position::Left => EDGE_MARGIN,
+                Position::Center => (1.0 - 0.36) * 0.5,
+                Position::Right => 1.0 - EDGE_MARGIN - 0.36,
+            } * 100.0;
+            let def_y = 4.0;
+            let sw = ((ui.available_width() - 256.0) * 0.5).clamp(80.0, 150.0);
             ui.label(egui::RichText::new("X").size(12.0).color(text_secondary()));
-            ui.spacing_mut().slider_width = 150.0;
-            if crate::theme::themed_slider_f32(ui, &mut x_pct, 0.0..=max_x, Some(1.0)).changed() {
-                cfg.column_custom = true;
+            ui.spacing_mut().slider_width = sw;
+            let mut x_changed =
+                crate::theme::themed_slider_f32(ui, &mut x_pct, 0.0..=max_x, Some(1.0)).changed();
+            let (ed_x, rst_x) = crate::theme::slider_value_controls_f32(
+                ui,
+                "pos_col_x",
+                &format!("{x_pct:.0}%"),
+                &mut x_pct,
+                0.0..=max_x,
+                def_x.clamp(0.0, max_x),
+                52.0,
+                None,
+            );
+            x_changed |= ed_x;
+            if x_changed {
                 cfg.column_x = (x_pct / 100.0).clamp(0.0, (1.0 - bw).max(0.0));
+                cfg.column_custom =
+                    !(rst_x && (y_pct - def_y).abs() < 0.1 && (bw - 0.36).abs() < 0.005);
                 changed = true;
             }
-            crate::theme::slider_value_badge(ui, &format!("{x_pct:.0}%"));
-            ui.add_space(10.0);
+            ui.add_space(6.0);
             ui.label(egui::RichText::new("Y").size(12.0).color(text_secondary()));
-            if crate::theme::themed_slider_f32(ui, &mut y_pct, 0.0..=max_y, Some(1.0)).changed() {
-                cfg.column_custom = true;
+            let mut y_changed =
+                crate::theme::themed_slider_f32(ui, &mut y_pct, 0.0..=max_y, Some(1.0)).changed();
+            let (ed_y, rst_y) = crate::theme::slider_value_controls_f32(
+                ui,
+                "pos_col_y",
+                &format!("{y_pct:.0}%"),
+                &mut y_pct,
+                0.0..=max_y,
+                def_y,
+                52.0,
+                None,
+            );
+            y_changed |= ed_y;
+            if y_changed {
                 cfg.column_y = (y_pct / 100.0).clamp(0.0, (1.0 - BAND_H_FRAC).max(0.0));
+                cfg.column_custom =
+                    !(rst_y && (x_pct - def_x).abs() < 0.1 && (bw - 0.36).abs() < 0.005);
                 changed = true;
             }
-            crate::theme::slider_value_badge(ui, &format!("{y_pct:.0}%"));
         });
 
         changed
@@ -751,12 +784,25 @@ impl PositionEditorState {
         };
         let mut x_pct = dx * 100.0;
         let mut y_pct = dy * 100.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 8.0);
+            let sw = ((ui.available_width() - 256.0) * 0.5).clamp(80.0, 150.0);
             ui.label(egui::RichText::new("X").size(12.0).color(text_secondary()));
-            ui.spacing_mut().slider_width = 150.0;
-            if crate::theme::themed_slider_f32(ui, &mut x_pct, 10.0..=90.0, Some(1.0)).changed() {
-                cfg.edit_custom_pos = true;
+            ui.spacing_mut().slider_width = sw;
+            let mut x_changed =
+                crate::theme::themed_slider_f32(ui, &mut x_pct, 10.0..=90.0, Some(1.0)).changed();
+            let (ed_x, rst_x) = crate::theme::slider_value_controls_f32(
+                ui,
+                "pos_tpl_x",
+                &format!("{x_pct:.0}%"),
+                &mut x_pct,
+                10.0..=90.0,
+                50.0,
+                52.0,
+                None,
+            );
+            x_changed |= ed_x;
+            if x_changed {
                 cfg.edit_x = (x_pct / 100.0).clamp(min_x, max_x);
                 cfg.position = if cfg.edit_x < 1.0 / 3.0 {
                     Position::Left
@@ -765,17 +811,29 @@ impl PositionEditorState {
                 } else {
                     Position::Center
                 };
+                cfg.edit_custom_pos = !(rst_x && (cfg.edit_y - 0.30).abs() < 0.005);
                 changed = true;
             }
-            crate::theme::slider_value_badge(ui, &format!("{x_pct:.0}%"));
-            ui.add_space(10.0);
+            ui.add_space(6.0);
             ui.label(egui::RichText::new("Y").size(12.0).color(text_secondary()));
-            if crate::theme::themed_slider_f32(ui, &mut y_pct, 11.0..=89.0, Some(1.0)).changed() {
-                cfg.edit_custom_pos = true;
+            let mut y_changed =
+                crate::theme::themed_slider_f32(ui, &mut y_pct, 11.0..=89.0, Some(1.0)).changed();
+            let (ed_y, rst_y) = crate::theme::slider_value_controls_f32(
+                ui,
+                "pos_tpl_y",
+                &format!("{y_pct:.0}%"),
+                &mut y_pct,
+                11.0..=89.0,
+                30.0,
+                52.0,
+                None,
+            );
+            y_changed |= ed_y;
+            if y_changed {
                 cfg.edit_y = (y_pct / 100.0).clamp(min_y, max_y);
+                cfg.edit_custom_pos = !(rst_y && (cfg.edit_x - 0.50).abs() < 0.005);
                 changed = true;
             }
-            crate::theme::slider_value_badge(ui, &format!("{y_pct:.0}%"));
         });
 
         changed

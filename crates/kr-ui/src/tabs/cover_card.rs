@@ -123,21 +123,25 @@ impl SettingsApp {
                 card_row_sep(ui);
                 changed |= card_slider_row_f32(
                     ui,
+                    "card_scale",
                     "Notch scale",
                     None,
                     &mut self.cfg.card.scale,
                     0.6..=1.6,
                     Some(0.05),
+                    0.6,
                     |v| format!("{v:.2}x"),
                 );
                 card_row_sep(ui);
                 ui.add_enabled_ui(self.cfg.card.blur, |ui| {
                     changed |= card_slider_row_i32(
                         ui,
+                        "card_blur_radius",
                         "Blur radius",
                         None,
                         &mut self.cfg.card.blur_radius,
                         0..=32,
+                        18,
                         |v| format!("{v} px"),
                     );
                 });
@@ -145,11 +149,13 @@ impl SettingsApp {
                 let mut op_pct = self.cfg.card.opacity * 100.0;
                 if card_slider_row_f32(
                     ui,
+                    "card_opacity",
                     "Card opacity",
                     None,
                     &mut op_pct,
                     35.0..=100.0,
                     None,
+                    78.0,
                     |v| format!("{v:.0}%"),
                 ) {
                     self.cfg.card.opacity = op_pct / 100.0;
@@ -159,11 +165,13 @@ impl SettingsApp {
                 let mut fr_pct = self.cfg.card.frost * 100.0;
                 if card_slider_row_f32(
                     ui,
+                    "card_frost",
                     "Frost sheen",
                     None,
                     &mut fr_pct,
                     0.0..=40.0,
                     None,
+                    10.0,
                     |v| format!("{v:.0}%"),
                 ) {
                     self.cfg.card.frost = fr_pct / 100.0;
@@ -173,11 +181,13 @@ impl SettingsApp {
                 ui.add_enabled_ui(!self.cfg.card.always_show, |ui| {
                     changed |= card_slider_row_f32(
                         ui,
+                        "card_duration",
                         "Display duration",
                         None,
                         &mut self.cfg.card.duration,
                         2.0..=15.0,
                         Some(0.5),
+                        5.0,
                         |v| format!("{v:.1} s"),
                     );
                 });

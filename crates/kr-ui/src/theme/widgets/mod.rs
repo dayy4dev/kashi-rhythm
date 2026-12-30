@@ -1,8 +1,10 @@
 mod controls;
 mod layout;
+mod slider_value;
 
 pub use self::controls::*;
 pub use self::layout::*;
+pub use self::slider_value::*;
 
 use egui::{Color32, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 

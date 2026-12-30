@@ -206,11 +206,13 @@ impl SettingsApp {
                 card_row_sep(ui);
                 changed |= card_slider_row_f32(
                     ui,
+                    "gen_scale",
                     "Text scale",
                     None,
                     &mut self.cfg.scale,
                     0.4..=1.6,
                     None,
+                    0.7,
                     |v| format!("{v:.2}x"),
                 );
             }
@@ -221,7 +223,7 @@ impl SettingsApp {
                 "Timing offset",
                 Some("+ shifts lyrics earlier, - delays lyrics"),
                 |ui| {
-                    ui.spacing_mut().slider_width = 150.0;
+                    ui.spacing_mut().slider_width = 138.0;
                     changed |= themed_slider_f32(ui, &mut self.cfg.offset, -5.0..=5.0, Some(0.05))
                         .changed();
                     let (ed_changed, _) = offset_value_editor(
@@ -304,11 +306,13 @@ impl SettingsApp {
                     let mut pct = (self.cfg.tilt_strength * 100.0).round();
                     if card_slider_row_f32(
                         ui,
+                        "gen_tilt_str",
                         "Tilt strength",
                         None,
                         &mut pct,
                         0.0..=200.0,
                         Some(5.0),
+                        100.0,
                         |v| format!("{v:.0}%"),
                     ) {
                         self.cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
@@ -319,11 +323,13 @@ impl SettingsApp {
                 let mut rot_pct = (self.cfg.tilt_rotation * 100.0).round();
                 if card_slider_row_f32(
                     ui,
+                    "gen_tilt_rot",
                     "Tilt rotation",
                     None,
                     &mut rot_pct,
                     0.0..=250.0,
                     Some(5.0),
+                    100.0,
                     |v| format!("{v:.0}%"),
                 ) {
                     self.cfg.tilt_rotation = (rot_pct / 100.0).clamp(0.0, 2.5);
