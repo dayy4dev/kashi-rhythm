@@ -400,23 +400,14 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let esc_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let esc_blocked_before = self.hotkeys_ui.recording_id.is_some()
-            || self.tr_llm_ui.has_active_overlay()
-            || !matches!(self.preset_dialog, presets_ui::PresetDialog::None)
-            || ui.ctx().egui_wants_keyboard_input();
-        let mut esc_consumed = false;
-        if esc_pressed {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.confirm_action.is_some() {
                 self.confirm_action = None;
-                esc_consumed = true;
-            } else if self.updates.handle_escape() || self.uninstall.handle_escape() {
-                esc_consumed = true;
-            } else if !matches!(self.preset_dialog, presets_ui::PresetDialog::None) {
+            } else if !self.updates.handle_escape()
+                && !self.uninstall.handle_escape()
+                && !matches!(self.preset_dialog, presets_ui::PresetDialog::None)
+            {
                 self.preset_dialog = presets_ui::PresetDialog::None;
-                esc_consumed = true;
-            } else if esc_blocked_before {
-                esc_consumed = true;
             }
         }
         self.handle_undo_redo(ui);
@@ -915,10 +906,6 @@ impl eframe::App for SettingsApp {
                 self.status = err;
                 self.status_error = true;
             }
-        }
-        if esc_pressed && !esc_consumed && !crate::theme::escape_consumed_this_frame(ui.ctx()) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
         }
 
         let border = ui.ctx().content_rect();
