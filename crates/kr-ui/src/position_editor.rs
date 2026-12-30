@@ -734,6 +734,7 @@ impl PositionEditorState {
                                 cfg.edit_custom_pos = false;
                                 cfg.edit_x = 0.5;
                                 cfg.edit_y = 0.30;
+                                cfg.position = Position::Center;
                                 changed = true;
                             }
                         },
@@ -757,6 +758,13 @@ impl PositionEditorState {
             if crate::theme::themed_slider_f32(ui, &mut x_pct, 10.0..=90.0, Some(1.0)).changed() {
                 cfg.edit_custom_pos = true;
                 cfg.edit_x = (x_pct / 100.0).clamp(min_x, max_x);
+                cfg.position = if cfg.edit_x < 1.0 / 3.0 {
+                    Position::Left
+                } else if cfg.edit_x > 2.0 / 3.0 {
+                    Position::Right
+                } else {
+                    Position::Center
+                };
                 changed = true;
             }
             crate::theme::slider_value_badge(ui, &format!("{x_pct:.0}%"));

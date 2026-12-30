@@ -317,9 +317,9 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
     }
 
     let guide_text = if state.edit_allow_bottom {
-        "Lyrics stay above this line (bottom half allowed)"
+        "Edit limit: bottom allowed (set in General)"
     } else {
-        "Lyrics stay above this line (Edit mode)"
+        "Edit limit: upper half only (set in General)"
     };
     let label_galley = painter.layout_no_wrap(
         guide_text.to_owned(),

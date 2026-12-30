@@ -29,40 +29,65 @@ impl SettingsApp {
                 Some("Each template keeps its own text scale and options"),
             );
             changed |= edit_template_tiles(ui, &mut self.cfg.edit_template, self.cfg.paper_dark);
-            changed |= render_edit_template_card(ui, &mut self.cfg);
         }
 
         let is_tpl = self.cfg.active_edit_template().is_templated();
 
+        if is_tpl {
+            ui.add_space(14.0);
+            section_label(
+                ui,
+                "Position (Edit Templates)",
+                Some("Drag anchor to move, Shift disables snap"),
+            );
+            group_card(ui, |ui| {
+                card_row_stack(ui, |ui| {
+                    changed |= self.position_editor.show_point_only(ui, &mut self.cfg);
+                });
+                card_row_sep(ui);
+                let bottom_hint = if self.cfg.edit_custom_pos {
+                    "Reset anchor to enable automatic placement in the lower half."
+                } else {
+                    "Let automatic template placement use the lower half of the screen."
+                };
+                ui.add_enabled_ui(!self.cfg.edit_custom_pos, |ui| {
+                    changed |= card_toggle_row(
+                        ui,
+                        &mut self.cfg.edit_allow_bottom,
+                        "Allow bottom area",
+                        Some(bottom_hint),
+                    );
+                });
+            });
+            changed |= render_edit_template_card(ui, &mut self.cfg);
+        }
+
         ui.add_space(18.0);
         section_label(ui, "Overlay Layout", None);
         group_card(ui, |ui| {
-            let pos_hint = is_tpl.then_some("Selecting a preset resets custom anchor");
-            card_row(ui, "Position", pos_hint, |ui| {
-                let pos_changed = segmented_bar(
-                    ui,
-                    &mut self.cfg.position,
-                    &[
-                        (Position::Left, "Left"),
-                        (Position::Center, "Center"),
-                        (Position::Right, "Right"),
-                    ],
-                );
-                if pos_changed && is_tpl {
-                    self.cfg.edit_custom_pos = false;
+            if !is_tpl {
+                card_row(ui, "Position", None, |ui| {
+                    changed |= segmented_bar(
+                        ui,
+                        &mut self.cfg.position,
+                        &[
+                            (Position::Left, "Left"),
+                            (Position::Center, "Center"),
+                            (Position::Right, "Right"),
+                        ],
+                    );
+                });
+                if self.cfg.mode == DisplayMode::Edit {
+                    card_row_sep(ui);
+                    changed |= card_toggle_row(
+                        ui,
+                        &mut self.cfg.edit_allow_bottom,
+                        "Allow bottom area",
+                        Some("Let automatic Edit mode placement use the lower half of the screen."),
+                    );
                 }
-                changed |= pos_changed;
-            });
-            if is_tpl && !self.cfg.edit_custom_pos {
                 card_row_sep(ui);
-                changed |= card_toggle_row(
-                    ui,
-                    &mut self.cfg.edit_allow_bottom,
-                    "Allow bottom area",
-                    Some("Let automatic template placement use the lower half of the screen."),
-                );
             }
-            card_row_sep(ui);
 
             let color_hint = is_tpl.then_some("Used by template accents, washi tape, and sublines");
             card_row(ui, "Color palette", color_hint, |ui| {
@@ -249,16 +274,6 @@ impl SettingsApp {
             );
             group_card_pad(ui, |ui| {
                 changed |= self.position_editor.show(ui, &mut self.cfg);
-            });
-        } else if self.cfg.active_edit_template().is_templated() {
-            ui.add_space(18.0);
-            section_label(
-                ui,
-                "Position (Edit Templates)",
-                Some("Drag anchor to move, Shift disables snap"),
-            );
-            group_card_pad(ui, |ui| {
-                changed |= self.position_editor.show_point_only(ui, &mut self.cfg);
             });
         }
 

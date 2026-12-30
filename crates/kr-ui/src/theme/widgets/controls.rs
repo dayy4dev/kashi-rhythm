@@ -272,40 +272,6 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, small: bool) -> egui::Res
     resp.on_hover_cursor(button_cursor(enabled))
 }
 
-pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, subtitle: Option<&str>) -> bool {
-    let mut changed = false;
-    let text_w = (ui.available_width() - 48.0).max(120.0);
-    ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(
-            Vec2::new(text_w, 0.0),
-            egui::Layout::top_down(egui::Align::LEFT),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.add(
-                    egui::Label::new(egui::RichText::new(title).size(12.5).color(
-                        if ui.is_enabled() {
-                            text_primary()
-                        } else {
-                            text_muted()
-                        },
-                    ))
-                    .wrap(),
-                );
-                if let Some(sub) = subtitle {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(sub).size(11.5).color(text_muted()))
-                            .wrap(),
-                    );
-                }
-            },
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            changed = toggle_switch(ui, on, false).changed();
-        });
-    });
-    changed
-}
-
 pub fn responsive_slider_width(ui: &egui::Ui, reserved: f32) -> f32 {
     (ui.available_width() - reserved).clamp(80.0, 260.0)
 }

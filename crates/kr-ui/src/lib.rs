@@ -765,14 +765,11 @@ impl eframe::App for SettingsApp {
                                                 &self.data_dir,
                                                 &self.profiles_path,
                                                 self.cfg.mode,
-                                                &mut self.cfg.edit_allow_bottom,
+                                                self.cfg.edit_allow_bottom,
                                             );
                                         });
                                         if z_out.switch_to_edit {
                                             self.cfg.mode = kr_core::config::DisplayMode::Edit;
-                                            self.mark_dirty();
-                                        }
-                                        if z_out.edit_allow_bottom_changed {
                                             self.mark_dirty();
                                         }
                                         if let Some(action) = z_out.request_confirm {

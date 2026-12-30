@@ -10,7 +10,7 @@ use self::canvas::{CanvasState, DragMode, MIN_ZONE_SIZE, draw_canvas, round3};
 use crate::ConfirmAction;
 use crate::theme::{
     accent_button_sm, border_subtle, danger_text, ghost_button_sm, kbd_badge, surface_elevated,
-    text_muted, text_primary, text_secondary, toggle_row, warn,
+    text_muted, text_primary, text_secondary, warn,
 };
 
 const MAX_UNDO: usize = 20;
@@ -20,7 +20,6 @@ pub struct ZoneEditorOutput {
     pub status: Option<String>,
     pub switch_to_edit: bool,
     pub(crate) request_confirm: Option<ConfirmAction>,
-    pub edit_allow_bottom_changed: bool,
 }
 
 const HUD_PRESETS: &[(&str, &str, f32, f32, f32, f32)] = &[
@@ -236,7 +235,7 @@ impl ZoneEditorState {
         data_dir: &Path,
         profiles_path: &Path,
         display_mode: DisplayMode,
-        edit_allow_bottom: &mut bool,
+        edit_allow_bottom: bool,
     ) -> ZoneEditorOutput {
         self.ensure_preview_texture(ui.ctx(), data_dir);
 
@@ -421,18 +420,7 @@ impl ZoneEditorState {
             }
         });
 
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(8.0);
-        if toggle_row(
-            ui,
-            edit_allow_bottom,
-            "Allow bottom half in Edit mode",
-            Some("Let Edit mode place lyrics below the midpoint line."),
-        ) {
-            out.edit_allow_bottom_changed = true;
-        }
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         ui.separator();
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
@@ -477,7 +465,7 @@ impl ZoneEditorState {
                 create_origin: &mut self.create_origin,
                 create_current: &mut self.create_current,
                 bg_texture: bg_ref,
-                edit_allow_bottom: *edit_allow_bottom,
+                edit_allow_bottom,
             },
         );
         if let Some(snap) = canvas_res.push_undo_snapshot {
