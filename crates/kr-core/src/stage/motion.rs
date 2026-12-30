@@ -30,8 +30,18 @@ impl Stage {
     }
 
     pub fn tick_particles(&mut self, dt: f32, pos_secs: f64, now_secs: f64) {
-        self.exiting
-            .retain(|(_, t)| now_secs - *t < EXIT_LIFETIME_SECS);
+        self.tick_particles_with_exit(dt, pos_secs, now_secs, EXIT_LIFETIME_SECS);
+    }
+
+    pub fn tick_particles_with_exit(
+        &mut self,
+        dt: f32,
+        pos_secs: f64,
+        now_secs: f64,
+        exit_secs: f64,
+    ) {
+        let keep_secs = exit_secs.max(EXIT_LIFETIME_SECS);
+        self.exiting.retain(|(_, t)| now_secs - *t < keep_secs);
         if let Some(ref f) = self.flash
             && (pos_secs > f.end || pos_secs < f.start - 6.0)
         {
@@ -237,7 +247,7 @@ impl Stage {
                 return true;
             }
             if is_cur && fade > 0.0 {
-                if tw {
+                if tw || Self::template_mode(cfg) {
                     return true;
                 }
                 let word_count = line.text.split_whitespace().count();

@@ -1,5 +1,7 @@
+mod edit_templates;
 mod screensaver;
 
+pub(crate) use self::edit_templates::edit_template_tiles;
 pub(crate) use self::screensaver::{load_ss_cover_wash, screensaver_bg_tiles};
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};

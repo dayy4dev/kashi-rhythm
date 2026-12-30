@@ -3,8 +3,8 @@ use crate::config::{Config, DisplayMode, Position, TitleDropMode};
 use crate::lyrics::analysis::{is_common_word, word_key};
 use crate::lyrics::model::Line;
 
-use super::Stage;
 use super::types::{BandCacheKey, EnterKind, FlashState, Placement, RectF, StageEntry, UPPER_FRAC};
+use super::{Stage, edit_template};
 
 impl Stage {
     pub fn column_band(
@@ -138,7 +138,10 @@ impl Stage {
         }
         if let Some(mut old_entry) = old {
             let old_has_text = lines.get(old_entry.idx).is_some_and(|l| !l.text.is_empty());
-            if old_has_text && next_idx.is_some_and(|ni| ni > old_entry.idx) {
+            if !Self::template_mode(cfg)
+                && old_has_text
+                && next_idx.is_some_and(|ni| ni > old_entry.idx)
+            {
                 old_entry.prev_since = Some(now_secs);
                 self.prev = Some(old_entry);
             } else {
@@ -154,7 +157,11 @@ impl Stage {
         let avoid: Vec<RectF> = self.prev.iter().map(|e| e.place.rect).collect();
         let needs_new = match self.places.get(&idx) {
             None => true,
-            Some(p) => !Self::column_mode(cfg) && avoid.iter().any(|r| p.rect.intersects(*r)),
+            Some(p) => {
+                !Self::column_mode(cfg)
+                    && !Self::template_mode(cfg)
+                    && avoid.iter().any(|r| p.rect.intersects(*r))
+            }
         };
         let place = if needs_new {
             let p = self.place_line(
@@ -222,6 +229,36 @@ impl Stage {
                 enter: EnterKind::Column,
                 dir: (0.0, 1.0),
                 chorus,
+                tilt_deg: 0.0,
+            };
+        }
+
+        if Self::template_mode(cfg) {
+            let (room_w, room_h) =
+                edit_template::room_box(cfg.edit_template, screen_w, screen_h, scale);
+            let (cx, cy) = edit_template::anchor_center(
+                screen_w,
+                screen_h,
+                cfg.position,
+                room_w,
+                room_h,
+                scale,
+                self.screensaver || cfg.edit_allow_bottom,
+                card_rect,
+                &self.zones,
+            );
+            let r = RectF::new(cx - room_w * 0.5, cy - room_h * 0.5, room_w, room_h);
+            return Placement {
+                rect: r,
+                ax: cx,
+                cy,
+                align: cfg.position,
+                mul: 1.0,
+                maxw: room_w,
+                rot_deg: 0.0,
+                enter: EnterKind::Column,
+                dir: (0.0, 0.0),
+                chorus: line.chorus,
                 tilt_deg: 0.0,
             };
         }

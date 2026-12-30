@@ -119,6 +119,57 @@ impl DisplayMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EditTemplate {
+    #[default]
+    Original,
+    Block,
+    Paper,
+    Editorial,
+}
+
+impl EditTemplate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::Block => "block",
+            Self::Paper => "paper",
+            Self::Editorial => "editorial",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "block" => Self::Block,
+            "paper" => Self::Paper,
+            "editorial" => Self::Editorial,
+            _ => Self::Original,
+        }
+    }
+
+    pub const fn is_templated(self) -> bool {
+        !matches!(self, Self::Original)
+    }
+
+    pub const fn lead_secs(self) -> f64 {
+        match self {
+            Self::Original => 0.0,
+            Self::Block => 0.12,
+            Self::Paper => 0.08,
+            Self::Editorial => 0.06,
+        }
+    }
+
+    pub const fn exit_secs(self) -> f64 {
+        match self {
+            Self::Original => 0.45,
+            Self::Block => 0.22,
+            Self::Paper => 0.85,
+            Self::Editorial => 0.45,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Position {
     #[default]
     Left,

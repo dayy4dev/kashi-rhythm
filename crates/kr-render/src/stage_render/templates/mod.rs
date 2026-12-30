@@ -1,0 +1,864 @@
+mod block;
+mod editorial;
+mod paper;
+mod raster;
+
+use raster::{
+    draw_tpl_sprite, get_or_build_tpl_sprite, rasterize_text_mask, render_interlude_only,
+};
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
+use kr_core::config::{ColorMode, Config, EditTemplate, Position};
+use kr_core::lyrics::model::Line;
+use kr_core::stage::edit_template::{TemplatePlan, plan_template};
+use kr_core::stage::{RectF, StageEntry};
+use tiny_skia::{Pixmap, Transform};
+
+use super::StageRenderInput;
+use super::helpers::{compute_toast_rect, draw_particles, draw_toast, wrap_translation};
+use super::sprite::blit_sprite;
+use crate::LayerFrame;
+use crate::colors::WHITE_PALETTE;
+use crate::fonts::{ensure_template_fonts, pick_installed_family};
+
+const PLAN_CACHE_CAP: usize = 8;
+const SPRITE_CACHE_CAP: usize = 40;
+const PAPER_CACHE_CAP: usize = 40;
+const EM_CACHE_CAP: usize = 192;
+const PROBE_PX: f32 = 100.0;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PlanKey {
+    line_bits: u64,
+    text_hash: u64,
+    adlib_hash: u64,
+    idx: usize,
+    template: u8,
+    align: u8,
+    screen_w: u32,
+    screen_h: u32,
+    size_x100: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct EmKey {
+    text: String,
+    family: &'static str,
+    weight: u16,
+    italic: bool,
+    tracking_x100: u16,
+    stretch_x100: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct TplSpriteKey {
+    text: String,
+    family: &'static str,
+    px_q: u32,
+    weight: u16,
+    italic: bool,
+    tracking_x100: u16,
+    stretch_x100: u16,
+    fill_u32: u32,
+    grad_a: u32,
+    grad_b: u32,
+    grad_c: u32,
+    use_grad: bool,
+    shadow_alpha_x100: u8,
+}
+
+#[derive(Clone)]
+struct TplSprite {
+    pixmap: Arc<Pixmap>,
+    pad: f32,
+    cap_h: f32,
+    ascent: f32,
+    text_w: f32,
+    last_used: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PaperKey {
+    text: String,
+    family: &'static str,
+    px_q: u32,
+    seed: u64,
+    dark: bool,
+    washi: bool,
+    washi_rgb: u32,
+    is_adlib: bool,
+}
+
+#[derive(Clone)]
+struct PaperSprite {
+    pixmap: Arc<Pixmap>,
+    em_px: f32,
+    last_used: u64,
+}
+
+pub(crate) struct TemplateRenderer {
+    loaded_font_bits: u8,
+    plans: HashMap<PlanKey, TemplatePlan>,
+    em_widths: HashMap<EmKey, f32>,
+    cap_ratios: HashMap<(&'static str, u16, bool), f32>,
+    sprites: HashMap<TplSpriteKey, TplSprite>,
+    papers: HashMap<PaperKey, PaperSprite>,
+    lru_clock: u64,
+}
+
+impl Default for TemplateRenderer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TemplateRenderer {
+    pub(crate) fn new() -> Self {
+        Self {
+            loaded_font_bits: 0,
+            plans: HashMap::new(),
+            em_widths: HashMap::new(),
+            cap_ratios: HashMap::new(),
+            sprites: HashMap::new(),
+            papers: HashMap::new(),
+            lru_clock: 0,
+        }
+    }
+
+    pub(crate) fn clear_cache(&mut self) {
+        self.plans.clear();
+        self.em_widths.clear();
+        self.sprites.clear();
+        self.papers.clear();
+    }
+
+    fn cap_ratio(
+        &mut self,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+        family: &'static str,
+        weight: Weight,
+        italic: bool,
+    ) -> f32 {
+        let key = (family, weight.0, italic);
+        if let Some(&r) = self.cap_ratios.get(&key) {
+            return r;
+        }
+        let mut buf = Buffer::new(font_system, Metrics::new(PROBE_PX, PROBE_PX * 1.25));
+        buf.set_size(None, None);
+        let attrs = Attrs::new()
+            .family(Family::Name(family))
+            .weight(weight)
+            .style(if italic { Style::Italic } else { Style::Normal });
+        buf.set_text("H", &attrs, Shaping::Advanced, None);
+        buf.shape_until_scroll(font_system, false);
+        let mut top = f32::INFINITY;
+        let mut bot = f32::NEG_INFINITY;
+        if let Some(run) = buf.layout_runs().next() {
+            for g in run.glyphs {
+                let p = g.physical((0.0, 0.0), 1.0);
+                if let Some(img) = swash_cache.get_image(font_system, p.cache_key)
+                    && img.placement.height > 0
+                {
+                    let gtop = p.y as f32 - img.placement.top as f32;
+                    top = top.min(gtop);
+                    bot = bot.max(gtop + img.placement.height as f32);
+                }
+            }
+        }
+        let ratio = if bot > top && bot.is_finite() && top.is_finite() {
+            ((bot - top) / PROBE_PX).clamp(0.45, 1.05)
+        } else {
+            0.72
+        };
+        self.cap_ratios.insert(key, ratio);
+        ratio
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn measure_em(
+        &mut self,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+        text: &str,
+        family: &'static str,
+        weight: Weight,
+        italic: bool,
+        tracking: f32,
+        stretch_x: f32,
+    ) -> f32 {
+        if text.is_empty() {
+            return 0.4;
+        }
+        let key = EmKey {
+            text: text.to_owned(),
+            family,
+            weight: weight.0,
+            italic,
+            tracking_x100: (tracking * 100.0).round() as u16,
+            stretch_x100: (stretch_x * 100.0).round() as u16,
+        };
+        if let Some(&w) = self.em_widths.get(&key) {
+            return w;
+        }
+        let cap_h =
+            (PROBE_PX * self.cap_ratio(font_system, swash_cache, family, weight, italic)).max(12.0);
+        let mut buf = Buffer::new(font_system, Metrics::new(PROBE_PX, PROBE_PX * 1.25));
+        buf.set_size(None, None);
+        let attrs = Attrs::new()
+            .family(Family::Name(family))
+            .weight(weight)
+            .style(if italic { Style::Italic } else { Style::Normal });
+        buf.set_text(text, &attrs, Shaping::Advanced, None);
+        buf.shape_until_scroll(font_system, false);
+        let mut raw_w = 0.0_f32;
+        let mut glyph_count = 0usize;
+        if let Some(run) = buf.layout_runs().next() {
+            raw_w = run.line_w;
+            glyph_count = run.glyphs.len();
+        }
+        let extra = if tracking > 1.0 && glyph_count > 1 {
+            (tracking - 1.0) * PROBE_PX * 0.45 * (glyph_count - 1) as f32
+        } else {
+            0.0
+        };
+        let em = (((raw_w + extra) * stretch_x) / cap_h).max(0.22);
+        if self.em_widths.len() >= EM_CACHE_CAP {
+            self.em_widths.clear();
+        }
+        self.em_widths.insert(key, em);
+        em
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn get_or_build_plan(
+        &mut self,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+        template: EditTemplate,
+        lines: &[Line],
+        word_lines: &HashMap<String, usize>,
+        idx: usize,
+        align: Position,
+        screen_w: f32,
+        screen_h: f32,
+        size: f32,
+    ) -> Option<TemplatePlan> {
+        let line = lines.get(idx)?;
+        let key = PlanKey {
+            line_bits: line.time_secs.to_bits(),
+            text_hash: kr_core::stage::edit_template::line_seed(idx, &line.text),
+            adlib_hash: kr_core::stage::edit_template::line_seed(idx, &line.adlib),
+            idx,
+            template: match template {
+                EditTemplate::Original => 0,
+                EditTemplate::Block => 1,
+                EditTemplate::Paper => 2,
+                EditTemplate::Editorial => 3,
+            },
+            align: match align {
+                Position::Left => 0,
+                Position::Center => 1,
+                Position::Right => 2,
+            },
+            screen_w: screen_w.round() as u32,
+            screen_h: screen_h.round() as u32,
+            size_x100: (size * 100.0).round() as u32,
+        };
+        if let Some(hit) = self.plans.get(&key) {
+            return Some(hit.clone());
+        }
+
+        let block_light = pick_installed_family(
+            font_system,
+            &["Bahnschrift", "DIN Alternate", "Barlow"],
+            "Segoe UI Variable Display",
+        );
+        let block_heavy = pick_installed_family(
+            font_system,
+            &["Impact", "Anton", "Oswald", "Arial Black"],
+            "Segoe UI Variable Display",
+        );
+        let hand_fam = pick_installed_family(
+            font_system,
+            &["Ink Free", "Segoe Print", "Comic Sans MS"],
+            "Segoe UI Variable Display",
+        );
+        let ed_sans = pick_installed_family(
+            font_system,
+            &["Bahnschrift", "Segoe UI Variable Display"],
+            "Segoe UI Variable Display",
+        );
+        let ed_serif = pick_installed_family(
+            font_system,
+            &["Georgia", "Constantia", "Times New Roman"],
+            "Segoe UI Variable Display",
+        );
+
+        let plan = plan_template(
+            template,
+            idx,
+            lines,
+            word_lines,
+            align,
+            screen_w,
+            screen_h,
+            size,
+            |text, heavy, italic| match template {
+                EditTemplate::Block => {
+                    if heavy {
+                        let w = if block_heavy.eq_ignore_ascii_case("Impact") {
+                            Weight::NORMAL
+                        } else {
+                            Weight::BLACK
+                        };
+                        self.measure_em(
+                            font_system,
+                            swash_cache,
+                            text,
+                            block_heavy,
+                            w,
+                            false,
+                            1.0,
+                            1.14,
+                        )
+                    } else {
+                        self.measure_em(
+                            font_system,
+                            swash_cache,
+                            text,
+                            block_light,
+                            Weight::BOLD,
+                            false,
+                            1.18,
+                            1.0,
+                        )
+                    }
+                }
+                EditTemplate::Paper => self.measure_em(
+                    font_system,
+                    swash_cache,
+                    text,
+                    hand_fam,
+                    Weight::NORMAL,
+                    false,
+                    1.0,
+                    1.0,
+                ),
+                EditTemplate::Editorial => {
+                    if italic {
+                        self.measure_em(
+                            font_system,
+                            swash_cache,
+                            text,
+                            ed_serif,
+                            Weight::NORMAL,
+                            true,
+                            1.0,
+                            1.0,
+                        )
+                    } else {
+                        self.measure_em(
+                            font_system,
+                            swash_cache,
+                            text,
+                            ed_sans,
+                            Weight::BOLD,
+                            false,
+                            1.04,
+                            1.0,
+                        )
+                    }
+                }
+                EditTemplate::Original => 0.6,
+            },
+        )?;
+        if self.plans.len() >= PLAN_CACHE_CAP {
+            self.plans.clear();
+        }
+        self.plans.insert(key, plan.clone());
+        Some(plan)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_sublines(
+        &mut self,
+        stage_renderer: &mut super::StageRenderer,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+        pixmap: &mut Pixmap,
+        origin: (f32, f32),
+        cfg: &Config,
+        line: &Line,
+        anchor: (f32, f32),
+        half_w: f32,
+        half_h: f32,
+        s: f32,
+        align: Position,
+        cols: [[u8; 3]; 3],
+        eff_alpha: f32,
+    ) {
+        let white_mode = cfg.color == ColorMode::White;
+        let maxw = (half_w * 2.0).max(160.0);
+        if cfg.romaji.enabled && !line.romaji.trim().is_empty() {
+            let r_px = (14.5 * s).clamp(9.0, 26.0);
+            let r_rgb = [cfg.romaji.color.r, cfg.romaji.color.g, cfg.romaji.color.b];
+            let rsp = stage_renderer.get_or_build_sprite(
+                font_system,
+                swash_cache,
+                line.romaji.trim(),
+                &cfg.font,
+                r_px,
+                Weight::SEMIBOLD,
+                cfg.romaji.italic,
+                cfg,
+                s,
+                r_rgb,
+                cols[0],
+                0.0,
+                cfg.romaji.shadow,
+                None,
+                false,
+                white_mode,
+            );
+            let x = match align {
+                Position::Left => anchor.0 - half_w - origin.0,
+                Position::Right => anchor.0 + half_w - rsp.text_w - origin.0,
+                Position::Center => anchor.0 - rsp.text_w * 0.5 - origin.0,
+            };
+            let y = anchor.1 - half_h - 18.0 * s.max(0.55) - origin.1;
+            blit_sprite(
+                pixmap,
+                &rsp,
+                Transform::from_translate(x, y),
+                eff_alpha * cfg.romaji.opacity,
+            );
+        }
+
+        if cfg.translation.enabled && !line.translation.trim().is_empty() {
+            let tr_px = (16.5 * s).clamp(9.5, 30.0);
+            let tr_rows = wrap_translation(
+                font_system,
+                line.translation.trim(),
+                &cfg.font,
+                tr_px,
+                cfg.translation.italic,
+                maxw,
+            );
+            let tr_rgb = [
+                cfg.translation.color.r,
+                cfg.translation.color.g,
+                cfg.translation.color.b,
+            ];
+            let base_y = anchor.1 + half_h + 16.0 * s.max(0.5) + tr_px * 0.72 - origin.1;
+            for (i, txt) in tr_rows.iter().enumerate() {
+                let tsp = stage_renderer.get_or_build_sprite(
+                    font_system,
+                    swash_cache,
+                    txt,
+                    &cfg.font,
+                    tr_px,
+                    Weight::SEMIBOLD,
+                    cfg.translation.italic,
+                    cfg,
+                    s,
+                    tr_rgb,
+                    cols[0],
+                    0.0,
+                    cfg.translation.shadow,
+                    None,
+                    false,
+                    white_mode,
+                );
+                let x = match align {
+                    Position::Left => anchor.0 - half_w - origin.0,
+                    Position::Right => anchor.0 + half_w - tsp.text_w - origin.0,
+                    Position::Center => anchor.0 - tsp.text_w * 0.5 - origin.0,
+                };
+                blit_sprite(
+                    pixmap,
+                    &tsp,
+                    Transform::from_translate(x, base_y + i as f32 * tr_px * 1.18),
+                    eff_alpha * cfg.translation.opacity,
+                );
+            }
+        }
+    }
+
+    pub(crate) fn render(
+        stage_renderer: &mut super::StageRenderer,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+        input: &mut StageRenderInput<'_>,
+    ) -> Option<LayerFrame> {
+        let cfg = input.cfg;
+        let template = cfg.edit_template;
+        ensure_template_fonts(
+            font_system,
+            template,
+            &mut stage_renderer.template_renderer.loaded_font_bits,
+        );
+        let s = (cfg.effective_edit_scale() * input.scale_factor).max(0.25);
+        let sw = input.screen_w.max(1) as f32;
+        let sh = input.screen_h.max(1) as f32;
+        let cols = match cfg.color {
+            ColorMode::White => WHITE_PALETTE,
+            ColorMode::Custom => {
+                let c = [cfg.text_color.r, cfg.text_color.g, cfg.text_color.b];
+                [c, c, c]
+            }
+            ColorMode::Album => input.palette,
+        };
+        let beat = if cfg.beat && cfg.beat_text {
+            input.stage.beat_pulse(input.now_secs)
+        } else {
+            0.0
+        };
+        let toast_on = input.stage.toast_active(input.now_secs);
+        let show_lyrics = input.overlay_alpha > 0.003 && !input.lines.is_empty();
+
+        let mut items: Vec<(StageEntry, TemplatePlan, f64, bool)> = Vec::new();
+        if show_lyrics {
+            for (e, t_exit) in &input.stage.exiting {
+                let gone = (input.now_secs - *t_exit).max(0.0);
+                if gone >= template.exit_secs() {
+                    continue;
+                }
+                if let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
+                    font_system,
+                    swash_cache,
+                    template,
+                    input.lines,
+                    &input.stage.word_lines,
+                    e.idx,
+                    e.place.align,
+                    sw,
+                    sh,
+                    s,
+                ) {
+                    items.push((e.clone(), plan, gone, false));
+                }
+            }
+            if let Some(cur) = input.stage.cur.clone() {
+                let line_opt = input.lines.get(cur.idx);
+                if line_opt.is_some_and(|l| l.text.is_empty()) {
+                    // Delegate empty interlude lines back to StageRenderer's shared interlude path.
+                    return render_interlude_only(
+                        font_system,
+                        swash_cache,
+                        input,
+                        &cur,
+                        cols,
+                        s,
+                        toast_on,
+                    );
+                }
+                if let Some(plan) = stage_renderer.template_renderer.get_or_build_plan(
+                    font_system,
+                    swash_cache,
+                    template,
+                    input.lines,
+                    &input.stage.word_lines,
+                    cur.idx,
+                    cur.place.align,
+                    sw,
+                    sh,
+                    s,
+                ) {
+                    items.push((cur, plan, 0.0, true));
+                }
+            }
+        }
+
+        if items.is_empty() && !toast_on && input.stage.particles.is_empty() {
+            return None;
+        }
+
+        let mut union: Option<RectF> = None;
+        let mut expand = |r: RectF| {
+            union = Some(match union {
+                Some(u) => u.union(r),
+                None => r,
+            });
+        };
+        let pad = (90.0 * s.max(0.55)).max(44.0);
+        for (e, plan, _, _) in &items {
+            let bw = (plan.bounds.w * plan.unit).max(e.place.rect.w * 0.6);
+            let bh = (plan.bounds.h * plan.unit).max(e.place.rect.h * 0.6);
+            let sub_pad = 58.0 * s.max(0.55);
+            expand(RectF::new(
+                e.place.ax - bw * 0.65 - pad,
+                e.place.cy - bh * 0.65 - pad - sub_pad,
+                bw * 1.30 + pad * 2.0,
+                bh * 1.30 + pad * 2.0 + sub_pad * 2.0,
+            ));
+        }
+        for pt in &input.stage.particles {
+            expand(RectF::new(
+                pt.x - pt.size - 2.0,
+                pt.y - pt.size - 2.0,
+                pt.size * 2.0 + 4.0,
+                pt.size * 2.0 + 4.0,
+            ));
+        }
+        let toast_rect = toast_on.then(|| {
+            compute_toast_rect(
+                font_system,
+                &input.stage.toast_text,
+                cfg,
+                cfg.scale * input.scale_factor,
+                sw,
+                input.card_rect,
+            )
+        });
+        if let Some(tr) = toast_rect {
+            expand(tr.adjusted(-6.0, -6.0, 6.0, 6.0));
+        }
+
+        let raw_u = union?;
+        let x0 = raw_u.x.floor().max(0.0) as i32;
+        let y0 = raw_u.y.floor().max(0.0) as i32;
+        let x1 = raw_u.right().ceil().min(sw) as i32;
+        let y1 = raw_u.bottom().ceil().min(sh) as i32;
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let buf_w = (x1 - x0) as u32;
+        let buf_h = (y1 - y0) as u32;
+        let mut pixmap = Pixmap::new(buf_w, buf_h)?;
+        let origin = (x0 as f32, y0 as f32);
+
+        for (e, plan, gone, is_cur) in &items {
+            let eff_alpha = if *is_cur {
+                input.overlay_alpha
+            } else {
+                input.overlay_alpha * 0.96
+            };
+            let center = (e.place.ax, e.place.cy);
+            let drawn_half = match template {
+                EditTemplate::Block => block::draw(
+                    &mut stage_renderer.template_renderer,
+                    font_system,
+                    swash_cache,
+                    &mut pixmap,
+                    origin,
+                    center,
+                    plan,
+                    input.pos_secs,
+                    *gone,
+                    eff_alpha,
+                    beat,
+                    sw,
+                    cfg,
+                    cols,
+                    input.palette,
+                ),
+                EditTemplate::Paper => paper::draw(
+                    &mut stage_renderer.template_renderer,
+                    font_system,
+                    swash_cache,
+                    &mut pixmap,
+                    origin,
+                    center,
+                    plan,
+                    input.pos_secs,
+                    *gone,
+                    eff_alpha,
+                    beat,
+                    cfg,
+                    input.palette,
+                ),
+                EditTemplate::Editorial => editorial::draw(
+                    &mut stage_renderer.template_renderer,
+                    font_system,
+                    swash_cache,
+                    &mut pixmap,
+                    origin,
+                    center,
+                    plan,
+                    input.pos_secs,
+                    *gone,
+                    eff_alpha,
+                    beat,
+                    e.place.align,
+                    cfg,
+                    cols,
+                    input.palette,
+                ),
+                EditTemplate::Original => (0.0, 0.0),
+            };
+            if *is_cur && let Some(line) = input.lines.get(e.idx) {
+                let mut tr_renderer = std::mem::take(&mut stage_renderer.template_renderer);
+                tr_renderer.render_sublines(
+                    stage_renderer,
+                    font_system,
+                    swash_cache,
+                    &mut pixmap,
+                    origin,
+                    cfg,
+                    line,
+                    center,
+                    drawn_half.0.max(90.0 * s),
+                    drawn_half.1.max(28.0 * s),
+                    s,
+                    e.place.align,
+                    cols,
+                    eff_alpha,
+                );
+                stage_renderer.template_renderer = tr_renderer;
+            }
+        }
+
+        draw_particles(
+            &mut pixmap,
+            origin,
+            &input.stage.particles,
+            cols,
+            input.overlay_alpha,
+        );
+        if let Some(tr) = toast_rect {
+            draw_toast(
+                font_system,
+                swash_cache,
+                &mut pixmap,
+                origin,
+                &input.stage.toast_text,
+                tr,
+                cfg,
+                cfg.scale * input.scale_factor,
+            );
+        }
+
+        let mut bgra = pixmap.take();
+        for px in bgra.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        Some(LayerFrame {
+            x: x0,
+            y: y0,
+            width: buf_w,
+            height: buf_h,
+            bgra_premul: bgra,
+            global_alpha: 255,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage_render::StageRenderer;
+    use kr_core::stage::Stage;
+
+    #[test]
+    fn all_edit_templates_render_visible_frames() {
+        let mut fs = crate::fonts::create_font_system();
+        let mut sw = SwashCache::new();
+        let mut sr = StageRenderer::new();
+        let mut line = Line::new(0.0, "Dancing in the neon night");
+        line.adlib = "yeah".to_owned();
+        line.romaji = "odoru yoru".to_owned();
+        line.translation = "Menari di malam neon".to_owned();
+        line.chorus = true;
+        let lines = vec![line, Line::new(5.0, "Next line")];
+        let pal = [[240, 120, 160], [120, 195, 255], [255, 240, 210]];
+
+        for tpl in [
+            EditTemplate::Block,
+            EditTemplate::Paper,
+            EditTemplate::Editorial,
+        ] {
+            let mut cfg = Config {
+                mode: kr_core::config::DisplayMode::Edit,
+                edit_template: tpl,
+                block_album: true,
+                paper_washi: true,
+                translation: kr_core::config::TranslationSettings {
+                    enabled: true,
+                    ..Default::default()
+                },
+                romaji: kr_core::config::RomajiSettings {
+                    enabled: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            cfg.clamp();
+            let mut stage = Stage::new(42);
+            stage.advance(
+                &lines,
+                Some(0),
+                0.0,
+                1280.0,
+                720.0,
+                cfg.effective_edit_scale(),
+                36.0,
+                &cfg,
+                None,
+                false,
+                |_, _| (240.0, 60.0),
+            );
+            let mut input = StageRenderInput {
+                screen_w: 1280,
+                screen_h: 720,
+                scale_factor: 1.0,
+                cfg: &cfg,
+                lines: &lines,
+                stage: &mut stage,
+                now_secs: 1.8,
+                pos_secs: 1.8,
+                overlay_alpha: 1.0,
+                palette: pal,
+                card_rect: None,
+            };
+            let frame = sr
+                .render(&mut fs, &mut sw, &mut input)
+                .unwrap_or_else(|| panic!("template {tpl:?} returned None"));
+            assert!(frame.width > 0 && frame.height > 0);
+            let has_alpha = frame.bgra_premul.chunks_exact(4).any(|px| px[3] > 20);
+            assert!(has_alpha, "template {tpl:?} produced empty alpha");
+        }
+    }
+
+    #[test]
+    fn plan_cache_distinguishes_different_text_at_same_timestamp() {
+        let mut fs = crate::fonts::create_font_system();
+        let mut sw = SwashCache::new();
+        let mut tr = TemplateRenderer::new();
+        let wl = HashMap::new();
+        let a = vec![Line::new(0.0, "First song opening")];
+        let b = vec![Line::new(0.0, "Different lyric line")];
+        let pa = tr
+            .get_or_build_plan(
+                &mut fs,
+                &mut sw,
+                EditTemplate::Block,
+                &a,
+                &wl,
+                0,
+                Position::Center,
+                1280.0,
+                720.0,
+                1.0,
+            )
+            .expect("plan a");
+        let pb = tr
+            .get_or_build_plan(
+                &mut fs,
+                &mut sw,
+                EditTemplate::Block,
+                &b,
+                &wl,
+                0,
+                Position::Center,
+                1280.0,
+                720.0,
+                1.0,
+            )
+            .expect("plan b");
+        assert_ne!(pa.pieces[0].word.text, pb.pieces[0].word.text);
+    }
+}

@@ -481,7 +481,8 @@ fn main() {
             pos_secs
         };
         let eff_scale = cfg.scale * cur_scale;
-        let main_lh = (34.0 * eff_scale).max(11.0) * 1.05;
+        let lyric_scale = cfg.effective_edit_scale() * cur_scale;
+        let main_lh = (34.0 * lyric_scale).max(11.0) * 1.05;
         let active_idx = if demo_storage.is_some() {
             Some(0)
         } else {
@@ -505,12 +506,12 @@ fn main() {
                 now_secs,
                 cur_width as f32,
                 cur_height as f32,
-                eff_scale,
+                lyric_scale,
                 main_lh,
                 &cfg,
                 card_rect_est,
                 in_game,
-                |line, maxw| renderer.measure_block(&cfg, eff_scale, line, maxw),
+                |line, maxw| renderer.measure_block(&cfg, lyric_scale, line, maxw),
             );
             #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
             stage.advance(
@@ -519,7 +520,7 @@ fn main() {
                 now_secs,
                 cur_width as f32,
                 cur_height as f32,
-                eff_scale,
+                lyric_scale,
                 main_lh,
                 &cfg,
                 card_rect_est,
@@ -529,7 +530,12 @@ fn main() {
             needs_redraw = true;
         }
 
-        stage.tick_particles(dt, pos_secs, now_secs);
+        stage.tick_particles_with_exit(
+            dt,
+            pos_secs,
+            now_secs,
+            cfg.active_edit_template().exit_secs(),
+        );
         if screensaver.open {
             screensaver.stage.tick_particles(dt, pos_secs, now_secs);
         }

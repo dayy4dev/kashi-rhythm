@@ -356,7 +356,7 @@ fn draw_spectrum(
     }
 }
 
-fn push_kashi_star(pb: &mut PathBuilder, cx: f32, cy: f32, scale: f32, rot: f32) {
+pub(crate) fn push_kashi_star(pb: &mut PathBuilder, cx: f32, cy: f32, scale: f32, rot: f32) {
     const VERTS: [(f32, f32); 8] = [
         (0.0, -1.00),
         (0.26, -0.25),

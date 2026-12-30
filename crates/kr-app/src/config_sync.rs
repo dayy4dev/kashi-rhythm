@@ -130,6 +130,13 @@ pub(crate) fn poll_config_and_ipc(
             let hotkeys_changed = reloaded.hotkeys != cfg.hotkeys;
             let discord_changed = reloaded.discord != cfg.discord;
             let layout_changed = reloaded.mode != cfg.mode
+                || reloaded.edit_template != cfg.edit_template
+                || (reloaded.block_scale - cfg.block_scale).abs() > 0.0005
+                || (reloaded.paper_scale - cfg.paper_scale).abs() > 0.0005
+                || (reloaded.editorial_scale - cfg.editorial_scale).abs() > 0.0005
+                || reloaded.block_album != cfg.block_album
+                || reloaded.paper_washi != cfg.paper_washi
+                || reloaded.paper_dark != cfg.paper_dark
                 || reloaded.position != cfg.position
                 || reloaded.column_custom != cfg.column_custom
                 || (reloaded.column_x - cfg.column_x).abs() > 0.0005

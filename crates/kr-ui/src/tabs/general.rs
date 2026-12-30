@@ -1,10 +1,11 @@
 use kr_core::config::{
-    AnimationStyle, ColorMode, DisplayMode, HeldStyle, Position, RECOMMENDED_FONTS, TitleDropMode,
+    AnimationStyle, ColorMode, DisplayMode, EditTemplate, HeldStyle, Position, RECOMMENDED_FONTS,
+    TitleDropMode,
 };
 
 use crate::SettingsApp;
 use crate::hotkeys_ui::render_hotkeys_card;
-use crate::tabs::visual_tiles::{display_mode_tiles, interlude_style_tiles};
+use crate::tabs::visual_tiles::{display_mode_tiles, edit_template_tiles, interlude_style_tiles};
 use crate::theme::{
     card_row, card_row_sep, card_row_stack, card_slider_row_f32, card_toggle_row, chip_button,
     color_row, group_card, group_card_pad, offset_value_editor, pill_tag, section_label,
@@ -19,6 +20,16 @@ impl SettingsApp {
         ui.add_space(18.0);
         section_label(ui, "Display Mode", Some("Choose how lyrics flow on screen"));
         changed |= display_mode_tiles(ui, &mut self.cfg.mode);
+
+        if self.cfg.mode == DisplayMode::Edit {
+            ui.add_space(14.0);
+            section_label(
+                ui,
+                "Edit Template",
+                Some("Each template keeps its own text scale"),
+            );
+            changed |= edit_template_tiles(ui, &mut self.cfg.edit_template, self.cfg.paper_dark);
+        }
 
         ui.add_space(18.0);
         section_label(ui, "Overlay Layout", None);
@@ -144,15 +155,52 @@ impl SettingsApp {
             );
             card_row_sep(ui);
 
-            changed |= card_slider_row_f32(
-                ui,
-                "Text scale",
-                None,
-                &mut self.cfg.scale,
-                0.4..=1.6,
-                None,
-                |v| format!("{v:.2}x"),
-            );
+            match self.cfg.active_edit_template() {
+                EditTemplate::Block => {
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "Text scale (Block)",
+                        None,
+                        &mut self.cfg.block_scale,
+                        0.3..=1.6,
+                        None,
+                        |v| format!("{v:.2}x"),
+                    );
+                }
+                EditTemplate::Paper => {
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "Text scale (Paper)",
+                        None,
+                        &mut self.cfg.paper_scale,
+                        0.3..=1.6,
+                        None,
+                        |v| format!("{v:.2}x"),
+                    );
+                }
+                EditTemplate::Editorial => {
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "Text scale (Editorial)",
+                        None,
+                        &mut self.cfg.editorial_scale,
+                        0.3..=1.6,
+                        None,
+                        |v| format!("{v:.2}x"),
+                    );
+                }
+                EditTemplate::Original => {
+                    changed |= card_slider_row_f32(
+                        ui,
+                        "Text scale",
+                        None,
+                        &mut self.cfg.scale,
+                        0.4..=1.6,
+                        None,
+                        |v| format!("{v:.2}x"),
+                    );
+                }
+            }
             card_row_sep(ui);
 
             card_row(
@@ -219,12 +267,51 @@ impl SettingsApp {
         ui.add_space(18.0);
         section_label(ui, "Edit & Animations", None);
         group_card(ui, |ui| {
-            changed |= card_toggle_row(
-                ui,
-                &mut self.cfg.stack,
-                "Stacked hero typography in Edit mode",
-                Some("Emphasize the active line with layered vertical scale."),
-            );
+            match self.cfg.active_edit_template() {
+                EditTemplate::Original => {
+                    changed |= card_toggle_row(
+                        ui,
+                        &mut self.cfg.stack,
+                        "Stacked hero typography in Edit mode",
+                        Some("Emphasize the active line with layered vertical scale."),
+                    );
+                }
+                EditTemplate::Block => {
+                    changed |= card_toggle_row(
+                        ui,
+                        &mut self.cfg.block_album,
+                        "Album colors on bold words",
+                        Some(
+                            "Tint heavy poster words with the cover palette instead of solid white.",
+                        ),
+                    );
+                }
+                EditTemplate::Paper => {
+                    changed |= card_toggle_row(
+                        ui,
+                        &mut self.cfg.paper_washi,
+                        "Album-tinted washi tape",
+                        Some("Add a subtle translucent masking tape tab matching the cover art."),
+                    );
+                    card_row_sep(ui);
+                    changed |= card_toggle_row(
+                        ui,
+                        &mut self.cfg.paper_dark,
+                        "Dark paper scraps",
+                        Some("Switch from warm cream paper to dark charcoal scraps."),
+                    );
+                }
+                EditTemplate::Editorial => {
+                    card_row(
+                        ui,
+                        "Editorial typography",
+                        Some(
+                            "Pairs Bahnschrift with Georgia Italic, hairline rules, and line numbers.",
+                        ),
+                        |_| {},
+                    );
+                }
+            }
             card_row_sep(ui);
             changed |= card_toggle_row(
                 ui,

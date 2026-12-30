@@ -2,6 +2,7 @@ mod draw;
 mod helpers;
 pub(crate) mod interlude;
 mod sprite;
+mod templates;
 
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
 use kr_core::config::{ColorMode, Config, Position};
@@ -57,7 +58,7 @@ struct SpriteKey {
 }
 
 #[derive(Clone)]
-struct CachedSprite {
+pub(in crate::stage_render) struct CachedSprite {
     pixmap: Arc<Pixmap>,
     pad: f32,
     ascent: f32,
@@ -99,6 +100,7 @@ pub struct StageRenderInput<'a> {
 /// Full-featured software stage renderer sharing `FontSystem` and `SwashCache`.
 pub struct StageRenderer {
     sprites: HashMap<SpriteKey, CachedSprite>,
+    template_renderer: templates::TemplateRenderer,
     lru_clock: u64,
     scratch_w: u32,
     scratch_h: u32,
@@ -115,6 +117,7 @@ impl StageRenderer {
     pub fn new() -> Self {
         Self {
             sprites: HashMap::new(),
+            template_renderer: templates::TemplateRenderer::new(),
             lru_clock: 0,
             scratch_w: 0,
             scratch_h: 0,
@@ -124,6 +127,7 @@ impl StageRenderer {
 
     pub fn clear_cache(&mut self) {
         self.sprites.clear();
+        self.template_renderer.clear_cache();
     }
 
     pub fn measure_text_width(
@@ -243,6 +247,9 @@ impl StageRenderer {
         swash_cache: &mut SwashCache,
         input: &mut StageRenderInput<'_>,
     ) -> Option<LayerFrame> {
+        if Stage::template_mode(input.cfg) {
+            return templates::TemplateRenderer::render(self, font_system, swash_cache, input);
+        }
         let cfg = input.cfg;
         let s = (cfg.scale * input.scale_factor).max(0.35);
         let sw = input.screen_w.max(1) as f32;

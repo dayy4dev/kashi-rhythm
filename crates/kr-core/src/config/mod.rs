@@ -13,7 +13,14 @@ pub use self::types::*;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub mode: DisplayMode,
+    pub edit_template: EditTemplate,
     pub edit_allow_bottom: bool,
+    pub block_scale: f32,
+    pub block_album: bool,
+    pub paper_scale: f32,
+    pub paper_washi: bool,
+    pub paper_dark: bool,
+    pub editorial_scale: f32,
     pub position: Position,
     pub column_custom: bool,
     pub column_x: f32,
@@ -62,7 +69,14 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             mode: DisplayMode::default(),
+            edit_template: EditTemplate::default(),
             edit_allow_bottom: false,
+            block_scale: 1.0,
+            block_album: false,
+            paper_scale: 0.9,
+            paper_washi: true,
+            paper_dark: false,
+            editorial_scale: 1.0,
             position: Position::default(),
             column_custom: false,
             column_x: 0.02,
@@ -110,8 +124,40 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn active_edit_template(&self) -> EditTemplate {
+        if self.mode == DisplayMode::Edit {
+            self.edit_template
+        } else {
+            EditTemplate::Original
+        }
+    }
+
+    pub fn effective_edit_scale(&self) -> f32 {
+        match self.active_edit_template() {
+            EditTemplate::Original => self.scale,
+            EditTemplate::Block => self.block_scale,
+            EditTemplate::Paper => self.paper_scale,
+            EditTemplate::Editorial => self.editorial_scale,
+        }
+    }
+
     pub fn clamp(&mut self) {
         self.scale = self.scale.clamp(0.4, 1.6);
+        self.block_scale = if self.block_scale.is_finite() {
+            self.block_scale.clamp(0.3, 1.6)
+        } else {
+            1.0
+        };
+        self.paper_scale = if self.paper_scale.is_finite() {
+            self.paper_scale.clamp(0.3, 1.6)
+        } else {
+            0.9
+        };
+        self.editorial_scale = if self.editorial_scale.is_finite() {
+            self.editorial_scale.clamp(0.3, 1.6)
+        } else {
+            1.0
+        };
         self.column_x = if self.column_x.is_finite() {
             self.column_x.clamp(0.0, 1.0)
         } else {
@@ -348,6 +394,35 @@ mod tests {
             reparsed.hotkeys.get("toggle").map(String::as_str),
             Some("Ctrl+Shift+L")
         );
+    }
+
+    #[test]
+    fn round_trips_edit_template_settings_and_clamps() {
+        let mut cfg = Config {
+            edit_template: EditTemplate::Paper,
+            block_scale: 0.1,
+            block_album: true,
+            paper_scale: 0.3,
+            paper_washi: false,
+            paper_dark: true,
+            editorial_scale: 2.5,
+            ..Default::default()
+        };
+        cfg.clamp();
+        assert_eq!(cfg.block_scale, 0.3);
+        assert_eq!(cfg.paper_scale, 0.3);
+        assert_eq!(cfg.editorial_scale, 1.6);
+        assert_eq!(cfg.effective_edit_scale(), 0.3);
+
+        let json = cfg.to_json_pretty().expect("serialize");
+        let reparsed = Config::from_json_lossy(&json);
+        assert_eq!(reparsed.edit_template, EditTemplate::Paper);
+        assert_eq!(reparsed.block_scale, 0.3);
+        assert!(reparsed.block_album);
+        assert_eq!(reparsed.paper_scale, 0.3);
+        assert!(!reparsed.paper_washi);
+        assert!(reparsed.paper_dark);
+        assert_eq!(reparsed.editorial_scale, 1.6);
     }
 
     #[test]

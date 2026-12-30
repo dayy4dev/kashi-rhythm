@@ -7,7 +7,7 @@ use super::{CachedSprite, SPRITE_CACHE_CAP, SpriteKey, StageRenderer};
 
 impl StageRenderer {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn get_or_build_sprite(
+    pub(in crate::stage_render) fn get_or_build_sprite(
         &mut self,
         font_system: &mut FontSystem,
         swash_cache: &mut SwashCache,

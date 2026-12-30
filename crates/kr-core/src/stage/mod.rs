@@ -1,3 +1,4 @@
+pub mod edit_template;
 mod layout;
 mod motion;
 mod types;
@@ -167,7 +168,13 @@ impl Stage {
     }
 
     pub fn stacked(cfg: &Config) -> bool {
-        cfg.mode == DisplayMode::Edit && cfg.stack
+        cfg.mode == DisplayMode::Edit
+            && cfg.edit_template == crate::config::EditTemplate::Original
+            && cfg.stack
+    }
+
+    pub fn template_mode(cfg: &Config) -> bool {
+        cfg.mode == DisplayMode::Edit && cfg.edit_template.is_templated()
     }
 }
 

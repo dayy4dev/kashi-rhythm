@@ -4,16 +4,24 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnimationStyle, ColorMode, Config, CoverCardSettings, DepthSettings, DiscordSettings,
-    DisplayMode, GlowSettings, HeldStyle, InterludeStyle, LlmApiMode, LlmSavedModel, LyricSource,
-    OutlineSettings, Position, RgbColor, RomajiSettings, ScreensaverBgMode, ScreensaverSettings,
-    ShadowSettings, TitleDropMode, TranslationProvider, TranslationSettings, TranslationTarget,
+    DisplayMode, EditTemplate, GlowSettings, HeldStyle, InterludeStyle, LlmApiMode, LlmSavedModel,
+    LyricSource, OutlineSettings, Position, RgbColor, RomajiSettings, ScreensaverBgMode,
+    ScreensaverSettings, ShadowSettings, TitleDropMode, TranslationProvider, TranslationSettings,
+    TranslationTarget,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct RawConfig {
     mode: String,
+    edit_template: String,
     edit_allow_bottom: bool,
+    block_scale: f32,
+    block_album: bool,
+    paper_scale: f32,
+    paper_washi: bool,
+    paper_dark: bool,
+    editorial_scale: f32,
     position: String,
     column_custom: bool,
     column_x: f32,
@@ -131,7 +139,14 @@ impl From<&Config> for RawConfig {
     fn from(c: &Config) -> Self {
         Self {
             mode: c.mode.as_str().to_owned(),
+            edit_template: c.edit_template.as_str().to_owned(),
             edit_allow_bottom: c.edit_allow_bottom,
+            block_scale: c.block_scale,
+            block_album: c.block_album,
+            paper_scale: c.paper_scale,
+            paper_washi: c.paper_washi,
+            paper_dark: c.paper_dark,
+            editorial_scale: c.editorial_scale,
             position: c.position.as_str().to_owned(),
             column_custom: c.column_custom,
             column_x: c.column_x,
@@ -246,7 +261,14 @@ impl From<RawConfig> for Config {
         };
         let mut cfg = Self {
             mode: DisplayMode::from_code(&r.mode),
+            edit_template: EditTemplate::from_code(&r.edit_template),
             edit_allow_bottom: r.edit_allow_bottom,
+            block_scale: r.block_scale,
+            block_album: r.block_album,
+            paper_scale: r.paper_scale,
+            paper_washi: r.paper_washi,
+            paper_dark: r.paper_dark,
+            editorial_scale: r.editorial_scale,
             position: Position::from_code(&r.position),
             column_custom: r.column_custom,
             column_x: r.column_x,
