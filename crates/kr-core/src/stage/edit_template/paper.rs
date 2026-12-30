@@ -63,6 +63,7 @@ where
     let mut iter = words.into_iter();
     let mut y = 0.0_f32;
     let mut side = if rng.f32() < 0.5 { -1.0 } else { 1.0 };
+    let mut prev_row_rects: Vec<(RectF, bool)> = Vec::new();
 
     for (row_index, take) in row_counts.into_iter().enumerate() {
         let row: Vec<WordToken> = iter.by_ref().take(take).collect();
@@ -88,22 +89,55 @@ where
             .zip(&sizes)
             .map(|(w, &sz)| {
                 if w.romaji.is_empty() {
-                    sz * 1.08
+                    sz * 1.04
                 } else {
-                    sz * (1.08 + 0.46)
+                    sz * (1.06 + 0.46)
                 }
             })
             .collect();
-        let gaps: Vec<f32> = (0..row.len()).map(|_| rng.range(0.18, 0.34)).collect();
+        let row_has_romaji = row.iter().any(|w| !w.romaji.is_empty());
+        let gaps: Vec<f32> = (0..row.len())
+            .map(|_| {
+                if row_has_romaji {
+                    rng.range(0.08, 0.20)
+                } else {
+                    rng.range(0.02, 0.14)
+                }
+            })
+            .collect();
         let total = widths.iter().sum::<f32>() + gaps.iter().skip(1).sum::<f32>();
-        let mut x = if take == 1 {
-            let start = side * rng.range(0.16, 0.44) - total * 0.5;
-            side = -side;
-            start
+        let stagger_shift = if take == 1 {
+            side * rng.range(0.24, 0.58)
         } else {
-            rng.range(-0.20, 0.20) - total * 0.5
+            side * rng.range(0.18, 0.44)
         };
-        let tall = heights.iter().copied().fold(0.0_f32, f32::max) * 1.02;
+        side = -side;
+        let mut x = stagger_shift - total * 0.5;
+        let tall = heights.iter().copied().fold(0.0_f32, f32::max);
+
+        // Overlap margin edges on non-romaji scraps; keep tiny clearance below romaji labels.
+        if row_index > 0 {
+            let mut max_safe_tuck = 0.24_f32;
+            let mut check_x = x;
+            for (j, (width, _)) in widths.iter().zip(&heights).enumerate() {
+                if j > 0 {
+                    check_x += gaps[j];
+                }
+                let r_left = check_x;
+                let r_right = check_x + width;
+                for (prev_rect, prev_has_romaji) in &prev_row_rects {
+                    let horiz_overlap = r_right.min(prev_rect.right()) - r_left.max(prev_rect.x);
+                    if horiz_overlap > 0.04 {
+                        let limit = if *prev_has_romaji { -0.24 } else { 0.18 };
+                        max_safe_tuck = max_safe_tuck.min(limit);
+                    }
+                }
+                check_x += width;
+            }
+            y -= max_safe_tuck;
+        }
+
+        let mut cur_row_rects = Vec::with_capacity(row.len());
         for (j, (((word, sz), width), high)) in row
             .into_iter()
             .zip(sizes)
@@ -114,17 +148,19 @@ where
             if j > 0 {
                 x += gaps[j];
             }
-            let top = y + (tall - high) * 0.5 + rng.range(-0.06, 0.06);
+            let top = y + (tall - high) * 0.5 + rng.range(-0.04, 0.04);
             let angle = if word.is_adlib {
                 rng.range(-10.0, 10.0)
             } else {
-                rng.range(-7.5, 7.5)
+                rng.range(-8.0, 8.0)
             };
             let romaji = word.romaji.clone();
+            let rect = RectF::new(x, top, width, high);
+            cur_row_rects.push((rect, !romaji.is_empty()));
             pieces.push(WordPiece {
                 word,
                 romaji,
-                rect: RectF::new(x, top, width, high),
+                rect,
                 size: sz,
                 heavy: false,
                 italic: false,
@@ -137,7 +173,8 @@ where
             });
             x += width;
         }
-        y += tall + rng.range(0.22, 0.32);
+        prev_row_rects = cur_row_rects;
+        y += tall + rng.range(0.06, 0.12);
     }
 
     if let Some(first) = pieces.first_mut() {

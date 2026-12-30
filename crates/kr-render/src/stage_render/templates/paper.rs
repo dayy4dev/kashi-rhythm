@@ -8,7 +8,7 @@ use kr_core::stage::edit_template::{
     PAPER_ROMAJI_RATIO, TemplatePlan, WordPiece, settle_camera_pieces,
 };
 use tiny_skia::{
-    FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode,
+    FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode,
     Transform,
 };
 
@@ -424,14 +424,14 @@ fn get_or_build_paper(
     let sw = ((bw as f32 * small / fpx).ceil() as usize).max(16);
     let sh = ((bh as f32 * small / fpx).ceil() as usize).max(12);
     let (mut out_pm, scrap_bounds) =
-        synthesize_torn_paper(union_ref, bw, bh, sw, sh, small, piece.seed, dark);
+        synthesize_torn_paper(union_ref, bw, bh, sw, sh, fpx, piece.seed, dark, None);
 
     if washi {
         paint_washi_tape(&mut out_pm, fpx, piece.seed, washi_rgb, dark, scrap_bounds);
     }
 
     // Lift glyph mask contrast to keep curves crisp.
-    let ink_rgb = if dark { [244, 241, 234] } else { [22, 21, 24] };
+    let ink_rgb = if dark { [244, 240, 234] } else { [20, 19, 23] };
     let data = out_pm.data_mut();
     for (i, &raw_a) in main_mask.iter().enumerate().take(bw * bh) {
         if raw_a == 0 {
@@ -449,9 +449,9 @@ fn get_or_build_paper(
         let roma_rgb = if dark {
             mix_rgb(washi_rgb, [242, 238, 232], 0.58)
         } else {
-            [84, 72, 66]
+            [72, 62, 56]
         };
-        let op_mul = (0.40 + 0.60 * romaji_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        let op_mul = (0.58 + 0.42 * romaji_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
         for (i, &raw_a) in sub_mask.iter().enumerate().take(bw * bh) {
             if raw_a == 0 {
                 continue;
@@ -484,6 +484,31 @@ fn get_or_build_paper(
     sp
 }
 
+fn build_wave_profile(len: usize, unit_px: f32, seed: u64) -> Vec<f32> {
+    if len == 0 {
+        return Vec::new();
+    }
+    let mut rng = SimpleRng::new(seed);
+    let sample_octave = |step: f32, amp: f32, rng: &mut SimpleRng| -> Vec<f32> {
+        let s = step.max(2.0);
+        let count = ((len as f32 / s).ceil() as usize).max(2) + 2;
+        let pts: Vec<f32> = (0..count).map(|_| rng.range(0.0, amp)).collect();
+        (0..len)
+            .map(|i| {
+                let f = i as f32 / s;
+                let idx = (f.floor() as usize).min(count - 2);
+                let t = f - idx as f32;
+                let e = t * t * (3.0 - 2.0 * t);
+                pts[idx] + (pts[idx + 1] - pts[idx]) * e
+            })
+            .collect()
+    };
+    let coarse = sample_octave(unit_px * 0.24, unit_px * 0.042, &mut rng);
+    let fine = sample_octave(unit_px * 0.085, unit_px * 0.024, &mut rng);
+    coarse.into_iter().zip(fine).map(|(c, f)| c + f).collect()
+}
+
+/// Renders a crisp full-res wavy torn-paper contour with downsampled fiber grain and soft shadow.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn synthesize_torn_paper(
     union_mask: &[u8],
@@ -491,188 +516,164 @@ pub(super) fn synthesize_torn_paper(
     bh: usize,
     sw: usize,
     sh: usize,
-    small: f32,
+    unit_px: f32,
     seed: u64,
     dark: bool,
+    explicit_box: Option<(f32, f32, f32, f32)>,
 ) -> (Pixmap, (f32, f32, f32, f32)) {
-    // Build a continuous torn-paper mask around actual ink bounds so scraps never split internally.
-    let (small_mask, scrap_bounds) = build_torn_paper_mask(union_mask, bw, bh, sw, sh, small, seed);
-    let mut rng = SimpleRng::new(seed ^ 0xA5A5_5A5A);
+    let (bx0, by0, bx1, by1) = if let Some(b) = explicit_box {
+        b
+    } else {
+        let mut min_x = bw;
+        let mut max_x = 0usize;
+        let mut min_y = bh;
+        let mut max_y = 0usize;
+        for y in 0..bh {
+            let row = y * bw;
+            for x in 0..bw {
+                if union_mask[row + x] > 18 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if min_x >= max_x || min_y >= max_y {
+            min_x = bw / 4;
+            max_x = bw * 3 / 4;
+            min_y = bh / 4;
+            max_y = bh * 3 / 4;
+        }
+        let pad_x = (unit_px * 0.115).max(4.0);
+        let pad_y = (unit_px * 0.095).max(3.5);
+        (
+            (min_x as f32 - pad_x).clamp(3.0, bw as f32 - 6.0),
+            (min_y as f32 - pad_y).clamp(3.0, bh as f32 - 6.0),
+            (max_x as f32 + 1.0 + pad_x).clamp(6.0, bw as f32 - 3.0),
+            (max_y as f32 + 1.0 + pad_y).clamp(6.0, bh as f32 - 3.0),
+        )
+    };
+    let scrap_bounds = (
+        bx0 / bw.max(1) as f32,
+        by0 / bh.max(1) as f32,
+        bx1 / bw.max(1) as f32,
+        by1 / bh.max(1) as f32,
+    );
 
+    let wave_unit = unit_px.clamp(22.0, 120.0);
+    let top_d = build_wave_profile(bw, wave_unit, seed ^ 0x1111_2222);
+    let bot_d = build_wave_profile(bw, wave_unit, seed ^ 0x3333_4444);
+    let left_d = build_wave_profile(bh, wave_unit, seed ^ 0x5555_6666);
+    let right_d = build_wave_profile(bh, wave_unit, seed ^ 0x7777_8888);
+    let corner_r = (wave_unit * 0.075).clamp(2.5, 9.0);
+
+    let mut grain_rng = SimpleRng::new(seed ^ 0xA5A5_5A5A);
     let mut noise = vec![0u8; sw * sh];
     for v in &mut noise {
-        *v = (rng.next_u64() & 0xFF) as u8;
+        *v = (grain_rng.next_u64() & 0xFF) as u8;
     }
-    let rough_r = ((small * 0.032).round() as usize).max(1);
-    let soft_r = ((small * 0.042).round() as usize).max(1);
+    let small_unit = (unit_px * sw as f32 / bw.max(1) as f32).max(16.0);
+    let rough_r = ((small_unit * 0.035).round() as usize).max(1);
     let rough = box_blur_3pass(&noise, sw, sh, rough_r);
-    let soft = box_blur_3pass(&small_mask, sw, sh, soft_r);
 
-    let mut paper_a = vec![0u8; sw * sh];
-    let mut inner = vec![0.0_f32; sw * sh];
-    for i in 0..sw * sh {
-        let sf = soft[i] as f32 / 255.0;
-        let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.2;
-        let p = ((sf + rf * 0.085 - 0.46) * 10.5 + 0.5).clamp(0.0, 1.0);
-        paper_a[i] = (p * 255.0).round() as u8;
-        inner[i] = ((sf - 0.64) * 5.0).clamp(0.0, 1.0);
+    let mut small_a = vec![0u8; sw * sh];
+    let sx_to_full = bw as f32 / sw.max(1) as f32;
+    let sy_to_full = bh as f32 / sh.max(1) as f32;
+    for sy in 0..sh {
+        let fy = (sy as f32 + 0.5) * sy_to_full;
+        let iy = (fy as usize).min(bh.saturating_sub(1));
+        let l = bx0 - left_d[iy];
+        let r = bx1 + right_d[iy];
+        let row = sy * sw;
+        for sx in 0..sw {
+            let fx = (sx as f32 + 0.5) * sx_to_full;
+            let ix = (fx as usize).min(bw.saturating_sub(1));
+            if fx >= l && fx <= r && fy >= (by0 - top_d[ix]) && fy <= (by1 + bot_d[ix]) {
+                small_a[row + sx] = 255;
+            }
+        }
     }
-
-    let drop_blur = box_blur_3pass(&paper_a, sw, sh, ((small * 0.065).round() as usize).max(1));
-    let dx = ((small * 0.035).round() as isize).max(1);
-    let dy = ((small * 0.065).round() as isize).max(1);
+    let drop_blur = box_blur_3pass(
+        &small_a,
+        sw,
+        sh,
+        ((small_unit * 0.07).round() as usize).max(1),
+    );
+    let dx = (wave_unit * 0.025).round().max(1.0);
+    let dy = (wave_unit * 0.055).round().max(1.0);
 
     let base_tint = if dark {
         [34.0_f32, 33.0, 40.0]
     } else {
-        [245.0_f32, 241.0, 233.0]
+        [246.0_f32, 242.0, 234.0]
     };
-    let mut small_rgba = vec![0u8; sw * sh * 4];
-    for y in 0..sh {
-        for x in 0..sw {
-            let i = y * sw + x;
-            let p = paper_a[i] as f32 / 255.0;
-            let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.0;
-            let edge_rim = 1.0 - inner[i];
-            let tone = if dark {
-                (0.96 + 0.03 * rf + 0.30 * edge_rim).clamp(0.80, 1.38)
+    let mut out_pm = Pixmap::new(bw as u32, bh as u32).expect("valid full paper");
+    let data = out_pm.data_mut();
+    let full_to_sx = sw as f32 / bw.max(1) as f32;
+    let full_to_sy = sh as f32 / bh.max(1) as f32;
+
+    for y in 0..bh {
+        let fy = y as f32 + 0.5;
+        let l = bx0 - left_d[y];
+        let r = bx1 + right_d[y];
+        let gy = ((y as f32 * full_to_sy) as usize).min(sh.saturating_sub(1));
+        let s_fy = (fy - dy) * full_to_sy;
+        let s_y = s_fy.floor() as isize;
+        let s_ty = (s_fy - s_y as f32).clamp(0.0, 1.0);
+        let row_idx = y * bw;
+        for x in 0..bw {
+            let fx = x as f32 + 0.5;
+            let t = by0 - top_d[x];
+            let b = by1 + bot_d[x];
+            let dx_in = (fx - l).min(r - fx);
+            let dy_in = (fy - t).min(b - fy);
+            let sd = if dx_in < corner_r && dy_in < corner_r {
+                let ox = corner_r - dx_in;
+                let oy = corner_r - dy_in;
+                corner_r - (ox * ox + oy * oy).sqrt()
             } else {
-                (0.985 + 0.025 * rf - 0.08 * edge_rim).clamp(0.75, 1.12)
+                dx_in.min(dy_in)
             };
-            let sy = y as isize - dy;
-            let sx = x as isize - dx;
-            let drop = if sy >= 0 && sx >= 0 && (sy as usize) < sh && (sx as usize) < sw {
-                drop_blur[sy as usize * sw + sx as usize] as f32 / 255.0
+            let p = ((sd + 0.65) / 1.3).clamp(0.0, 1.0);
+
+            let drop = if s_y >= 0 && (s_y as usize) + 1 < sh {
+                let s_fx = (fx - dx) * full_to_sx;
+                let s_x = s_fx.floor() as isize;
+                if s_x >= 0 && (s_x as usize) + 1 < sw {
+                    let s_tx = (s_fx - s_x as f32).clamp(0.0, 1.0);
+                    let r0 = s_y as usize * sw + s_x as usize;
+                    let r1 = r0 + sw;
+                    let d0 = drop_blur[r0] as f32 * (1.0 - s_tx) + drop_blur[r0 + 1] as f32 * s_tx;
+                    let d1 = drop_blur[r1] as f32 * (1.0 - s_tx) + drop_blur[r1 + 1] as f32 * s_tx;
+                    (d0 * (1.0 - s_ty) + d1 * s_ty) / 255.0
+                } else {
+                    0.0
+                }
             } else {
                 0.0
             };
-            let a = (p + (1.0 - p) * drop * 0.48).clamp(0.0, 1.0);
-            let idx = i * 4;
-            small_rgba[idx] = (p * tone * base_tint[0]).round().clamp(0.0, 255.0) as u8;
-            small_rgba[idx + 1] = (p * tone * base_tint[1]).round().clamp(0.0, 255.0) as u8;
-            small_rgba[idx + 2] = (p * tone * base_tint[2]).round().clamp(0.0, 255.0) as u8;
-            small_rgba[idx + 3] = (a * 255.0).round() as u8;
+
+            let a = (p + (1.0 - p) * drop * 0.44).clamp(0.0, 1.0);
+            if a <= 0.002 {
+                continue;
+            }
+            let gx = ((x as f32 * full_to_sx) as usize).min(sw.saturating_sub(1));
+            let rf = (rough[gy * sw + gx] as f32 / 255.0 - 0.5) * 2.0;
+            let rim = (1.0 - (sd / 3.8).clamp(0.0, 1.0)).max(0.0);
+            let tone = if dark {
+                (0.96 + 0.03 * rf + 0.22 * rim).clamp(0.84, 1.28)
+            } else {
+                (0.988 + 0.024 * rf - 0.055 * rim).clamp(0.86, 1.08)
+            };
+            let idx = (row_idx + x) * 4;
+            data[idx] = (p * tone * base_tint[0]).round().clamp(0.0, 255.0) as u8;
+            data[idx + 1] = (p * tone * base_tint[1]).round().clamp(0.0, 255.0) as u8;
+            data[idx + 2] = (p * tone * base_tint[2]).round().clamp(0.0, 255.0) as u8;
+            data[idx + 3] = (a * 255.0).round() as u8;
         }
     }
-
-    let small_pm = Pixmap::from_vec(
-        small_rgba,
-        IntSize::from_wh(sw as u32, sh as u32).expect("valid paper small"),
-    )
-    .expect("valid paper pixmap");
-    let mut out_pm = Pixmap::new(bw as u32, bh as u32).expect("valid full paper");
-    let up_sx = bw as f32 / sw as f32;
-    let up_sy = bh as f32 / sh as f32;
-    out_pm.draw_pixmap(
-        0,
-        0,
-        small_pm.as_ref(),
-        &PixmapPaint {
-            quality: FilterQuality::Bilinear,
-            ..Default::default()
-        },
-        Transform::from_scale(up_sx, up_sy),
-        None,
-    );
     (out_pm, scrap_bounds)
-}
-
-fn build_torn_paper_mask(
-    ink_mask: &[u8],
-    bw: usize,
-    bh: usize,
-    sw: usize,
-    sh: usize,
-    small: f32,
-    seed: u64,
-) -> (Vec<u8>, (f32, f32, f32, f32)) {
-    let mut min_x = bw;
-    let mut max_x = 0usize;
-    let mut min_y = bh;
-    let mut max_y = 0usize;
-    for y in 0..bh {
-        let row = y * bw;
-        for x in 0..bw {
-            if ink_mask[row + x] > 18 {
-                min_x = min_x.min(x);
-                max_x = max_x.max(x);
-                min_y = min_y.min(y);
-                max_y = max_y.max(y);
-            }
-        }
-    }
-    if min_x >= max_x || min_y >= max_y {
-        min_x = bw / 4;
-        max_x = bw * 3 / 4;
-        min_y = bh / 4;
-        max_y = bh * 3 / 4;
-    }
-
-    let sx = sw as f32 / bw.max(1) as f32;
-    let sy = sh as f32 / bh.max(1) as f32;
-    let pad_x = (small * 0.125).max(2.5);
-    let pad_y = (small * 0.105).max(2.5);
-    let bx0 = ((min_x as f32 * sx - pad_x).floor() as isize).clamp(2, sw as isize - 3);
-    let bx1 = ((max_x as f32 * sx + pad_x).ceil() as isize).clamp(bx0 + 2, sw as isize - 2);
-    let by0 = ((min_y as f32 * sy - pad_y).floor() as isize).clamp(2, sh as isize - 3);
-    let by1 = ((max_y as f32 * sy + pad_y).ceil() as isize).clamp(by0 + 2, sh as isize - 2);
-
-    let mut mask = vec![0u8; sw * sh];
-    for y in by0..by1 {
-        let row = y as usize * sw;
-        for x in bx0..bx1 {
-            mask[row + x as usize] = 255;
-        }
-    }
-
-    // Add outward-only torn edge tabs so the core scrap stays 100% solid with zero interior slits.
-    let mut rng = SimpleRng::new(seed);
-    let h_steps = (((bx1 - bx0) as f32 / (small * 0.13).max(2.5)).ceil() as usize).clamp(4, 22);
-    let step_w = (bx1 - bx0) as f32 / h_steps as f32;
-    for s in 0..h_steps {
-        let x0 = (bx0 as f32 + s as f32 * step_w).floor() as isize;
-        let x1 = ((bx0 as f32 + (s + 1) as f32 * step_w).ceil() as isize + 1).min(sw as isize - 2);
-        let top_out = rng.range(0.0, small * 0.045).round() as isize;
-        let bot_out = rng.range(0.0, small * 0.045).round() as isize;
-        for y in (by0 - top_out).max(1)..by0 {
-            let row = y as usize * sw;
-            for x in x0.max(1)..x1 {
-                mask[row + x as usize] = 255;
-            }
-        }
-        for y in by1..(by1 + bot_out).min(sh as isize - 1) {
-            let row = y as usize * sw;
-            for x in x0.max(1)..x1 {
-                mask[row + x as usize] = 255;
-            }
-        }
-    }
-
-    let v_steps = (((by1 - by0) as f32 / (small * 0.14).max(2.5)).ceil() as usize).clamp(3, 12);
-    let step_h = (by1 - by0) as f32 / v_steps as f32;
-    for s in 0..v_steps {
-        let y0 = (by0 as f32 + s as f32 * step_h).floor() as isize;
-        let y1 = ((by0 as f32 + (s + 1) as f32 * step_h).ceil() as isize + 1).min(sh as isize - 2);
-        let left_out = rng.range(0.0, small * 0.045).round() as isize;
-        let right_out = rng.range(0.0, small * 0.045).round() as isize;
-        for y in y0.max(1)..y1 {
-            let row = y as usize * sw;
-            for x in (bx0 - left_out).max(1)..bx0 {
-                mask[row + x as usize] = 255;
-            }
-            for x in bx1..(bx1 + right_out).min(sw as isize - 1) {
-                mask[row + x as usize] = 255;
-            }
-        }
-    }
-
-    let norm = (
-        bx0 as f32 / sw.max(1) as f32,
-        by0 as f32 / sh.max(1) as f32,
-        bx1 as f32 / sw.max(1) as f32,
-        by1 as f32 / sh.max(1) as f32,
-    );
-    (mask, norm)
 }
 
 // Translucent album-tinted washi tape anchored on the scrap edge.
@@ -731,7 +732,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn torn_paper_mask_stays_continuous_without_interior_splits() {
+    fn torn_paper_contour_stays_solid_inside_core_bounds() {
         let bw = 200usize;
         let bh = 100usize;
         let mut ink = vec![0u8; bw * bh];
@@ -740,14 +741,13 @@ mod tests {
                 ink[y * bw + x] = 255;
             }
         }
-        let sw = 120usize;
-        let sh = 60usize;
         for seed in 1u64..=20 {
-            let (mask, _) = build_torn_paper_mask(&ink, bw, bh, sw, sh, 60.0, seed);
-            for y in 20..40 {
-                for x in 25..95 {
+            let (pm, _) = synthesize_torn_paper(&ink, bw, bh, 80, 40, 60.0, seed, false, None);
+            let data = pm.data();
+            for y in 35..65 {
+                for x in 42..158 {
                     assert_eq!(
-                        mask[y * sw + x],
+                        data[(y * bw + x) * 4 + 3],
                         255,
                         "interior gap at ({x},{y}) for seed {seed}"
                     );

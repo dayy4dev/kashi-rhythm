@@ -272,7 +272,7 @@ impl TemplateRenderer {
                 let max_strip_w = if is_note {
                     (305.0 * s.max(0.72)).max(210.0)
                 } else {
-                    (340.0 * s.max(0.72)).max(230.0)
+                    (285.0 * s.max(0.72)).max(210.0)
                 }
                 .min((sw - safe_pad * 2.0 - 20.0).max(80.0));
                 let r_spec = if !has_inline_romaji
@@ -325,11 +325,11 @@ impl TemplateRenderer {
                     None
                 };
                 let top_gap = if cfg.paper_washi {
-                    (0.18 * plan.unit).max(10.0)
+                    (0.14 * plan.unit).max(8.0)
                 } else {
-                    (0.12 * plan.unit).max(6.0)
+                    (0.08 * plan.unit).max(4.0)
                 };
-                let bot_gap = (0.14 * plan.unit).max(8.0);
+                let bot_gap = (0.06 * plan.unit).max(4.0);
                 let stop = r_spec
                     .as_ref()
                     .map_or(0.0, |sp| top_gap + sp.rot_hh * 2.0 + 4.0);
@@ -391,16 +391,16 @@ impl TemplateRenderer {
                     0.60,
                 );
                 let beat_sc = 1.0 + 0.04 * beat;
-                let paper_edge_pad = (0.14 * plan.unit).max(6.0);
+                let paper_edge_pad = (0.07 * plan.unit).max(4.0);
                 let active_top = paper::active_top_local(plan, input.pos_secs);
                 let active_bot = paper::active_bottom_local(plan, input.pos_secs);
                 let top_y = cy + (active_top - cam_cy) * plan.unit * beat_sc - paper_edge_pad;
                 let bot_y = cy + (active_bot - cam_cy) * plan.unit * beat_sc + paper_edge_pad;
                 if let Some(ref rsp) = p_sub.0 {
                     let top_gap = if cfg.paper_washi {
-                        (0.18 * plan.unit).max(10.0)
+                        (0.14 * plan.unit).max(8.0)
                     } else {
-                        (0.12 * plan.unit).max(6.0)
+                        (0.08 * plan.unit).max(4.0)
                     };
                     let (sx, sy) = paper_strip::clamp_strip_center(
                         cx,
@@ -417,7 +417,7 @@ impl TemplateRenderer {
                     ));
                 }
                 if let Some(ref tsp) = p_sub.1 {
-                    let bot_gap = (0.14 * plan.unit).max(8.0);
+                    let bot_gap = (0.06 * plan.unit).max(4.0);
                     let (sx, sy) = paper_strip::clamp_strip_center(
                         cx,
                         bot_y + bot_gap + tsp.rot_hh,
@@ -652,7 +652,7 @@ impl TemplateRenderer {
                     0.60,
                 );
                 let beat_sc = 1.0 + 0.04 * beat;
-                let paper_edge_pad = (0.14 * plan.unit).max(6.0);
+                let paper_edge_pad = (0.07 * plan.unit).max(4.0);
                 let active_top = paper::active_top_local(plan, input.pos_secs);
                 let active_bot = paper::active_bottom_local(plan, input.pos_secs);
                 let top_y =
@@ -662,9 +662,9 @@ impl TemplateRenderer {
                 let note_reveal = paper_strip::note_reveal_time(plan);
                 if let Some(ref rsp) = p_sub.romaji {
                     let top_gap = if cfg.paper_washi {
-                        (0.18 * plan.unit).max(10.0)
+                        (0.14 * plan.unit).max(8.0)
                     } else {
-                        (0.12 * plan.unit).max(6.0)
+                        (0.08 * plan.unit).max(4.0)
                     };
                     let sc = paper_strip::clamp_strip_center(
                         drawn_center.0,
@@ -691,7 +691,7 @@ impl TemplateRenderer {
                     );
                 }
                 if let Some(ref tsp) = p_sub.translation {
-                    let bot_gap = (0.14 * plan.unit).max(8.0);
+                    let bot_gap = (0.06 * plan.unit).max(4.0);
                     let reveal_at = if tsp.is_note {
                         note_reveal
                     } else {

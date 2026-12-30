@@ -302,10 +302,17 @@ fn get_or_build_strip(
         return hit.clone();
     }
 
-    let edge_pad = if spec.is_note { SHADOW_PAD } else { 4.0 };
-    let bw = (spec.strip_w.ceil() + edge_pad * 2.0 + 2.0).max(8.0) as usize;
-    let bh = (spec.strip_h.ceil() + edge_pad * 2.0 + 2.0).max(8.0) as usize;
-    let pad = (spec.font_px * 0.25).ceil().max(4.0);
+    // Render Torn Note at 2x SSAA so rotated small text and wavy edges stay razor-sharp.
+    let ssaa = if spec.is_note { 2.0_f32 } else { 1.0_f32 };
+    let edge_pad = if spec.is_note { SHADOW_PAD * ssaa } else { 4.0 };
+    let sw_f = spec.strip_w * ssaa;
+    let sh_f = spec.strip_h * ssaa;
+    let fpx = spec.font_px * ssaa;
+    let pad_y = spec.pad_y * ssaa;
+    let line_h = spec.line_h * ssaa;
+    let bw = (sw_f.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
+    let bh = (sh_f.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
+    let pad = (fpx * 0.25).ceil().max(4.0);
 
     let mut rendered = Vec::with_capacity(spec.rows.len());
     for line in &spec.rows {
@@ -314,7 +321,7 @@ fn get_or_build_strip(
             sw,
             line,
             font,
-            spec.font_px,
+            fpx,
             Weight::SEMIBOLD,
             italic,
             1.0,
@@ -327,30 +334,21 @@ fn get_or_build_strip(
     }
 
     let mut pm = if spec.is_note {
-        let mut union = vec![0u8; bw * bh];
-        let small_unit = (spec.strip_h * 0.82).clamp(28.0, NOTE_DETAIL);
-        let sw_m = ((bw as f32 * small_unit / spec.strip_h.max(1.0)).ceil() as usize)
-            .clamp(32, bw.max(32));
-        let sh_m = ((bh as f32 * small_unit / spec.strip_h.max(1.0)).ceil() as usize)
-            .clamp(16, bh.max(16));
-        let pad_x_px = ((0.125 * small_unit) * bw as f32 / sw_m as f32).ceil() as usize;
-        let pad_y_px = ((0.105 * small_unit) * bh as f32 / sh_m as f32).ceil() as usize;
-        let x0 = (edge_pad as usize + pad_x_px.min(10)).min(bw / 2);
-        let x1 = ((edge_pad + spec.strip_w).ceil() as usize)
-            .saturating_sub(pad_x_px.min(10))
-            .clamp(x0 + 1, bw);
-        let y0 = (edge_pad as usize + pad_y_px.min(8)).min(bh / 2);
-        let y1 = ((edge_pad + spec.strip_h).ceil() as usize)
-            .saturating_sub(pad_y_px.min(8))
-            .clamp(y0 + 1, bh);
-        for y in y0..y1 {
-            let row = y * bw;
-            for x in x0..x1 {
-                union[row + x] = 255;
-            }
-        }
-        let (note_pm, _) =
-            synthesize_torn_paper(&union, bw, bh, sw_m, sh_m, small_unit, spec.seed, dark);
+        let small_unit = (sh_f * 0.50).clamp(28.0, NOTE_DETAIL);
+        let sw_m = ((bw as f32 * small_unit / sh_f.max(1.0)).ceil() as usize).clamp(32, bw.max(32));
+        let sh_m = ((bh as f32 * small_unit / sh_f.max(1.0)).ceil() as usize).clamp(16, bh.max(16));
+        let explicit = (edge_pad, edge_pad, edge_pad + sw_f, edge_pad + sh_f);
+        let (note_pm, _) = synthesize_torn_paper(
+            &[],
+            bw,
+            bh,
+            sw_m,
+            sh_m,
+            fpx * 2.2,
+            spec.seed,
+            dark,
+            Some(explicit),
+        );
         note_pm
     } else {
         Pixmap::new(bw as u32, bh as u32).expect("valid clean text pixmap")
@@ -361,12 +359,12 @@ fn get_or_build_strip(
             if is_romaji {
                 mix_rgb(washi_rgb, [242, 238, 232], 0.58)
             } else {
-                [242, 238, 232]
+                [244, 240, 234]
             }
         } else if is_romaji {
-            [84, 72, 66]
+            [72, 62, 56]
         } else {
-            [24, 23, 27]
+            [20, 19, 23]
         }
     } else if is_romaji {
         mix_rgb(washi_rgb, [248, 245, 240], 0.55)
@@ -374,16 +372,16 @@ fn get_or_build_strip(
         [248, 245, 240]
     };
     let ink_mul = if spec.is_note {
-        (0.42 + 0.58 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+        (0.78 + 0.22 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0)
     } else {
-        (0.50 + 0.50 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+        (0.62 + 0.38 * ink_opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0)
     };
     let data = pm.data_mut();
     for (ri, (mask, mw, bb)) in rendered.iter().enumerate() {
         let iw = bb.2 - bb.0;
         let ih = bb.3 - bb.1;
-        let row_cx = edge_pad + spec.strip_w * 0.5;
-        let row_cy = edge_pad + spec.pad_y + (ri as f32 + 0.5) * spec.line_h;
+        let row_cx = edge_pad + sw_f * 0.5;
+        let row_cy = edge_pad + pad_y + (ri as f32 + 0.5) * line_h;
         let dx0 = (row_cx - iw as f32 * 0.5).round() as isize;
         let dy0 = (row_cy - ih as f32 * 0.5).round() as isize;
         if !spec.is_note {
@@ -397,12 +395,12 @@ fn get_or_build_strip(
                 dx0 + 1,
                 dy0 + 1,
                 [0, 0, 0],
-                0.68,
+                0.78,
                 1.0,
             );
         }
         paint_mask_into(
-            data, bw, bh, mask, *mw, *bb, dx0, dy0, ink_rgb, ink_mul, 0.86,
+            data, bw, bh, mask, *mw, *bb, dx0, dy0, ink_rgb, ink_mul, 0.80,
         );
     }
 
@@ -492,22 +490,33 @@ pub(super) fn draw_paper_strip(
         setting_op,
     );
     let dy = (1.0 - in_k) * 6.0 + out_k * out_k * 8.0;
+    let ssaa_inv = if spec.is_note { 0.5_f32 } else { 1.0_f32 };
     let sc = if spec.is_note {
-        1.0 + 0.05 * (1.0 - in_k)
+        (1.0 + 0.05 * (1.0 - in_k)) * ssaa_inv
     } else {
         1.0
     };
     let hw = sprite.pixmap.width() as f32 * 0.5;
     let hh = sprite.pixmap.height() as f32 * 0.5;
+    let tx = if spec.is_note {
+        center.0 - origin.0
+    } else {
+        (center.0 - origin.0).round()
+    };
+    let ty = if spec.is_note {
+        center.1 + dy - origin.1
+    } else {
+        (center.1 + dy - origin.1).round()
+    };
     let tr = Transform::identity()
-        .pre_translate(center.0 - origin.0, center.1 + dy - origin.1)
+        .pre_translate(tx, ty)
         .pre_rotate(spec.angle_deg)
         .pre_scale(sc, sc)
         .pre_translate(-hw, -hh);
-    let quality = if spec.angle_deg.abs() < 0.01 {
-        FilterQuality::Nearest
+    let quality = if spec.is_note {
+        FilterQuality::Bicubic
     } else {
-        FilterQuality::Bilinear
+        FilterQuality::Nearest
     };
     pixmap.draw_pixmap(
         0,
