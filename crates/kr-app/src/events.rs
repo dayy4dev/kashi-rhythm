@@ -89,9 +89,10 @@ pub(crate) fn dispatch_hotkey(
     last_overlay_ipc: &mut Option<bool>,
     needs_redraw: &mut bool,
     zones_until: &mut f64,
-    eff_s: f32,
+    cur_scale: f32,
     now_h: f64,
 ) {
+    let eff_s = cfg.scale * cur_scale;
     if id == "toggle" {
         *overlay_visible = !*overlay_visible;
         #[cfg(not(feature = "software-render"))]
@@ -117,7 +118,7 @@ pub(crate) fn dispatch_hotkey(
             platform,
             overlay,
             renderer,
-            (rect.width, rect.height, eff_s / cfg.scale.max(0.1)),
+            (rect.width, rect.height, cur_scale),
             cfg,
         );
         renderer.set_visible(*overlay_visible && !screensaver.open);

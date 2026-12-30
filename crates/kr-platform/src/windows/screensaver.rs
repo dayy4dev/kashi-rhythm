@@ -20,14 +20,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     GWL_STYLE, GetClientRect, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsZoomed, LoadCursorW,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, NCCALCSIZE_PARAMS, RegisterClassW, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-    SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
-    TPM_TOPALIGN, TrackPopupMenu, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_NCCALCSIZE, WM_NCHITTEST, WM_NCMOUSEMOVE, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindowVisible, IsZoomed,
+    LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, NCCALCSIZE_PARAMS, RegisterClassW,
+    SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE,
+    SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN,
+    TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCMOUSEMOVE, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE,
+    WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 const WM_MOUSELEAVE_MSG: u32 = 0x02A3;
 use windows::core::{HSTRING, PCWSTR};
@@ -355,7 +355,7 @@ unsafe extern "system" fn ss_wnd_proc(
         WM_SIZE => {
             let width = (lparam.0 & 0xFFFF) as u32;
             let height = ((lparam.0 >> 16) & 0xFFFF) as u32;
-            if width > 0 && height > 0 {
+            if width > 0 && height > 0 && unsafe { IsWindowVisible(hwnd).as_bool() } {
                 emit_platform_event(PlatformEvent::Screensaver(ScreensaverAction::Resized {
                     width,
                     height,
@@ -565,9 +565,15 @@ impl ScreensaverWindow for Win32ScreensaverWindow {
                 h,
                 SWP_NOZORDER | SWP_NOOWNERZORDER,
             );
+            let mut cr = RECT::default();
+            if GetClientRect(self.hwnd, &mut cr).is_ok() {
+                self.width = (cr.right - cr.left).max(1) as u32;
+                self.height = (cr.bottom - cr.top).max(1) as u32;
+            } else {
+                self.width = w as u32;
+                self.height = h as u32;
+            }
         }
-        self.width = w as u32;
-        self.height = h as u32;
     }
 
     fn set_fullscreen(&mut self, fullscreen: bool) {

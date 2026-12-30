@@ -847,7 +847,9 @@ fn main() {
                         cur_height = height;
                     }
                     cur_scale = scale_factor;
-                    renderer.resize(cur_width, cur_height, cur_scale);
+                    if !screensaver.open {
+                        renderer.resize(cur_width, cur_height, cur_scale);
+                    }
                     let fg_now = foreground.current();
                     let (_, prof) = profiles.current_profile(
                         &fg_now.exe_name,
@@ -887,7 +889,6 @@ fn main() {
                     }
                 }
                 PlatformEvent::HotkeyPressed(id) => {
-                    let eff_s = cfg.scale * cur_scale;
                     let now_h = started.elapsed().as_secs_f64();
                     let rect = kr_platform::WindowRect {
                         x: cur_origin_x,
@@ -918,7 +919,7 @@ fn main() {
                         &mut last_overlay_ipc,
                         &mut needs_redraw,
                         &mut zones_until,
-                        eff_s,
+                        cur_scale,
                         now_h,
                     );
                 }
@@ -969,7 +970,6 @@ fn main() {
         }
 
         while let Some(id) = hotkeys.poll_pressed() {
-            let eff_s = cfg.scale * cur_scale;
             let now_h = started.elapsed().as_secs_f64();
             let rect = kr_platform::WindowRect {
                 x: cur_origin_x,
@@ -1000,7 +1000,7 @@ fn main() {
                 &mut last_overlay_ipc,
                 &mut needs_redraw,
                 &mut zones_until,
-                eff_s,
+                cur_scale,
                 now_h,
             );
         }

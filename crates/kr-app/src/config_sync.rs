@@ -133,6 +133,13 @@ pub(crate) fn poll_config_and_ipc(
                 || reloaded.block_pillars != cfg.block_pillars
                 || reloaded.paper_washi != cfg.paper_washi
                 || reloaded.paper_dark != cfg.paper_dark
+                || reloaded.paper_translation_style != cfg.paper_translation_style
+                || reloaded.font != cfg.font
+                || reloaded.font_bold != cfg.font_bold
+                || reloaded.romaji.bold != cfg.romaji.bold
+                || reloaded.romaji.italic != cfg.romaji.italic
+                || reloaded.translation.bold != cfg.translation.bold
+                || reloaded.translation.italic != cfg.translation.italic
                 || reloaded.position != cfg.position
                 || reloaded.column_custom != cfg.column_custom
                 || (reloaded.column_x - cfg.column_x).abs() > 0.0005
@@ -150,7 +157,9 @@ pub(crate) fn poll_config_and_ipc(
                 *cur_height = mh;
                 *cur_scale = ms;
                 renderer.set_origin(mx, my);
-                renderer.resize(mw, mh, ms);
+                if !screensaver.open {
+                    renderer.resize(mw, mh, ms);
+                }
                 let fg_now = foreground.current();
                 let (_, prof) =
                     profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);

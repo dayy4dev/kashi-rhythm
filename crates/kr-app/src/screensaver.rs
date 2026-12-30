@@ -97,8 +97,9 @@ impl ScreensaverHost {
         restore_size: (u32, u32, f32),
     ) {
         if let Some(ref mut win) = self.window {
-            win.set_fullscreen(false);
+            // Hide before exiting fullscreen so WM_SIZE from restoring bounds cannot flash or race.
             win.set_visible(false);
+            win.set_fullscreen(false);
         }
         #[cfg(feature = "software-render")]
         renderer.clear_screensaver_cache();
@@ -136,6 +137,9 @@ impl ScreensaverHost {
     ) -> bool {
         match action {
             ScreensaverAction::ToggleFullscreen => {
+                if !self.open {
+                    return false;
+                }
                 if let Some(ref mut win) = self.window {
                     let next = !win.is_fullscreen();
                     win.set_fullscreen(next);
@@ -147,6 +151,9 @@ impl ScreensaverHost {
                 }
             }
             ScreensaverAction::ExitFullscreen => {
+                if !self.open {
+                    return false;
+                }
                 if let Some(ref mut win) = self.window {
                     win.set_fullscreen(false);
                     let (w, h) = win.size();
@@ -192,9 +199,16 @@ impl ScreensaverHost {
                 self.close(overlay, renderer, restore_size);
             }
             ScreensaverAction::Resized { width, height } => {
-                if let Some(ref win) = self.window {
+                if let Some(ref win) = self.window
+                    && let Some((w, h)) = resolve_screensaver_resize(
+                        self.open,
+                        win.is_fullscreen(),
+                        (width, height),
+                        win.size(),
+                    )
+                {
                     let sf = win.scale_factor();
-                    renderer.resize(width, height, sf);
+                    renderer.resize(w, h, sf);
                     self.stage.reset_layout();
                     return true;
                 }
@@ -245,5 +259,40 @@ impl ScreensaverHost {
             );
             win.present_opaque_bgra(w, h, bgra);
         }
+    }
+}
+
+/// Ignores queued Screen Saver WM_SIZE events once closed so the shared overlay renderer keeps its monitor size.
+fn resolve_screensaver_resize(
+    open: bool,
+    fullscreen: bool,
+    event_size: (u32, u32),
+    win_size: (u32, u32),
+) -> Option<(u32, u32)> {
+    if !open {
+        return None;
+    }
+    let (w, h) = if fullscreen { win_size } else { event_size };
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_screensaver_resize;
+
+    #[test]
+    fn ignores_stale_screensaver_resize_when_closed_or_fullscreen() {
+        assert_eq!(
+            resolve_screensaver_resize(false, false, (1280, 720), (1280, 720)),
+            None
+        );
+        assert_eq!(
+            resolve_screensaver_resize(true, true, (1264, 681), (1920, 1080)),
+            Some((1920, 1080))
+        );
+        assert_eq!(
+            resolve_screensaver_resize(true, false, (1000, 700), (1280, 720)),
+            Some((1000, 700))
+        );
     }
 }
