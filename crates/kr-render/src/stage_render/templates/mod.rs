@@ -19,16 +19,14 @@ use raster::{
     render_interlude_only,
 };
 
-use cosmic_text::{FontSystem, SwashCache, Weight};
-use kr_core::config::{ColorMode, Config, EditTemplate, Position};
-use kr_core::lyrics::model::Line;
+use cosmic_text::{FontSystem, SwashCache};
+use kr_core::config::{ColorMode, EditTemplate};
 use kr_core::stage::edit_template::TemplatePlan;
 use kr_core::stage::{RectF, StageEntry};
 use tiny_skia::{Pixmap, Transform};
 
 use super::StageRenderInput;
-use super::helpers::{compute_toast_rect, draw_particles, draw_toast, wrap_translation};
-use super::sprite::blit_sprite;
+use super::helpers::{compute_toast_rect, draw_particles, draw_toast};
 use crate::LayerFrame;
 use crate::colors::WHITE_PALETTE;
 use crate::fonts::ensure_template_fonts;
@@ -39,111 +37,6 @@ struct PaperSub {
 }
 
 impl TemplateRenderer {
-    #[allow(clippy::too_many_arguments)]
-    fn render_sublines(
-        &mut self,
-        stage_renderer: &mut super::StageRenderer,
-        font_system: &mut FontSystem,
-        swash_cache: &mut SwashCache,
-        pixmap: &mut Pixmap,
-        origin: (f32, f32),
-        cfg: &Config,
-        line: &Line,
-        anchor: (f32, f32),
-        half_w: f32,
-        half_h: f32,
-        s: f32,
-        align: Position,
-        cols: [[u8; 3]; 3],
-        eff_alpha: f32,
-    ) {
-        let white_mode = cfg.color == ColorMode::White;
-        let maxw = (half_w * 2.0).max(160.0);
-        if cfg.romaji.enabled && !line.romaji.trim().is_empty() {
-            let r_px = (14.5 * s).clamp(9.0, 26.0);
-            let r_rgb = [cfg.romaji.color.r, cfg.romaji.color.g, cfg.romaji.color.b];
-            let rsp = stage_renderer.get_or_build_sprite(
-                font_system,
-                swash_cache,
-                line.romaji.trim(),
-                &cfg.font,
-                r_px,
-                Weight::SEMIBOLD,
-                cfg.romaji.italic,
-                cfg,
-                s,
-                r_rgb,
-                cols[0],
-                0.0,
-                cfg.romaji.shadow,
-                None,
-                false,
-                white_mode,
-            );
-            let x = match align {
-                Position::Left => anchor.0 - half_w - origin.0,
-                Position::Right => anchor.0 + half_w - rsp.text_w - origin.0,
-                Position::Center => anchor.0 - rsp.text_w * 0.5 - origin.0,
-            };
-            let y = anchor.1 - half_h - 18.0 * s.max(0.55) - origin.1;
-            blit_sprite(
-                pixmap,
-                &rsp,
-                Transform::from_translate(x, y),
-                eff_alpha * cfg.romaji.opacity,
-            );
-        }
-
-        if cfg.translation.enabled && !line.translation.trim().is_empty() {
-            let tr_px = (16.5 * s).clamp(9.5, 30.0);
-            let tr_rows = wrap_translation(
-                font_system,
-                line.translation.trim(),
-                &cfg.font,
-                tr_px,
-                cfg.translation.italic,
-                maxw,
-            );
-            let tr_rgb = [
-                cfg.translation.color.r,
-                cfg.translation.color.g,
-                cfg.translation.color.b,
-            ];
-            let base_y = anchor.1 + half_h + 16.0 * s.max(0.5) + tr_px * 0.72 - origin.1;
-            for (i, txt) in tr_rows.iter().enumerate() {
-                let tsp = stage_renderer.get_or_build_sprite(
-                    font_system,
-                    swash_cache,
-                    txt,
-                    &cfg.font,
-                    tr_px,
-                    Weight::SEMIBOLD,
-                    cfg.translation.italic,
-                    cfg,
-                    s,
-                    tr_rgb,
-                    cols[0],
-                    0.0,
-                    cfg.translation.shadow,
-                    None,
-                    false,
-                    white_mode,
-                );
-                let x = match align {
-                    Position::Left => anchor.0 - half_w - origin.0,
-                    Position::Right => anchor.0 + half_w - tsp.text_w - origin.0,
-                    Position::Center => anchor.0 - tsp.text_w * 0.5 - origin.0,
-                };
-                blit_sprite(
-                    pixmap,
-                    &tsp,
-                    Transform::from_translate(x, base_y + i as f32 * tr_px * 1.18),
-                    eff_alpha * cfg.translation.opacity,
-                );
-            }
-        }
-    }
-
     pub(crate) fn render(
         stage_renderer: &mut super::StageRenderer,
         font_system: &mut FontSystem,
@@ -255,6 +148,8 @@ impl TemplateRenderer {
         let mut block_subs: Vec<Option<block_sub::BlockSubBundle>> =
             Vec::with_capacity(items.len());
         let mut block_cams: Vec<Option<block::BlockFrameCam>> = Vec::with_capacity(items.len());
+        let mut editorial_subs: Vec<Option<editorial::EditorialSubBundle>> =
+            Vec::with_capacity(items.len());
         let mut union: Option<RectF> = None;
         let mut expand = |r: RectF| {
             union = Some(match union {
@@ -267,6 +162,7 @@ impl TemplateRenderer {
             let line_ref = input.lines.get(e.idx);
             let base_ext = bounds::worst_case_extents(template, plan, cfg, sw);
             let mut b_sub: Option<block_sub::BlockSubBundle> = None;
+            let mut e_sub: Option<editorial::EditorialSubBundle> = None;
             let (ext, p_sub) = if template == EditTemplate::Paper {
                 let is_note = paper_strip::paper_is_note(cfg);
                 let has_inline_romaji = plan
@@ -376,25 +272,26 @@ impl TemplateRenderer {
                     b_sub = Some(bundle);
                 }
                 (projected, (None, None))
+            } else if template == EditTemplate::Editorial {
+                let bundle = editorial::measure_editorial_subs(
+                    &mut stage_renderer.template_renderer,
+                    font_system,
+                    swash_cache,
+                    plan,
+                    line_ref,
+                    cfg,
+                    s,
+                    sw,
+                    cols,
+                    input.palette,
+                );
+                let projected = editorial::expand_editorial_extents(base_ext, &bundle, plan, cfg);
+                if !bundle.is_empty() {
+                    e_sub = Some(bundle);
+                }
+                (projected, (None, None))
             } else {
-                let stop = if cfg.romaji.enabled
-                    && line_ref.is_some_and(|l| !l.romaji.trim().is_empty())
-                {
-                    28.0 * s.max(0.55)
-                } else {
-                    0.0
-                };
-                let sbot = if cfg.translation.enabled
-                    && line_ref.is_some_and(|l| !l.translation.trim().is_empty())
-                {
-                    44.0 * s.max(0.55)
-                } else {
-                    0.0
-                };
-                (
-                    (base_ext.0, base_ext.1 + stop, base_ext.2, base_ext.3 + sbot),
-                    (None, None),
-                )
+                (base_ext, (None, None))
             };
             let (cx, cy) = if cfg.edit_custom_pos {
                 let u = ((cfg.edit_x - 0.10) / 0.80).clamp(0.0, 1.0);
@@ -578,6 +475,7 @@ impl TemplateRenderer {
             }
             block_subs.push(b_sub);
             block_cams.push(b_cam);
+            editorial_subs.push(e_sub);
         }
         if let Some(ref icur) = interlude_cur {
             let pad = 72.0 * s.max(0.5);
@@ -623,40 +521,43 @@ impl TemplateRenderer {
         let mut pixmap = Pixmap::new(buf_w, buf_h)?;
         let origin = (x0 as f32, y0 as f32);
 
-        for (((((e, plan, gone, is_cur), &center), p_sub), b_sub), b_cam) in items
+        for ((((((e, plan, gone, is_cur), &center), p_sub), b_sub), b_cam), e_sub) in items
             .iter()
             .zip(&clamped_centers)
             .zip(&paper_subs)
             .zip(&block_subs)
             .zip(&block_cams)
+            .zip(&editorial_subs)
         {
             let eff_alpha = if *is_cur {
                 input.overlay_alpha
             } else {
                 input.overlay_alpha * 0.96
             };
-            let (drawn_center, drawn_half) = match template {
+            let drawn_center = match template {
                 EditTemplate::Block => match b_cam {
-                    Some(fc) => block::draw(
-                        &mut stage_renderer.template_renderer,
-                        font_system,
-                        swash_cache,
-                        &mut pixmap,
-                        origin,
-                        fc,
-                        plan,
-                        input.pos_secs,
-                        eff_alpha,
-                        beat,
-                        b_sub.as_ref(),
-                        cfg,
-                        cols,
-                        input.palette,
-                    ),
-                    None => (center, (0.0, 0.0)),
+                    Some(fc) => {
+                        block::draw(
+                            &mut stage_renderer.template_renderer,
+                            font_system,
+                            swash_cache,
+                            &mut pixmap,
+                            origin,
+                            fc,
+                            plan,
+                            input.pos_secs,
+                            eff_alpha,
+                            beat,
+                            b_sub.as_ref(),
+                            cfg,
+                            cols,
+                            input.palette,
+                        )
+                        .0
+                    }
+                    None => center,
                 },
-                EditTemplate::Paper => (
-                    center,
+                EditTemplate::Paper => {
                     paper::draw(
                         &mut stage_renderer.template_renderer,
                         font_system,
@@ -671,10 +572,10 @@ impl TemplateRenderer {
                         beat,
                         cfg,
                         input.palette,
-                    ),
-                ),
-                EditTemplate::Editorial => (
-                    center,
+                    );
+                    center
+                }
+                EditTemplate::Editorial => {
                     editorial::draw(
                         &mut stage_renderer.template_renderer,
                         font_system,
@@ -688,12 +589,14 @@ impl TemplateRenderer {
                         eff_alpha,
                         beat,
                         e.place.align,
+                        e_sub.as_ref(),
                         cfg,
                         cols,
                         input.palette,
-                    ),
-                ),
-                EditTemplate::Original => (center, (0.0, 0.0)),
+                    );
+                    center
+                }
+                EditTemplate::Original => center,
             };
             if template == EditTemplate::Paper {
                 let first_start = plan.pieces.first().map_or(input.pos_secs, |p| p.word.start);
@@ -774,28 +677,6 @@ impl TemplateRenderer {
                         eff_alpha,
                     );
                 }
-            } else if template == EditTemplate::Editorial
-                && *is_cur
-                && let Some(line) = input.lines.get(e.idx)
-            {
-                let mut tr_renderer = std::mem::take(&mut stage_renderer.template_renderer);
-                tr_renderer.render_sublines(
-                    stage_renderer,
-                    font_system,
-                    swash_cache,
-                    &mut pixmap,
-                    origin,
-                    cfg,
-                    line,
-                    drawn_center,
-                    drawn_half.0.max(90.0 * s),
-                    drawn_half.1.max(28.0 * s),
-                    s,
-                    e.place.align,
-                    cols,
-                    eff_alpha,
-                );
-                stage_renderer.template_renderer = tr_renderer;
             }
         }
 

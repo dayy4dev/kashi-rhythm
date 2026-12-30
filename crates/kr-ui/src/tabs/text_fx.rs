@@ -73,7 +73,7 @@ impl SettingsApp {
                 kr_core::config::EditTemplate::Original => "Original",
             };
             let msg = format!(
-                "{tpl_name} is active. Text FX applies only to sublines; adjust Block and Editorial shadow and outline in General."
+                "{tpl_name} is active. Text FX applies only to Classic and Typewriter; adjust Block and Editorial shadow and outline in General."
             );
             let (grad_kind, msg_col) = if self.cfg.settings_dark {
                 (

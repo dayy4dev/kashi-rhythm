@@ -16,7 +16,7 @@ use super::{BLOCK_SUB_CACHE_CAP, BlockSubKey, BlockSubSprite, TemplateRenderer};
 use crate::colors::mix_rgb;
 
 const SSAA: f32 = 2.0;
-const SHADOW_PAD: f32 = 6.0;
+pub(super) const SHADOW_PAD: f32 = 6.0;
 
 #[derive(Debug, Clone)]
 pub(super) struct BlockSubSpec {
@@ -70,7 +70,7 @@ pub(super) fn active_vertical_local(plan: &TemplatePlan, pos_secs: f64) -> (f32,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_spec(
+pub(super) fn build_spec(
     renderer: &mut TemplateRenderer,
     fs: &mut FontSystem,
     sw: &mut SwashCache,
@@ -284,13 +284,16 @@ pub(super) fn project_sub_extents(
     ext
 }
 
-fn get_or_build_block_sub(
+pub(super) fn get_or_build_sub(
     renderer: &mut TemplateRenderer,
     fs: &mut FontSystem,
     sw: &mut SwashCache,
     spec: &BlockSubSpec,
     font: &str,
+    ssaa: u8,
 ) -> BlockSubSprite {
+    let ssaa = ssaa.clamp(1, 2);
+    let scale = ssaa as f32;
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
     let key = BlockSubKey {
         text: spec.rows.join("\n"),
@@ -301,17 +304,18 @@ fn get_or_build_block_sub(
         italic: spec.italic,
         fill_u32: rgb_arr_u32(spec.rgb),
         shadow_x100: (spec.shadow_alpha.clamp(0.0, 1.0) * 100.0).round() as u8,
+        ssaa,
     };
     if let Some(hit) = renderer.block_subs.get_mut(&key) {
         hit.last_used = renderer.lru_clock;
         return hit.clone();
     }
 
-    let edge_pad = SHADOW_PAD * SSAA;
-    let fpx = spec.font_px * SSAA;
-    let line_h = spec.line_h * SSAA;
-    let content_w = spec.width_px * SSAA;
-    let content_h = spec.height_px * SSAA;
+    let edge_pad = SHADOW_PAD * scale;
+    let fpx = spec.font_px * scale;
+    let line_h = spec.line_h * scale;
+    let content_w = spec.width_px * scale;
+    let content_h = spec.height_px * scale;
     let bw = (content_w.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
     let bh = (content_h.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
     let glyph_pad = (fpx * 0.25).ceil().max(4.0);
@@ -358,11 +362,13 @@ fn get_or_build_block_sub(
         }
     }
 
-    let mut pm = Pixmap::new(bw as u32, bh as u32).expect("valid block sub pixmap");
+    let mut pm = Pixmap::new(bw as u32, bh as u32).expect("valid sub pixmap");
     let data = pm.data_mut();
     let full_bb = (0, 0, bw, bh);
     if spec.shadow_alpha > 0.01 {
-        let sh = box_blur_3pass(&mask_canvas, bw, bh, 3);
+        let blur_r = if ssaa >= 2 { 3 } else { 2 };
+        let (sx, sy) = if ssaa >= 2 { (2, 3) } else { (1, 2) };
+        let sh = box_blur_3pass(&mask_canvas, bw, bh, blur_r);
         paint_mask_into(
             data,
             bw,
@@ -370,13 +376,14 @@ fn get_or_build_block_sub(
             &sh,
             bw,
             full_bb,
-            2,
-            3,
+            sx,
+            sy,
             [0, 0, 0],
             spec.shadow_alpha,
             1.0,
         );
     }
+    let gamma = if ssaa >= 2 { 0.82 } else { 1.0 };
     paint_mask_into(
         data,
         bw,
@@ -388,7 +395,7 @@ fn get_or_build_block_sub(
         0,
         spec.rgb,
         1.0,
-        0.82,
+        gamma,
     );
 
     let sp = BlockSubSprite {
@@ -443,7 +450,7 @@ pub(super) fn draw_block_subs(
         if op <= 0.004 {
             return;
         }
-        let sprite = get_or_build_block_sub(renderer, fs, sw, spec, font);
+        let sprite = get_or_build_sub(renderer, fs, sw, spec, font, 2);
         let mut anchor = tiny_skia::Point::from_xy(anchor_local.0, anchor_local.1);
         cam_main.map_point(&mut anchor);
         let tr = Transform::from_translate(anchor.x, anchor.y)

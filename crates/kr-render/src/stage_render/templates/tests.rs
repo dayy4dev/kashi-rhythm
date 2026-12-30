@@ -604,3 +604,120 @@ fn block_never_clips_hanging_first_word_or_sublines_inside_screen() {
         }
     }
 }
+
+#[test]
+fn editorial_header_footer_sublines_handle_edges_numbers_and_exit() {
+    let mut fs = crate::fonts::create_font_system();
+    let mut sw = SwashCache::new();
+    let mut sr = StageRenderer::new();
+
+    let mut jp = Line::new(0.0, "みっつ まっすぐなこの気持ち 気づいて");
+    jp.romaji = "mittsu massugu na kono kimochi kizuite".to_owned();
+    jp.translation = "Ketiga, sadari perasaanku yang tulus ini".to_owned();
+    jp.chorus = true;
+
+    let mut kr = Line::new(5.0, "그렇게나 말하고 싶던 I say I love you");
+    kr.romaji = "geureokena malhago sipdeon I say I love you".to_owned();
+    kr.translation = "Yang begitu ingin kukatakan, aku cinta padamu".to_owned();
+
+    let lines = vec![jp, kr, Line::new(10.0, "Next")];
+    let pal = [[244, 134, 162], [116, 190, 255], [255, 224, 178]];
+
+    for (idx, numbers, pos, custom, t_sample, next_idx) in [
+        (0, true, Position::Center, None, 2.2, 0),
+        (0, false, Position::Center, None, 2.2, 0),
+        (0, true, Position::Left, Some((0.10, 0.11)), 2.2, 0),
+        (1, true, Position::Right, Some((0.90, 0.89)), 7.2, 1),
+        (0, true, Position::Center, None, 5.15, 1),
+    ] {
+        let mut cfg = Config {
+            mode: kr_core::config::DisplayMode::Edit,
+            edit_template: EditTemplate::Editorial,
+            editorial_numbers: numbers,
+            editorial_rules: true,
+            editorial_accent: true,
+            position: pos,
+            edit_custom_pos: custom.is_some(),
+            edit_x: custom.map_or(0.5, |p| p.0),
+            edit_y: custom.map_or(0.5, |p| p.1),
+            romaji: kr_core::config::RomajiSettings {
+                enabled: true,
+                opacity: 0.85,
+                ..Default::default()
+            },
+            translation: kr_core::config::TranslationSettings {
+                enabled: true,
+                opacity: 0.8,
+                italic: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.clamp();
+        let mut stage = Stage::new(31);
+        stage.advance(
+            &lines,
+            Some(idx),
+            lines[idx].time_secs,
+            1280.0,
+            720.0,
+            cfg.effective_edit_scale(),
+            36.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (260.0, 64.0),
+        );
+        if next_idx != idx {
+            stage.advance(
+                &lines,
+                Some(next_idx),
+                lines[next_idx].time_secs,
+                1280.0,
+                720.0,
+                cfg.effective_edit_scale(),
+                36.0,
+                &cfg,
+                None,
+                false,
+                |_, _| (260.0, 64.0),
+            );
+        }
+        let mut input = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: t_sample,
+            pos_secs: t_sample,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        let frame = sr
+            .render(&mut fs, &mut sw, &mut input)
+            .expect("editorial frame");
+        assert!(frame.x >= 0 && frame.y >= 0);
+        assert!(frame.x + (frame.width as i32) <= 1280);
+        assert!(frame.y + (frame.height as i32) <= 720);
+        assert!(frame.bgra_premul.chunks_exact(4).any(|px| px[3] > 180));
+        let w = frame.width as usize;
+        let h = frame.height as usize;
+        if frame.x > 0 {
+            let left_ink = (0..h).any(|y| frame.bgra_premul[y * w * 4 + 3] > 20);
+            assert!(
+                !left_ink,
+                "editorial left clip idx={idx} numbers={numbers} pos={pos:?}"
+            );
+        }
+        if frame.x + (frame.width as i32) < 1280 {
+            let right_ink = (0..h).any(|y| frame.bgra_premul[(y * w + (w - 1)) * 4 + 3] > 20);
+            assert!(
+                !right_ink,
+                "editorial right clip idx={idx} numbers={numbers} pos={pos:?}"
+            );
+        }
+    }
+}

@@ -132,6 +132,7 @@ pub(super) struct BlockSubKey {
     pub(super) italic: bool,
     pub(super) fill_u32: u32,
     pub(super) shadow_x100: u8,
+    pub(super) ssaa: u8,
 }
 
 #[derive(Clone)]
@@ -313,7 +314,7 @@ impl TemplateRenderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn measure_em(
+    pub(super) fn measure_em(
         &mut self,
         font_system: &mut FontSystem,
         swash_cache: &mut SwashCache,

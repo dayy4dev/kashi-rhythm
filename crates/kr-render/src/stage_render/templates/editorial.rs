@@ -1,14 +1,298 @@
 use cosmic_text::{FontSystem, SwashCache, Weight};
 use kr_core::animation::{clamp01, ease_out_cubic};
-use kr_core::config::{ColorMode, Config, Position};
+use kr_core::config::{ColorMode, Config, Position, RgbColor};
+use kr_core::lyrics::model::Line;
 use kr_core::stage::edit_template::TemplatePlan;
-use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{
+    FillRule, FilterQuality, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform,
+};
 
 use super::super::interlude::push_kashi_star;
+use super::block_sub::{self, BlockSubSpec, SHADOW_PAD};
+use super::bounds::SAFE_PAD;
 use super::{TemplateRenderer, draw_tpl_sprite, get_or_build_tpl_sprite};
 use crate::colors::mix_rgb;
 
 const EXIT_SECS: f32 = 0.42;
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct EditorialSubBundle {
+    pub(super) romaji: Option<BlockSubSpec>,
+    pub(super) translation: Option<BlockSubSpec>,
+    pub(super) num_w_px: f32,
+    pub(super) dot_r: f32,
+    pub(super) dot_gap: f32,
+    pub(super) top_gap_px: f32,
+    pub(super) bot_gap_px: f32,
+}
+
+impl EditorialSubBundle {
+    pub(super) fn is_empty(&self) -> bool {
+        self.romaji.is_none() && self.translation.is_none()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn measure_editorial_subs(
+    renderer: &mut TemplateRenderer,
+    fs: &mut FontSystem,
+    sw: &mut SwashCache,
+    plan: &TemplatePlan,
+    line: Option<&Line>,
+    cfg: &Config,
+    s: f32,
+    screen_w: f32,
+    cols: [[u8; 3]; 3],
+    album_palette: [[u8; 3]; 3],
+) -> EditorialSubBundle {
+    let Some(line) = line else {
+        return EditorialSubBundle::default();
+    };
+    let ed_sans = renderer.resolved_fonts(fs).ed_sans;
+    let accent = if cfg.color == ColorMode::White {
+        [235, 238, 246]
+    } else if cfg.color == ColorMode::Custom {
+        cols[0]
+    } else {
+        album_palette[0]
+    };
+
+    let num_w_px = if cfg.editorial_numbers {
+        let num_text = format!("{:02}", plan.line_num.min(99));
+        renderer.measure_em(fs, sw, &num_text, ed_sans, Weight::BOLD, false, 1.14, 1.0)
+            * 0.42
+            * plan.unit
+    } else {
+        0.0
+    };
+    let dot_r = (2.2 * s.max(0.75)).clamp(1.8, 3.2);
+    let dot_gap = (7.5 * s.max(0.75)).max(6.0);
+    let prefix_w = if cfg.editorial_numbers {
+        num_w_px + dot_gap * 2.0 + dot_r * 2.0
+    } else {
+        0.0
+    };
+    let frame_w = ((plan.bounds.w + 0.90) * plan.unit).max(1.0);
+    let screen_cap = (screen_w - SAFE_PAD * 2.0 - 40.0).max(200.0);
+    let max_tr_w = frame_w.max(300.0 * s.max(0.75)).min(screen_cap);
+    let max_r_w = (frame_w - prefix_w)
+        .max(260.0 * s.max(0.75))
+        .min((screen_cap - prefix_w).max(160.0));
+
+    let romaji =
+        if cfg.romaji.enabled && cfg.romaji.opacity > 0.01 && !line.romaji.trim().is_empty() {
+            let rgb = if cfg.romaji.color == RgbColor::WHITE {
+                mix_rgb(accent, [255, 255, 255], 0.72)
+            } else {
+                [cfg.romaji.color.r, cfg.romaji.color.g, cfg.romaji.color.b]
+            };
+            let shadow_alpha = if cfg.romaji.shadow {
+                cfg.editorial_shadow.max(0.50)
+            } else {
+                0.0
+            };
+            let opacity = (0.64 + 0.36 * cfg.romaji.opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            let r_px = (13.0 * s.max(0.75)).clamp(11.0, 20.0);
+            block_sub::build_spec(
+                renderer,
+                fs,
+                sw,
+                line.romaji.trim(),
+                &cfg.font,
+                r_px,
+                cfg.romaji.italic,
+                max_r_w,
+                rgb,
+                shadow_alpha,
+                opacity,
+            )
+        } else {
+            None
+        };
+
+    let translation = if cfg.translation.enabled
+        && cfg.translation.opacity > 0.01
+        && !line.translation.trim().is_empty()
+    {
+        let rgb = if cfg.translation.color == RgbColor::WHITE {
+            [232, 234, 240]
+        } else {
+            [
+                cfg.translation.color.r,
+                cfg.translation.color.g,
+                cfg.translation.color.b,
+            ]
+        };
+        let shadow_alpha = if cfg.translation.shadow {
+            cfg.editorial_shadow.max(0.52)
+        } else {
+            0.0
+        };
+        let opacity = (0.62 + 0.38 * cfg.translation.opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        let tr_px = (15.0 * s.max(0.75)).clamp(12.5, 25.0);
+        block_sub::build_spec(
+            renderer,
+            fs,
+            sw,
+            line.translation.trim(),
+            &cfg.font,
+            tr_px,
+            cfg.translation.italic,
+            max_tr_w,
+            rgb,
+            shadow_alpha,
+            opacity,
+        )
+    } else {
+        None
+    };
+
+    EditorialSubBundle {
+        romaji,
+        translation,
+        num_w_px,
+        dot_r,
+        dot_gap,
+        top_gap_px: (8.0 * s.max(0.75)).max(6.0),
+        bot_gap_px: (10.0 * s.max(0.75)).max(7.0),
+    }
+}
+
+pub(super) fn expand_editorial_extents(
+    base_ext: (f32, f32, f32, f32),
+    bundle: &EditorialSubBundle,
+    plan: &TemplatePlan,
+    cfg: &Config,
+) -> (f32, f32, f32, f32) {
+    if bundle.is_empty() {
+        return base_ext;
+    }
+    let beat_mul = if cfg.beat && cfg.beat_text {
+        1.025
+    } else {
+        1.0
+    };
+    let u = plan.unit * beat_mul;
+    let left_from_cx = (plan.bounds.w * 0.5 + 0.35) * u;
+    let pad = 10.0_f32;
+    let mut ext = base_ext;
+    if let Some(ref r) = bundle.romaji {
+        let prefix = if cfg.editorial_numbers {
+            bundle.num_w_px * beat_mul + bundle.dot_gap * 2.0 + bundle.dot_r * 2.0
+        } else {
+            0.0
+        };
+        ext.2 = ext.2.max((prefix + r.width_px + pad) - left_from_cx);
+        let top = if cfg.editorial_numbers {
+            (plan.bounds.h * 0.5 + 0.41) * u + (r.height_px - r.line_h * 0.5) + pad
+        } else {
+            (plan.bounds.h * 0.5 + 0.42) * u + bundle.top_gap_px + r.height_px + pad
+        };
+        ext.1 = ext.1.max(top);
+    }
+    if let Some(ref tr) = bundle.translation {
+        ext.2 = ext.2.max((tr.width_px + pad) - left_from_cx);
+        let bot = (plan.bounds.h * 0.5 + 0.38) * u + bundle.bot_gap_px + tr.height_px + pad;
+        ext.3 = ext.3.max(bot);
+    }
+    ext
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_editorial_subs(
+    renderer: &mut TemplateRenderer,
+    fs: &mut FontSystem,
+    sw: &mut SwashCache,
+    pixmap: &mut Pixmap,
+    bundle: &EditorialSubBundle,
+    cam: Transform,
+    bx0: f32,
+    by0: f32,
+    by1: f32,
+    beat_sc: f32,
+    base_alpha: f32,
+    frame_in: f32,
+    accent: [u8; 3],
+    cfg: &Config,
+) {
+    if bundle.is_empty() || base_alpha <= 0.004 {
+        return;
+    }
+    let paint_sub = |renderer: &mut TemplateRenderer,
+                     fs: &mut FontSystem,
+                     sw: &mut SwashCache,
+                     pixmap: &mut Pixmap,
+                     spec: &BlockSubSpec,
+                     x: f32,
+                     y: f32| {
+        let op = (base_alpha * frame_in * spec.opacity).clamp(0.0, 1.0);
+        if op <= 0.004 {
+            return;
+        }
+        let sprite = block_sub::get_or_build_sub(renderer, fs, sw, spec, &cfg.font, 1);
+        let tr = Transform::from_translate((x - SHADOW_PAD).round(), (y - SHADOW_PAD).round());
+        pixmap.draw_pixmap(
+            0,
+            0,
+            (*sprite.pixmap).as_ref(),
+            &PixmapPaint {
+                opacity: op,
+                quality: FilterQuality::Nearest,
+                ..Default::default()
+            },
+            tr,
+            None,
+        );
+    };
+
+    if let Some(ref r) = bundle.romaji {
+        let mut p_top = tiny_skia::Point::from_xy(bx0 + 0.10, by0);
+        cam.map_point(&mut p_top);
+        let (rx, ry) = if cfg.editorial_numbers {
+            let mut p_mid = tiny_skia::Point::from_xy(bx0 + 0.10, by0 - 0.41);
+            cam.map_point(&mut p_mid);
+            let num_right = p_mid.x + bundle.num_w_px * beat_sc;
+            let dot_cx = num_right + bundle.dot_gap + bundle.dot_r;
+            let dot_op = (base_alpha * frame_in * r.opacity * 0.90).clamp(0.0, 1.0);
+            if dot_op > 0.004
+                && let Some(dot) = PathBuilder::from_circle(dot_cx, p_mid.y, bundle.dot_r)
+            {
+                let mut dp = Paint {
+                    anti_alias: true,
+                    ..Default::default()
+                };
+                dp.set_color_rgba8(
+                    accent[0],
+                    accent[1],
+                    accent[2],
+                    (dot_op * 255.0).round() as u8,
+                );
+                pixmap.fill_path(&dot, &dp, FillRule::Winding, Transform::identity(), None);
+            }
+            (
+                dot_cx + bundle.dot_r + bundle.dot_gap,
+                p_mid.y - r.height_px + r.line_h * 0.5,
+            )
+        } else {
+            (p_top.x, p_top.y - bundle.top_gap_px - r.height_px)
+        };
+        paint_sub(renderer, fs, sw, pixmap, r, rx, ry);
+    }
+
+    if let Some(ref tr) = bundle.translation {
+        let mut p_bot = tiny_skia::Point::from_xy(bx0 + 0.10, by1);
+        cam.map_point(&mut p_bot);
+        paint_sub(
+            renderer,
+            fs,
+            sw,
+            pixmap,
+            tr,
+            p_bot.x,
+            p_bot.y + bundle.bot_gap_px,
+        );
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -24,17 +308,18 @@ pub(super) fn draw(
     eff_alpha: f32,
     beat: f32,
     align: Position,
+    subs: Option<&EditorialSubBundle>,
     cfg: &Config,
     cols: [[u8; 3]; 3],
     album_palette: [[u8; 3]; 3],
-) -> (f32, f32) {
+) {
     let out = if gone > 0.0 {
         clamp01((gone as f32) / EXIT_SECS)
     } else {
         0.0
     };
     if out >= 1.0 || plan.pieces.is_empty() {
-        return (0.0, 0.0);
+        return;
     }
 
     let unit = plan.unit;
@@ -243,8 +528,22 @@ pub(super) fn draw(
         draw_tpl_sprite(pixmap, &sprite, pt, wa);
     }
 
-    (
-        (plan.bounds.w * 0.5 + 0.5) * unit * beat_sc,
-        (plan.bounds.h * 0.5 + 0.5) * unit * beat_sc,
-    )
+    if let Some(bundle) = subs {
+        draw_editorial_subs(
+            renderer,
+            font_system,
+            swash_cache,
+            pixmap,
+            bundle,
+            cam,
+            bx0,
+            by0,
+            by1,
+            beat_sc,
+            base_alpha,
+            frame_in,
+            accent,
+            cfg,
+        );
+    }
 }
