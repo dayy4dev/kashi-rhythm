@@ -81,7 +81,7 @@ where
                 } else {
                     measure_em(&w.romaji, true, romaji_italic) * PAPER_ROMAJI_RATIO * sz
                 };
-                main_w.max(roma_w) + 0.28
+                main_w.max(roma_w) + 0.30
             })
             .collect();
         let heights: Vec<f32> = row
@@ -89,19 +89,20 @@ where
             .zip(&sizes)
             .map(|(w, &sz)| {
                 if w.romaji.is_empty() {
-                    sz * 1.04
+                    sz * 1.22
                 } else {
-                    sz * (1.06 + 0.46)
+                    sz * 1.54
                 }
             })
             .collect();
         let row_has_romaji = row.iter().any(|w| !w.romaji.is_empty());
+        // Negative gaps let adjacent cream margins overlap visibly without touching ink.
         let gaps: Vec<f32> = (0..row.len())
             .map(|_| {
                 if row_has_romaji {
-                    rng.range(0.02, 0.16)
+                    rng.range(-0.08, 0.00)
                 } else {
-                    rng.range(0.02, 0.14)
+                    rng.range(-0.10, -0.02)
                 }
             })
             .collect();
@@ -115,9 +116,9 @@ where
         let mut x = stagger_shift - total * 0.5;
         let tall = heights.iter().copied().fold(0.0_f32, f32::max);
 
-        // Overlap margin edges on both styles, lighter when romaji sits along the bottom edge.
+        // Overlap margin edges visibly; slightly lighter when romaji sits along the bottom edge.
         if row_index > 0 {
-            let mut max_safe_tuck = 0.24_f32;
+            let mut max_safe_tuck = 0.20_f32;
             let mut check_x = x;
             for (j, (width, _)) in widths.iter().zip(&heights).enumerate() {
                 if j > 0 {
@@ -127,8 +128,8 @@ where
                 let r_right = check_x + width;
                 for (prev_rect, prev_has_romaji) in &prev_row_rects {
                     let horiz_overlap = r_right.min(prev_rect.right()) - r_left.max(prev_rect.x);
-                    if horiz_overlap > 0.04 {
-                        let limit = if *prev_has_romaji { 0.04 } else { 0.20 };
+                    if horiz_overlap > 0.02 {
+                        let limit = if *prev_has_romaji { 0.08 } else { 0.14 };
                         max_safe_tuck = max_safe_tuck.min(limit);
                     }
                 }
@@ -150,9 +151,9 @@ where
             }
             let top = y + (tall - high) * 0.5 + rng.range(-0.04, 0.04);
             let angle = if word.is_adlib {
-                rng.range(-10.0, 10.0)
+                rng.range(-9.0, 9.0)
             } else {
-                rng.range(-8.0, 8.0)
+                rng.range(-6.5, 6.5)
             };
             let romaji = word.romaji.clone();
             let rect = RectF::new(x, top, width, high);
@@ -174,7 +175,7 @@ where
             x += width;
         }
         prev_row_rects = cur_row_rects;
-        y += tall + rng.range(0.06, 0.12);
+        y += tall;
     }
 
     if let Some(first) = pieces.first_mut() {

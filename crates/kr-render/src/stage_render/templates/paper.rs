@@ -546,8 +546,8 @@ pub(super) fn synthesize_torn_paper(
             min_y = bh / 4;
             max_y = bh * 3 / 4;
         }
-        let pad_x = (unit_px * 0.115).max(4.0);
-        let pad_y = (unit_px * 0.095).max(3.5);
+        let pad_x = (unit_px * 0.14).max(4.5);
+        let pad_y = (unit_px * 0.11).max(4.0);
         (
             (min_x as f32 - pad_x).clamp(3.0, bw as f32 - 6.0),
             (min_y as f32 - pad_y).clamp(3.0, bh as f32 - 6.0),
