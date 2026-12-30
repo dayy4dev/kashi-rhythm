@@ -93,7 +93,7 @@ impl Tab {
             Tab::General => "Presets, overlay layout, and animation behavior.",
             Tab::TextFx => "Tune shadow, soft glow halo, and outline readability.",
             Tab::Language => "App language, pronunciation guides, and lyric translation.",
-            Tab::CoverCard => "Customize the Dynamic Island notch card appearance.",
+            Tab::CoverCard => "Customize the notch appearance.",
             Tab::ScreenSaver => "Dedicated fullscreen lyric stage and OLED burn-in protection.",
             Tab::Sources => "Lyrics providers, browser site filters, and blocked media apps.",
             Tab::Integrations => "Connect external apps like Discord Rich Presence.",

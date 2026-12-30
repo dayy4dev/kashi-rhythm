@@ -69,7 +69,7 @@ impl ConfirmAction {
             ),
             Self::ResetCoverCard => (
                 "Reset notch settings?",
-                "This restores Dynamic Island notch blur, opacity, and duration to defaults.",
+                "This restores notch blur, opacity, and duration to defaults.",
                 "Reset",
             ),
             Self::ApplyDiscordSmallIconUrl => (

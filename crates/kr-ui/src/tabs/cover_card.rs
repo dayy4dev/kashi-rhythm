@@ -91,11 +91,11 @@ impl SettingsApp {
         );
 
         ui.add_space(18.0);
-        section_label(ui, "Dynamic Island Notch", None);
+        section_label(ui, "Notch", None);
         group_card(ui, |ui| {
             let (tog, rst) = card_toggle_header(
                 ui,
-                "Enable Dynamic Island notch",
+                "Enable notch",
                 None,
                 &mut self.cfg.card.enabled,
                 tr.reset,
