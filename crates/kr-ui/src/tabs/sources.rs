@@ -11,6 +11,7 @@ use crate::{SettingsApp, fetch_media_sources};
 
 impl SettingsApp {
     pub fn render_sources(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr();
         let mut changed = false;
 
         group_card(ui, |ui| {
@@ -37,7 +38,7 @@ impl SettingsApp {
         ui.add_space(18.0);
         section_label(
             ui,
-            "Browser Site Filters",
+            tr.browser_sites,
             Some("Select which web players can trigger lyrics"),
         );
         group_card(ui, |ui| {
@@ -69,7 +70,7 @@ impl SettingsApp {
 
         ui.add_space(18.0);
         let mut refresh_sources = false;
-        section_label_with(ui, "Media App Filter", |ui| {
+        section_label_with(ui, tr.media_app_filter, |ui| {
             if ghost_button_sm(ui, "Refresh").clicked() {
                 refresh_sources = true;
             }

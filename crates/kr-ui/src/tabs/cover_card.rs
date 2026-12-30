@@ -23,7 +23,7 @@ impl SettingsApp {
             .filter(|s| !s.is_empty())
             .unwrap_or("Play music to preview real track");
 
-        // Render the exact real Dynamic Island Notch via `kr_render::SoftwareRenderer`.
+        // Render the exact real Notch via `kr_render::SoftwareRenderer`.
         let notch_frame = self.notch_preview.render(
             ui.ctx(),
             &self.cfg,
@@ -91,7 +91,7 @@ impl SettingsApp {
         );
 
         ui.add_space(18.0);
-        section_label(ui, "Notch", None);
+        section_label(ui, tr.cover_card_title, None);
         group_card(ui, |ui| {
             let (tog, rst) = card_toggle_header(
                 ui,

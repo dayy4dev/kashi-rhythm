@@ -14,6 +14,7 @@ use crate::theme::{
 
 impl SettingsApp {
     pub fn render_general(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr();
         let mut changed = false;
         self.render_presets_card(ui);
 
@@ -63,7 +64,7 @@ impl SettingsApp {
         }
 
         ui.add_space(18.0);
-        section_label(ui, "Overlay Layout", None);
+        section_label(ui, tr.overlay_layout, None);
         group_card(ui, |ui| {
             if !is_tpl {
                 card_row(ui, "Position", None, |ui| {
@@ -291,7 +292,7 @@ impl SettingsApp {
         let anim_section = if is_tpl {
             "Beat & Interlude"
         } else {
-            "Edit & Animations"
+            tr.edit_animations
         };
         section_label(ui, anim_section, None);
         group_card(ui, |ui| {

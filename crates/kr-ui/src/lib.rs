@@ -192,6 +192,7 @@ impl SettingsApp {
         let tr_llm_ui = tabs::language_llm::TranslationLlmUiState::from_settings(&cfg.translation);
         let last_cfg_mtime = file_mtime(&cfg_path);
         let last_saved_cfg = cfg.clone();
+        let status = i18n::strings(&cfg.lang).saved.to_owned();
         Self {
             cfg,
             data_dir,
@@ -227,7 +228,7 @@ impl SettingsApp {
             last_saved_cfg,
             cfg_undo: Vec::new(),
             cfg_redo: Vec::new(),
-            status: "Saved to config.json".to_owned(),
+            status,
             status_error: false,
         }
     }

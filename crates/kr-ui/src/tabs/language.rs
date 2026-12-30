@@ -45,7 +45,7 @@ impl SettingsApp {
         let mut changed = false;
 
         group_card(ui, |ui| {
-            card_row(ui, "App interface language", None, |ui| {
+            card_row(ui, tr.app_language, None, |ui| {
                 egui::ComboBox::from_id_salt("app_lang_combo")
                     .selected_text(app_lang_label(&self.cfg.lang))
                     .width(210.0)
@@ -61,12 +61,12 @@ impl SettingsApp {
         });
 
         ui.add_space(18.0);
-        section_label(ui, "Romanization (Japanese & Korean)", None);
+        section_label(ui, tr.romanization_title, None);
         group_card(ui, |ui| {
             let mut reset_rom = false;
             card_row(
                 ui,
-                "Show pronunciation guide below non-Latin lyrics",
+                tr.romanization_toggle,
                 Some("IPADIC (Japanese) and ko-dic (Korean)"),
                 |ui| {
                     if chip_button(ui, tr.romaji_japanese, self.cfg.romaji.japanese).clicked() {
@@ -250,11 +250,11 @@ impl SettingsApp {
         });
 
         ui.add_space(18.0);
-        section_label(ui, "Lyrics Translation", None);
+        section_label(ui, tr.translation_title, None);
         group_card(ui, |ui| {
             let (tog, rst) = card_toggle_header(
                 ui,
-                "Show translated lyric line",
+                tr.translation_toggle,
                 Some("Target language, styling, and rendering engine"),
                 &mut self.cfg.translation.enabled,
                 tr.reset,
