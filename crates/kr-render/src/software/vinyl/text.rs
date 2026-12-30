@@ -35,19 +35,17 @@ pub(super) fn rasterize_vinyl_line(
     );
     buf.shape_until_scroll(font_system, false);
 
-    let mut rows = Vec::new();
+    let mut raw_rows = Vec::new();
     let mut total_w = 0.0_f32;
     for run in buf.layout_runs() {
-        let y0 = (run.line_top - px * 0.15).max(0.0).floor() as usize;
-        let y1 = (run.line_top + lh + px * 0.25).ceil() as usize;
-        rows.push((y0, y1, run.line_w.max(1.0)));
+        raw_rows.push((run.line_top, run.line_w.max(1.0)));
         total_w += run.line_w.max(1.0);
     }
-    if rows.is_empty() {
-        rows.push((0, (lh * 1.3).ceil() as usize, 1.0));
+    if raw_rows.is_empty() {
+        raw_rows.push((0.0, 1.0));
         total_w = 1.0;
     }
-    let main_h = rows.len() as f32 * lh;
+    let main_h = raw_rows.len() as f32 * lh;
     let pad = (blur_r * 2) as usize;
     let row_w = max_w.ceil() as usize + pad * 2;
     let row_h = (main_h + px * 0.6).ceil() as usize + pad * 2;
@@ -67,13 +65,10 @@ pub(super) fn rasterize_vinyl_line(
         &mut rgba_tmp,
     );
     let (ink_top, ink_bottom) = alpha_ink_bounds(&alpha, row_w, row_h);
+    let shifted_rows = compute_wipe_rows(&alpha, row_w, row_h, &raw_rows, lh, pad);
     if blur_r > 0 {
         box_blur_alpha(&mut alpha, row_w, row_h, blur_r as usize);
     }
-    let shifted_rows = rows
-        .into_iter()
-        .map(|(y0, y1, w)| ((y0 + pad).min(row_h), (y1 + pad).min(row_h), w))
-        .collect();
     CachedVinylLine {
         alpha,
         w: row_w,
@@ -84,6 +79,51 @@ pub(super) fn rasterize_vinyl_line(
         rows: shifted_rows,
         total_w: total_w.max(1.0),
     }
+}
+
+// Split wrapped lines at the quietest row between consecutive baselines so
+// row 0's wipe highlight never bleeds into the top glyphs of row 1.
+fn compute_wipe_rows(
+    alpha: &[u8],
+    row_w: usize,
+    row_h: usize,
+    raw_rows: &[(f32, f32)],
+    lh: f32,
+    pad: usize,
+) -> Vec<(usize, usize, f32)> {
+    let pad_f = pad as f32;
+    let mut bounds = Vec::with_capacity(raw_rows.len() + 1);
+    bounds.push(0usize);
+    for pair in raw_rows.windows(2) {
+        let target = (pair[0].0 + lh + pad_f).round().max(0.0) as isize;
+        let lo = ((pair[0].0 + lh * 0.65 + pad_f).floor().max(0.0) as usize).min(row_h);
+        let hi =
+            ((pair[1].0 + lh * 0.35 + pad_f).ceil().max(0.0) as usize).min(row_h.saturating_sub(1));
+        let split = if hi > lo {
+            let mut best_y = (target.max(0) as usize).clamp(lo, hi);
+            let mut best_key = (u32::MAX, usize::MAX);
+            for y in lo..=hi {
+                let row = &alpha[y * row_w..(y + 1) * row_w];
+                let sum: u32 = row.iter().map(|&a| a as u32).sum();
+                let dist = y.abs_diff(target.max(0) as usize);
+                let key = (sum, dist);
+                if key < best_key {
+                    best_key = key;
+                    best_y = y;
+                }
+            }
+            best_y
+        } else {
+            (target.max(0) as usize).min(row_h)
+        };
+        bounds.push(split);
+    }
+    bounds.push(row_h);
+    raw_rows
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, lw))| (bounds[i], bounds[i + 1], lw))
+        .collect()
 }
 
 fn box_blur_alpha(alpha: &mut [u8], w: usize, h: usize, r: usize) {
@@ -494,5 +534,51 @@ mod tests {
         assert!(main.ink_top < main.ink_bottom && main.ink_bottom <= main.h);
         assert!(single.ink_top < single.ink_bottom && single.ink_bottom <= single.h);
         assert!(two_line.ink_top < two_line.ink_bottom && two_line.ink_bottom <= two_line.h);
+    }
+
+    #[test]
+    fn multiline_wipe_row_split_prevents_second_line_bleed() {
+        let mut fs = FontSystem::new();
+        let mut swash = SwashCache::new();
+        let wrapped = rasterize_vinyl_line(
+            &mut fs,
+            &mut swash,
+            "Testing wrapped lyric line one and line two right here",
+            38.0,
+            Weight::BOLD,
+            340.0,
+            0,
+        );
+        assert!(wrapped.rows.len() >= 2, "expected wrapped lines");
+        assert_eq!(wrapped.rows[0].1, wrapped.rows[1].0);
+
+        let mut masked = wrapped.alpha.clone();
+        let row0_w = wrapped.rows[0].2;
+        let feather = 12.0;
+        let half = feather * 0.5;
+        apply_multiline_wipe_mask(
+            &mut masked,
+            wrapped.w,
+            wrapped.h,
+            &wrapped.rows,
+            row0_w + half,
+            feather,
+        );
+        let (r1_y0, r1_y1, _) = wrapped.rows[1];
+        // Pixels past the feather lead-in on row 1 must stay unlit when row 0 finishes.
+        let r1_right_lit = (r1_y0..r1_y1).any(|y| {
+            let row = &masked[y * wrapped.w..(y + 1) * wrapped.w];
+            row[feather.ceil() as usize..].iter().any(|&a| a > 0)
+        });
+        assert!(
+            !r1_right_lit,
+            "row 1 must not bleed light from row 0 wipe band"
+        );
+        let r0_top = wrapped.rows[0].1;
+        let split_sum: u32 = wrapped.alpha[r0_top * wrapped.w..(r0_top + 1) * wrapped.w]
+            .iter()
+            .map(|&a| a as u32)
+            .sum();
+        assert_eq!(split_sum, 0, "row split should land in the blank ink gap");
     }
 }

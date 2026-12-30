@@ -396,11 +396,36 @@ fn draw_spark(
     let cx = align_center_x(align, 22.0 * s);
     let cy = -2.0 * s;
     let breath = 0.5 + 0.5 * ((now_secs * 2.8).sin() as f32);
-    let scale = (14.5 + 2.5 * breath + 4.5 * beat) * s;
+    let beat = beat.clamp(0.0, 1.0);
+    let scale = (14.5 + 2.0 * breath + 6.5 * beat) * s;
     let rot = (now_secs * 0.65).sin() as f32 * 0.16;
 
+    if beat > 0.03 {
+        let ring_r = (14.0 + (1.0 - beat) * 18.0) * s;
+        let mut ring_pb = PathBuilder::new();
+        ring_pb.push_circle(cx, cy, ring_r);
+        if let Some(ring) = ring_pb.finish() {
+            let c = mix_rgb(cols[0], [255, 255, 255], 0.35);
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            paint.set_color_rgba8(
+                c[0],
+                c[1],
+                c[2],
+                (alpha * beat * 0.44 * 255.0).round() as u8,
+            );
+            let stroke = Stroke {
+                width: (1.8 * s).max(1.0),
+                ..Default::default()
+            };
+            pixmap.stroke_path(&ring, &paint, &stroke, transform, None);
+        }
+    }
+
     let mut halo_pb = PathBuilder::new();
-    push_kashi_star(&mut halo_pb, cx, cy, scale * 1.24, rot);
+    push_kashi_star(&mut halo_pb, cx, cy, scale * (1.24 + 0.28 * beat), rot);
     if let Some(halo) = halo_pb.finish() {
         let c = cols[1];
         let mut paint = Paint {
@@ -411,7 +436,7 @@ fn draw_spark(
             c[0],
             c[1],
             c[2],
-            (alpha * (0.24 + 0.18 * beat) * 255.0).round() as u8,
+            (alpha * (0.22 + 0.34 * beat) * 255.0).round() as u8,
         );
         pixmap.fill_path(&halo, &paint, FillRule::Winding, transform, None);
     }
@@ -419,7 +444,8 @@ fn draw_spark(
     let mut core_pb = PathBuilder::new();
     push_kashi_star(&mut core_pb, cx, cy, scale, rot);
     if let Some(core) = core_pb.finish() {
-        let col = mix_rgb(cols[0], cols[2], breath);
+        let base_col = mix_rgb(cols[0], cols[2], breath);
+        let col = mix_rgb(base_col, [255, 255, 255], beat * 0.45);
         let mut paint = Paint {
             anti_alias: true,
             ..Default::default()
@@ -431,12 +457,17 @@ fn draw_spark(
     let mut inner_pb = PathBuilder::new();
     push_kashi_star(&mut inner_pb, cx, cy, scale * 0.66, rot);
     if let Some(inner) = inner_pb.finish() {
-        let col = mix_rgb(cols[2], [255, 255, 255], 0.45);
+        let col = mix_rgb(cols[2], [255, 255, 255], 0.45 + 0.35 * beat);
         let mut paint = Paint {
             anti_alias: true,
             ..Default::default()
         };
-        paint.set_color_rgba8(col[0], col[1], col[2], (alpha * 0.45 * 255.0).round() as u8);
+        paint.set_color_rgba8(
+            col[0],
+            col[1],
+            col[2],
+            (alpha * (0.45 + 0.35 * beat) * 255.0).round() as u8,
+        );
         let stroke = Stroke {
             width: (1.2 * s).max(0.8),
             line_join: LineJoin::Miter,
@@ -447,9 +478,9 @@ fn draw_spark(
 
     for k in 0..2 {
         let angle = now_secs as f32 * 1.9 + k as f32 * PI;
-        let ox = cx + angle.cos() * (22.0 * s);
-        let oy = cy + angle.sin() * (8.5 * s);
-        let mini_scale = (3.8 + 1.3 * beat) * s;
+        let ox = cx + angle.cos() * ((22.0 + 6.5 * beat) * s);
+        let oy = cy + angle.sin() * ((8.5 + 2.8 * beat) * s);
+        let mini_scale = (3.8 + 2.5 * beat) * s;
         let mut mini_pb = PathBuilder::new();
         push_kashi_star(&mut mini_pb, ox, oy, mini_scale, -rot);
         if let Some(mini) = mini_pb.finish() {
@@ -458,7 +489,12 @@ fn draw_spark(
                 anti_alias: true,
                 ..Default::default()
             };
-            paint.set_color_rgba8(c[0], c[1], c[2], (alpha * 0.72 * 255.0).round() as u8);
+            paint.set_color_rgba8(
+                c[0],
+                c[1],
+                c[2],
+                (alpha * (0.72 + 0.28 * beat).min(1.0) * 255.0).round() as u8,
+            );
             pixmap.fill_path(&mini, &paint, FillRule::Winding, transform, None);
         }
     }

@@ -281,15 +281,15 @@ impl VinylCache {
         );
 
         if cur_line.text.trim().is_empty() {
-            let iw = (140.0 * s).ceil() as u32;
-            let ih = (64.0 * s).ceil() as u32;
+            let iw = (156.0 * s).ceil() as u32;
+            let ih = (84.0 * s).ceil() as u32;
             let active_half_h = ih as f32 * 0.5;
             active_ink_top = (center_y - active_half_h).round() as i32;
             active_ink_bottom = (center_y + active_half_h).round() as i32;
             if let Some(mut ipm) = Pixmap::new(iw, ih) {
                 draw_interlude(
                     &mut ipm,
-                    Transform::from_translate(8.0 * s, ih as f32 * 0.5),
+                    Transform::from_translate(18.0 * s, ih as f32 * 0.5),
                     cfg.interlude_style,
                     Position::Left,
                     lines,
