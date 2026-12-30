@@ -41,26 +41,29 @@ pub(super) fn sample_block_camera(
     }
 }
 
+pub(super) struct BlockFrameCam {
+    pub(super) clamped_center: (f32, f32),
+    pub(super) cx: f32,
+    pub(super) cy: f32,
+    pub(super) unit: f32,
+    pub(super) lin: Transform,
+    pub(super) lin_unit: Transform,
+    pub(super) out: f32,
+    pub(super) age: f32,
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw(
-    renderer: &mut TemplateRenderer,
-    font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
-    pixmap: &mut Pixmap,
-    origin: (f32, f32),
+pub(super) fn compute_frame_cam(
     center: (f32, f32),
     plan: &TemplatePlan,
     pos_secs: f64,
     gone: f64,
-    eff_alpha: f32,
     beat: f32,
     screen_w: f32,
     screen_h: f32,
     subs: Option<&BlockSubBundle>,
     cfg: &Config,
-    cols: [[u8; 3]; 3],
-    album_palette: [[u8; 3]; 3],
-) -> ((f32, f32), (f32, f32)) {
+) -> Option<BlockFrameCam> {
     let exit_secs = cfg.effective_exit_secs() as f32;
     let out = if gone > 0.0 {
         clamp01((gone as f32) / exit_secs)
@@ -68,7 +71,7 @@ pub(super) fn draw(
         0.0
     };
     if out >= 1.0 || plan.pieces.is_empty() {
-        return (center, (0.0, 0.0));
+        return None;
     }
 
     let (cx, cy, raw_unit) = sample_block_camera(plan, pos_secs, cfg.block_camera);
@@ -122,6 +125,45 @@ pub(super) fn draw(
         );
     }
     let clamped_center = clamp_anchor_inside_screen(center, ext, screen_w, screen_h, SAFE_PAD);
+    Some(BlockFrameCam {
+        clamped_center,
+        cx,
+        cy,
+        unit,
+        lin,
+        lin_unit,
+        out,
+        age,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw(
+    renderer: &mut TemplateRenderer,
+    font_system: &mut FontSystem,
+    swash_cache: &mut SwashCache,
+    pixmap: &mut Pixmap,
+    origin: (f32, f32),
+    fc: &BlockFrameCam,
+    plan: &TemplatePlan,
+    pos_secs: f64,
+    eff_alpha: f32,
+    beat: f32,
+    subs: Option<&BlockSubBundle>,
+    cfg: &Config,
+    cols: [[u8; 3]; 3],
+    album_palette: [[u8; 3]; 3],
+) -> ((f32, f32), (f32, f32)) {
+    let BlockFrameCam {
+        clamped_center,
+        cx,
+        cy,
+        lin,
+        lin_unit,
+        out,
+        age,
+        ..
+    } = *fc;
     let cam = Transform::identity()
         .pre_translate(clamped_center.0 - origin.0, clamped_center.1 - origin.1)
         .pre_concat(lin)
@@ -167,7 +209,12 @@ pub(super) fn draw(
             Weight::BOLD
         };
         let tracking = if is_heavy { 1.0 } else { 1.18 };
-        let stretch_x = if is_heavy { 1.14 } else { 1.0 };
+        // Keep upright (-90 deg) pillars unstretched so yaw.cos() does not compound squish.
+        let stretch_x = if is_heavy && !piece.upright {
+            1.14
+        } else {
+            1.0
+        };
         let is_accent = piece.upright || last_heavy_idx == Some(i);
         let (fill_rgb, grad) = match cfg.block_color {
             BlockColorMode::White => ([255, 255, 255], None),

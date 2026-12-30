@@ -467,7 +467,7 @@ impl TemplateRenderer {
             block_pillars,
             use_paper_romaji,
             romaji_italic,
-            &mut |text, heavy, italic| match template {
+            &mut |text, heavy, italic, upright| match template {
                 EditTemplate::Block => {
                     if heavy {
                         let w = if block_heavy.eq_ignore_ascii_case("Impact") {
@@ -475,6 +475,7 @@ impl TemplateRenderer {
                         } else {
                             Weight::BLACK
                         };
+                        let stretch_x = if upright { 1.0 } else { 1.14 };
                         self.measure_em(
                             font_system,
                             swash_cache,
@@ -483,7 +484,7 @@ impl TemplateRenderer {
                             w,
                             false,
                             1.0,
-                            1.14,
+                            stretch_x,
                         )
                     } else {
                         self.measure_em(

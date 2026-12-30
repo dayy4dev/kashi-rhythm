@@ -453,7 +453,7 @@ where
         block_pillars,
         false,
         false,
-        &mut measure_em,
+        &mut |text, heavy, italic, _| measure_em(text, heavy, italic),
     )
 }
 
@@ -473,7 +473,7 @@ pub fn plan_template_opts<F>(
     measure_em: &mut F,
 ) -> Option<TemplatePlan>
 where
-    F: FnMut(&str, bool, bool) -> f32,
+    F: FnMut(&str, bool, bool, bool) -> f32,
 {
     let line = lines.get(idx)?;
     if line.text.trim().is_empty() {
@@ -516,7 +516,7 @@ where
             screen_h,
             size,
             paper_romaji_italic,
-            measure_em,
+            &mut |text, heavy, italic| measure_em(text, heavy, italic, false),
         )),
         EditTemplate::Editorial => Some(editorial::plan(
             idx,
@@ -530,7 +530,7 @@ where
             room_h,
             screen_h,
             size,
-            measure_em,
+            &mut |text, heavy, italic| measure_em(text, heavy, italic, false),
         )),
         EditTemplate::Original => None,
     }

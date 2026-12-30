@@ -53,10 +53,11 @@ pub(super) fn active_vertical_local(plan: &TemplatePlan, pos_secs: f64) -> (f32,
     let mut active_bot = first.rect.bottom();
     for piece in &plan.pieces[1..] {
         let t = (pos_secs - piece.word.start) as f32;
-        if t <= 0.0 {
+        if t <= -0.18 {
             continue;
         }
-        let e = ease_out_cubic(clamp01(t / 0.28));
+        // Clear space ahead of entering rows so sublines glide smoothly without overlapping new words.
+        let e = ease_out_cubic(clamp01((t + 0.18) / 0.18));
         if piece.rect.y < active_top {
             active_top += (piece.rect.y - active_top) * e;
         }
@@ -251,7 +252,7 @@ pub(super) fn project_sub_extents(
     active_bot_local: f32,
 ) -> (f32, f32, f32, f32) {
     let mut ext = base_ext;
-    let pad = 6.0_f32;
+    let pad = 10.0_f32;
     if let Some(ref r) = bundle.romaji {
         expand_box_extents(
             &mut ext,

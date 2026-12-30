@@ -35,12 +35,12 @@ fn rows_of(words: Vec<WordToken>, rng: &mut SimpleRng) -> Vec<Vec<WordToken>> {
 fn row_natural(
     row: &[WordToken],
     heavy: bool,
-    measure_em: &mut impl FnMut(&str, bool, bool) -> f32,
+    measure_em: &mut impl FnMut(&str, bool, bool, bool) -> f32,
 ) -> f32 {
     let gap = WORD_GAP * if heavy { 0.7 } else { 1.2 };
     let words_w: f32 = row
         .iter()
-        .map(|w| measure_em(&w.text.to_uppercase(), heavy, false))
+        .map(|w| measure_em(&w.text.to_uppercase(), heavy, false, false))
         .sum();
     words_w + gap * row.len().saturating_sub(1) as f32
 }
@@ -54,11 +54,11 @@ fn put_row(
     size: f32,
     heavy: bool,
     row_index: usize,
-    measure_em: &mut impl FnMut(&str, bool, bool) -> f32,
+    measure_em: &mut impl FnMut(&str, bool, bool, bool) -> f32,
 ) {
     let gap = WORD_GAP * if heavy { 0.7 } else { 1.2 } * size;
     for word in row {
-        let w = measure_em(&word.text.to_uppercase(), heavy, false) * size;
+        let w = measure_em(&word.text.to_uppercase(), heavy, false, false) * size;
         pieces.push(WordPiece {
             word,
             romaji: String::new(),
@@ -107,9 +107,9 @@ fn put_left_pillar(
     prev: f32,
     block: f32,
     row_index: usize,
-    measure_em: &mut impl FnMut(&str, bool, bool) -> f32,
+    measure_em: &mut impl FnMut(&str, bool, bool, bool) -> f32,
 ) -> (f32, f32) {
-    let length = measure_em(&word.text.to_uppercase(), true, false).max(0.4);
+    let length = measure_em(&word.text.to_uppercase(), true, false, true).max(0.4);
     let one = row_natural(&first, true, measure_em).max(0.4);
     let two = row_natural(&second, true, measure_em).max(0.4);
     let mut thick = 1.4_f32;
@@ -159,7 +159,7 @@ fn put_right_pillar(
     y: f32,
     row_index: usize,
     has_more_rows: bool,
-    measure_em: &mut impl FnMut(&str, bool, bool) -> f32,
+    measure_em: &mut impl FnMut(&str, bool, bool, bool) -> f32,
 ) -> (f32, Option<(f32, f32)>) {
     let bottom = y - ROW_GAP;
     let near: Vec<RectF> = pieces
@@ -173,7 +173,7 @@ fn put_right_pillar(
         .fold(f32::INFINITY, f32::min)
         .min(bottom);
     let rows_h = (bottom - top).max(1.2);
-    let length = measure_em(&word.text.to_uppercase(), true, false).max(0.4);
+    let length = measure_em(&word.text.to_uppercase(), true, false, true).max(0.4);
     let x = near.iter().map(|r| r.right()).fold(0.0_f32, f32::max) + 0.4;
     if has_more_rows {
         let thick = ((rows_h * 1.18) / length).clamp(1.0, 2.4);
@@ -234,7 +234,7 @@ pub(super) fn plan<F>(
     measure_em: &mut F,
 ) -> TemplatePlan
 where
-    F: FnMut(&str, bool, bool) -> f32,
+    F: FnMut(&str, bool, bool, bool) -> f32,
 {
     let mut pieces = Vec::new();
     let tiny = if words.len() > 1
@@ -245,13 +245,13 @@ where
         None
     };
     let head = words.remove(0);
-    let head_nat = measure_em(&head.text.to_uppercase(), false, false).max(0.4);
+    let head_nat = measure_em(&head.text.to_uppercase(), false, false, false).max(0.4);
     let block = head_nat.clamp(3.6, 7.0);
     let head_sz = (block / head_nat).clamp(1.0, 1.5);
     let mut hang = 0.0_f32;
     if let Some(tw) = tiny {
         let small = head_sz * 0.56;
-        let w = measure_em(&tw.text.to_uppercase(), false, false) * small;
+        let w = measure_em(&tw.text.to_uppercase(), false, false, false) * small;
         hang = w + 0.35;
         pieces.push(WordPiece {
             word: tw,

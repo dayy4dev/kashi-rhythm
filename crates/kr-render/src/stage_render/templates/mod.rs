@@ -254,6 +254,7 @@ impl TemplateRenderer {
         let mut paper_subs: Vec<PaperSub> = Vec::with_capacity(items.len());
         let mut block_subs: Vec<Option<block_sub::BlockSubBundle>> =
             Vec::with_capacity(items.len());
+        let mut block_cams: Vec<Option<block::BlockFrameCam>> = Vec::with_capacity(items.len());
         let mut union: Option<RectF> = None;
         let mut expand = |r: RectF| {
             union = Some(match union {
@@ -472,82 +473,92 @@ impl TemplateRenderer {
                 translation: p_sub.1,
             });
             clamped_centers.push((cx, cy));
+            let mut b_cam: Option<block::BlockFrameCam> = None;
             if template == EditTemplate::Block && !plan.pieces.is_empty() {
-                let (cam_x, cam_y, raw_u) =
-                    block::sample_block_camera(plan, input.pos_secs, cfg.block_camera);
-                let out = if *gone > 0.0 {
-                    kr_core::animation::clamp01((*gone as f32) / cfg.effective_exit_secs() as f32)
-                } else {
-                    0.0
-                };
-                let age = (input.pos_secs - plan.pieces[0].word.start).max(0.0) as f32;
-                let zoom = (1.0 + 0.012 * age.min(6.0) + 0.05 * out) * (1.0 + 0.038 * beat);
-                let yaw = plan.yaw_deg + 3.2 * (age * 0.7).sin();
-                let lin = bounds::block_cam_linear(plan, cfg, sw, yaw, raw_u, zoom);
-                let lin_unit = bounds::block_cam_linear(plan, cfg, sw, yaw, 1.0, zoom);
-                let mut active: Option<RectF> = None;
-                for piece in &plan.pieces {
-                    let t = (input.pos_secs - piece.word.start) as f32;
-                    if t < 0.0 {
-                        continue;
-                    }
-                    let mut r = piece.rect;
-                    let entering = t < 0.30;
-                    if entering {
-                        match piece.enter {
-                            kr_core::stage::edit_template::PieceEnter::Slide => {
-                                r = r.adjusted(0.0, 0.0, piece.size * 1.7, 0.0);
-                            }
-                            kr_core::stage::edit_template::PieceEnter::Rise => {
-                                r = r.adjusted(0.0, 0.0, 0.0, piece.size * 1.15);
-                            }
-                            kr_core::stage::edit_template::PieceEnter::Punch => {
-                                r = r.adjusted(
-                                    -piece.size * 0.65,
-                                    -piece.size * 0.45,
-                                    piece.size * 0.85,
-                                    piece.size * 0.45,
-                                );
-                            }
-                            _ => {}
+                if let Some(fc) = block::compute_frame_cam(
+                    (cx, cy),
+                    plan,
+                    input.pos_secs,
+                    *gone,
+                    beat,
+                    sw,
+                    sh,
+                    b_sub.as_ref(),
+                    cfg,
+                ) {
+                    let mut active: Option<RectF> = None;
+                    for piece in &plan.pieces {
+                        let t = (input.pos_secs - piece.word.start) as f32;
+                        if t < 0.0 {
+                            continue;
                         }
+                        let mut r = piece.rect;
+                        let entering = t < 0.30;
+                        if entering {
+                            match piece.enter {
+                                kr_core::stage::edit_template::PieceEnter::Slide => {
+                                    r = r.adjusted(0.0, 0.0, piece.size * 1.7, 0.0);
+                                }
+                                kr_core::stage::edit_template::PieceEnter::Rise => {
+                                    r = r.adjusted(0.0, 0.0, 0.0, piece.size * 1.15);
+                                }
+                                kr_core::stage::edit_template::PieceEnter::Punch => {
+                                    r = r.adjusted(
+                                        -piece.size * 0.65,
+                                        -piece.size * 0.45,
+                                        piece.size * 0.85,
+                                        piece.size * 0.45,
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+                        if fc.out > 0.0 {
+                            r = r.adjusted(
+                                -piece.size * 0.8,
+                                -piece.size * 0.2,
+                                piece.size * 0.8,
+                                piece.size * 0.2,
+                            );
+                        }
+                        active = Some(match active {
+                            Some(acc) => acc.union(r),
+                            None => r,
+                        });
                     }
-                    if out > 0.0 {
-                        r = r.adjusted(
-                            -piece.size * 0.8,
-                            -piece.size * 0.2,
-                            piece.size * 0.8,
-                            piece.size * 0.2,
+                    let a_rect = active.unwrap_or(plan.bounds);
+                    let mut a_ext = bounds::project_rect_extents(a_rect, fc.lin, fc.cx, fc.cy);
+                    let aa_pad = 24.0_f32;
+                    let star_pad = (0.65 * fc.unit).max(16.0);
+                    a_ext = (
+                        a_ext.0 + aa_pad + 0.36 * fc.unit,
+                        a_ext.1 + aa_pad,
+                        a_ext.2 + aa_pad + star_pad,
+                        a_ext.3 + aa_pad,
+                    );
+                    if let Some(ref bundle) = b_sub {
+                        let (active_top, active_bot) =
+                            block_sub::active_vertical_local(plan, input.pos_secs);
+                        a_ext = block_sub::project_sub_extents(
+                            a_ext,
+                            bundle,
+                            plan,
+                            fc.lin,
+                            fc.lin_unit,
+                            fc.cx,
+                            fc.cy,
+                            active_top,
+                            active_bot,
                         );
                     }
-                    active = Some(match active {
-                        Some(acc) => acc.union(r),
-                        None => r,
-                    });
+                    expand(RectF::new(
+                        fc.clamped_center.0 - a_ext.0,
+                        fc.clamped_center.1 - a_ext.1,
+                        a_ext.0 + a_ext.2,
+                        a_ext.1 + a_ext.3,
+                    ));
+                    b_cam = Some(fc);
                 }
-                let a_rect = active.unwrap_or(plan.bounds);
-                let mut a_ext = bounds::project_rect_extents(a_rect, lin, cam_x, cam_y);
-                let aa_pad = 24.0_f32;
-                let star_pad = (0.65 * raw_u).max(16.0);
-                a_ext = (
-                    a_ext.0 + aa_pad + 0.36 * raw_u,
-                    a_ext.1 + aa_pad,
-                    a_ext.2 + aa_pad + star_pad,
-                    a_ext.3 + aa_pad,
-                );
-                if let Some(ref bundle) = b_sub {
-                    let (active_top, active_bot) =
-                        block_sub::active_vertical_local(plan, input.pos_secs);
-                    a_ext = block_sub::project_sub_extents(
-                        a_ext, bundle, plan, lin, lin_unit, cam_x, cam_y, active_top, active_bot,
-                    );
-                }
-                expand(RectF::new(
-                    cx - a_ext.0,
-                    cy - a_ext.1,
-                    a_ext.0 + a_ext.2,
-                    a_ext.1 + a_ext.3,
-                ));
             } else {
                 let half_w = ext.0.max(ext.2);
                 let half_h = ext.1.max(ext.3);
@@ -566,6 +577,7 @@ impl TemplateRenderer {
                 ));
             }
             block_subs.push(b_sub);
+            block_cams.push(b_cam);
         }
         if let Some(ref icur) = interlude_cur {
             let pad = 72.0 * s.max(0.5);
@@ -611,11 +623,12 @@ impl TemplateRenderer {
         let mut pixmap = Pixmap::new(buf_w, buf_h)?;
         let origin = (x0 as f32, y0 as f32);
 
-        for ((((e, plan, gone, is_cur), &center), p_sub), b_sub) in items
+        for (((((e, plan, gone, is_cur), &center), p_sub), b_sub), b_cam) in items
             .iter()
             .zip(&clamped_centers)
             .zip(&paper_subs)
             .zip(&block_subs)
+            .zip(&block_cams)
         {
             let eff_alpha = if *is_cur {
                 input.overlay_alpha
@@ -623,25 +636,25 @@ impl TemplateRenderer {
                 input.overlay_alpha * 0.96
             };
             let (drawn_center, drawn_half) = match template {
-                EditTemplate::Block => block::draw(
-                    &mut stage_renderer.template_renderer,
-                    font_system,
-                    swash_cache,
-                    &mut pixmap,
-                    origin,
-                    center,
-                    plan,
-                    input.pos_secs,
-                    *gone,
-                    eff_alpha,
-                    beat,
-                    sw,
-                    sh,
-                    b_sub.as_ref(),
-                    cfg,
-                    cols,
-                    input.palette,
-                ),
+                EditTemplate::Block => match b_cam {
+                    Some(fc) => block::draw(
+                        &mut stage_renderer.template_renderer,
+                        font_system,
+                        swash_cache,
+                        &mut pixmap,
+                        origin,
+                        fc,
+                        plan,
+                        input.pos_secs,
+                        eff_alpha,
+                        beat,
+                        b_sub.as_ref(),
+                        cfg,
+                        cols,
+                        input.palette,
+                    ),
+                    None => (center, (0.0, 0.0)),
+                },
                 EditTemplate::Paper => (
                     center,
                     paper::draw(

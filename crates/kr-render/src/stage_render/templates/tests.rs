@@ -505,3 +505,102 @@ fn block_camera_aligned_sublines_handle_edges_feel_and_exit() {
         assert!(frame.bgra_premul.chunks_exact(4).any(|px| px[3] > 180));
     }
 }
+
+#[test]
+fn block_never_clips_hanging_first_word_or_sublines_inside_screen() {
+    let mut fs = crate::fonts::create_font_system();
+    let mut sw = SwashCache::new();
+    let mut sr = StageRenderer::new();
+
+    let mut en = Line::new(0.0, "A hopeless romantic all my life");
+    en.translation = "Seumur hidup aku selalu jadi romantis yang tak kunjung beruntung".to_owned();
+    let mut kr = Line::new(5.0, "짭짤한 공기처럼 이 순간의 특별한");
+    kr.romaji = "jjapjjalhan gonggicheoreom i sunganui teukbyeolhan".to_owned();
+    kr.translation = "Bagaikan udara asin, momen spesial ini".to_owned();
+    let lines = vec![en, kr, Line::new(10.0, "Next")];
+    let pal = [[240, 156, 134], [250, 224, 198], [186, 114, 96]];
+
+    for (idx, pos, custom, t_sample) in [
+        (0, Position::Left, None, 1.3),
+        (0, Position::Left, Some((0.10, 0.50)), 1.3),
+        (0, Position::Right, None, 1.3),
+        (0, Position::Right, Some((0.90, 0.50)), 1.3),
+        (1, Position::Center, None, 7.2),
+        (1, Position::Left, Some((0.10, 0.50)), 7.2),
+    ] {
+        let mut cfg = Config {
+            mode: kr_core::config::DisplayMode::Edit,
+            edit_template: EditTemplate::Block,
+            block_color: kr_core::config::BlockColorMode::Album,
+            block_pillars: true,
+            tilt: true,
+            tilt_strength: 1.2,
+            tilt_rotation: 1.2,
+            position: pos,
+            edit_custom_pos: custom.is_some(),
+            edit_x: custom.map_or(0.5, |p| p.0),
+            edit_y: custom.map_or(0.5, |p| p.1),
+            romaji: kr_core::config::RomajiSettings {
+                enabled: true,
+                opacity: 0.85,
+                ..Default::default()
+            },
+            translation: kr_core::config::TranslationSettings {
+                enabled: true,
+                opacity: 0.8,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.clamp();
+        let mut stage = Stage::new(23);
+        let t0 = lines[idx].time_secs;
+        stage.advance(
+            &lines,
+            Some(idx),
+            t0,
+            1280.0,
+            720.0,
+            cfg.effective_edit_scale(),
+            36.0,
+            &cfg,
+            None,
+            false,
+            |_, _| (260.0, 64.0),
+        );
+        let mut input = StageRenderInput {
+            screen_w: 1280,
+            screen_h: 720,
+            scale_factor: 1.0,
+            cfg: &cfg,
+            lines: &lines,
+            stage: &mut stage,
+            now_secs: t_sample,
+            pos_secs: t_sample,
+            overlay_alpha: 1.0,
+            palette: pal,
+            card_rect: None,
+        };
+        let frame = sr
+            .render(&mut fs, &mut sw, &mut input)
+            .expect("block frame");
+        let w = frame.width as usize;
+        let h = frame.height as usize;
+        if frame.x > 0 {
+            let left_ink = (0..h).any(|y| frame.bgra_premul[y * w * 4 + 3] > 20);
+            assert!(
+                !left_ink,
+                "left edge clipped for idx={idx} pos={pos:?} custom={custom:?} x={} w={}",
+                frame.x, frame.width
+            );
+        }
+        if frame.x + (frame.width as i32) < 1280 {
+            let right_ink = (0..h).any(|y| frame.bgra_premul[(y * w + (w - 1)) * 4 + 3] > 20);
+            assert!(
+                !right_ink,
+                "right edge clipped for idx={idx} pos={pos:?} custom={custom:?} x={} w={}",
+                frame.x, frame.width
+            );
+        }
+    }
+}
