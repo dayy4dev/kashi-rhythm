@@ -132,6 +132,13 @@ impl StageRenderer {
         self.template_renderer.clear_cache();
     }
 
+    pub fn clear_inactive_template_caches(&mut self, active: kr_core::config::EditTemplate) {
+        if active.is_templated() {
+            self.sprites.clear();
+        }
+        self.template_renderer.clear_inactive(active);
+    }
+
     pub fn measure_text_width(
         font_system: &mut FontSystem,
         text: &str,

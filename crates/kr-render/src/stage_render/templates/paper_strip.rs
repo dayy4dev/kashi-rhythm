@@ -328,8 +328,11 @@ fn get_or_build_strip(
     let fpx = spec.font_px * ssaa;
     let pad_y = spec.pad_y * ssaa;
     let line_h = spec.line_h * ssaa;
-    let bw = (sw_f.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
-    let bh = (sh_f.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
+    const MAX_SPRITE_DIM: usize = 4096;
+    const MAX_SPRITE_PIXELS: usize = 4 * 1024 * 1024;
+    let bh = (sh_f.ceil() + edge_pad * 2.0 + 4.0).clamp(16.0, MAX_SPRITE_DIM as f32) as usize;
+    let max_bw = (MAX_SPRITE_PIXELS / bh).clamp(16, MAX_SPRITE_DIM);
+    let bw = (sw_f.ceil() + edge_pad * 2.0 + 4.0).clamp(16.0, max_bw as f32) as usize;
     let pad = (fpx * 0.25).ceil().max(4.0);
 
     let mut rendered = Vec::with_capacity(spec.rows.len());

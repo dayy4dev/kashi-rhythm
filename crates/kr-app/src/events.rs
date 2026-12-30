@@ -98,6 +98,9 @@ pub(crate) fn dispatch_hotkey(
         overlay.set_visible(*overlay_visible);
         renderer.set_visible(*overlay_visible && !screensaver.open);
         overlay.set_tray_visible_label(*overlay_visible);
+        if !*overlay_visible {
+            platform.trim_memory();
+        }
         let _ = send_overlay_enabled(dir, *overlay_visible);
         *last_overlay_ipc = Some(*overlay_visible);
         stage.toast(

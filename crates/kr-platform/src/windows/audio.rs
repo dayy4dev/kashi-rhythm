@@ -4,8 +4,8 @@
 //! thread without external audio crates, runs `kr_core::beat::BeatStream`,
 //! and publishes the strongest pending beat via a lock-free `AtomicU32`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -42,6 +42,8 @@ enum SampleFmt {
 
 pub struct WasapiBeatListener {
     running: Arc<AtomicBool>,
+    active: Arc<AtomicBool>,
+    wake: Arc<(Mutex<()>, Condvar)>,
     pending_bits: Arc<AtomicU32>,
     worker: Option<JoinHandle<()>>,
 }
@@ -49,19 +51,26 @@ pub struct WasapiBeatListener {
 impl WasapiBeatListener {
     pub fn start() -> Result<Self, String> {
         let running = Arc::new(AtomicBool::new(true));
+        // Start parked until beat rendering is actually enabled and playing.
+        let active = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new((Mutex::new(()), Condvar::new()));
         let pending_bits = Arc::new(AtomicU32::new(0));
         let run_bg = Arc::clone(&running);
+        let act_bg = Arc::clone(&active);
+        let wake_bg = Arc::clone(&wake);
         let beat_bg = Arc::clone(&pending_bits);
 
         let worker = thread::Builder::new()
             .name("kr-wasapi-beat".to_owned())
             .spawn(move || {
-                run_capture_loop(run_bg, beat_bg);
+                run_capture_loop(run_bg, act_bg, wake_bg, beat_bg);
             })
             .map_err(|err| format!("Failed to spawn WASAPI beat thread: {err}"))?;
 
         Ok(Self {
             running,
+            active,
+            wake,
             pending_bits,
             worker: Some(worker),
         })
@@ -77,11 +86,26 @@ impl BeatListener for WasapiBeatListener {
         let val = f32::from_bits(bits);
         (val > 0.0 && val.is_finite()).then_some(val)
     }
+
+    fn set_active(&mut self, active: bool) {
+        if self.active.swap(active, Ordering::AcqRel) != active {
+            if !active {
+                self.pending_bits.store(0, Ordering::Release);
+            }
+            if let Ok(_guard) = self.wake.0.lock() {
+                self.wake.1.notify_all();
+            }
+        }
+    }
 }
 
 impl Drop for WasapiBeatListener {
     fn drop(&mut self) {
         self.running.store(false, Ordering::Release);
+        self.active.store(false, Ordering::Release);
+        if let Ok(_guard) = self.wake.0.lock() {
+            self.wake.1.notify_all();
+        }
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
@@ -139,16 +163,34 @@ fn store_max_beat(slot: &AtomicU32, strength: f32) {
     }
 }
 
-fn run_capture_loop(running: Arc<AtomicBool>, pending_bits: Arc<AtomicU32>) {
+fn run_capture_loop(
+    running: Arc<AtomicBool>,
+    active: Arc<AtomicBool>,
+    wake: Arc<(Mutex<()>, Condvar)>,
+    pending_bits: Arc<AtomicU32>,
+) {
     unsafe {
         let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
         let com_ok = hr.is_ok();
         let started = Instant::now();
 
         while running.load(Ordering::Relaxed) {
-            if capture_session(&running, &pending_bits, started).is_err() {
+            if !active.load(Ordering::Acquire) {
+                if let Ok(guard) = wake.0.lock()
+                    && running.load(Ordering::Relaxed)
+                    && !active.load(Ordering::Acquire)
+                {
+                    drop(wake.1.wait(guard));
+                }
+                continue;
+            }
+            if capture_session(&running, &active, &pending_bits, started).is_err()
+                && running.load(Ordering::Relaxed)
+                && active.load(Ordering::Acquire)
+                && let Ok(guard) = wake.0.lock()
+            {
                 // Retry calmly if default audio device changes or none is ready.
-                thread::sleep(Duration::from_secs(2));
+                drop(wake.1.wait_timeout(guard, Duration::from_secs(2)));
             }
         }
 
@@ -160,6 +202,7 @@ fn run_capture_loop(running: Arc<AtomicBool>, pending_bits: Arc<AtomicU32>) {
 
 unsafe fn capture_session(
     running: &AtomicBool,
+    active: &AtomicBool,
     pending_bits: &AtomicU32,
     started: Instant,
 ) -> Result<(), ()> {
@@ -194,7 +237,7 @@ unsafe fn capture_session(
         let mut stream = BeatStream::new(rate);
         let mut mono = Vec::<f32>::with_capacity(2048);
 
-        while running.load(Ordering::Relaxed) {
+        while running.load(Ordering::Relaxed) && active.load(Ordering::Acquire) {
             let Ok(mut packet_frames) = capture.GetNextPacketSize() else {
                 let _ = audio_client.Stop();
                 return Err(());
@@ -203,7 +246,10 @@ unsafe fn capture_session(
                 thread::sleep(Duration::from_millis(10));
                 continue;
             }
-            while packet_frames > 0 && running.load(Ordering::Relaxed) {
+            while packet_frames > 0
+                && running.load(Ordering::Relaxed)
+                && active.load(Ordering::Acquire)
+            {
                 let mut data_ptr = std::ptr::null_mut();
                 let mut frames_read = 0u32;
                 let mut flags = 0u32;

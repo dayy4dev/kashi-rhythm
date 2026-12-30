@@ -248,6 +248,9 @@ impl SoftwareLayer for Win32LayeredWindow {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
             self.visible = false;
+            self.release_dib();
+        } else if !self.dib.is_invalid() {
+            self.release_dib();
         }
     }
 

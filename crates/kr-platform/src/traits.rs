@@ -234,6 +234,7 @@ pub trait ForegroundMonitor: Send {
 
 pub trait BeatListener: Send {
     fn poll_beat(&mut self) -> Option<f32>;
+    fn set_active(&mut self, _active: bool) {}
 }
 
 pub trait DiscordIpcTransport: Send {

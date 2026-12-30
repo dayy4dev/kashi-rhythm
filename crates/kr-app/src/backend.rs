@@ -181,12 +181,25 @@ impl RenderBackend {
                 self.lyrics_shown = false;
                 self.zones_shown = false;
                 self.last_lyrics_pos_alpha = None;
+                self.renderer.clear_caches_for_hide();
             }
         }
         #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
         {
             let _ = visible;
         }
+    }
+
+    pub(crate) fn clear_inactive_template_caches(&mut self, active: kr_core::config::EditTemplate) {
+        #[cfg(feature = "software-render")]
+        self.renderer.clear_inactive_template_caches(active);
+        #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
+        let _ = active;
+    }
+
+    pub(crate) fn clear_notch_cache(&mut self) {
+        #[cfg(feature = "software-render")]
+        self.renderer.clear_notch_cache();
     }
 
     pub(crate) fn raise_topmost(&mut self) {
@@ -277,6 +290,7 @@ impl RenderBackend {
                 );
             } else {
                 self.notch_layer.hide();
+                self.renderer.clear_notch_cache();
             }
         }
     }

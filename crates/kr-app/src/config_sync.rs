@@ -57,25 +57,13 @@ pub(crate) fn poll_config_and_ipc(
     card_since: &mut Option<f64>,
     needs_redraw: &mut bool,
 ) {
-    if *overlay_visible {
+    if *overlay_visible && zones_until > now_secs {
         #[cfg(not(feature = "software-render"))]
         overlay.raise_topmost();
         renderer.raise_topmost();
     }
 
-    let fg_now = foreground.current();
-    if fg_now.fullscreen != *in_game {
-        *in_game = fg_now.fullscreen;
-        let (pk, prof) =
-            profiles.current_profile(&fg_now.exe_name, &fg_now.title, fg_now.fullscreen);
-        if pk != *active_profile_key {
-            *active_profile_key = pk.to_owned();
-            *active_profile_name = prof.name.clone();
-            *active_zones = prof.zone_rects(*cur_width as f32, *cur_height as f32);
-            stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
-        }
-    }
-
+    let _ = in_game;
     let cur_prof_mtime = file_mtime(profiles_path);
     if cur_prof_mtime != *last_profiles_mtime {
         *last_profiles_mtime = cur_prof_mtime;
@@ -127,6 +115,8 @@ pub(crate) fn poll_config_and_ipc(
                 || reloaded.sites_off != cfg.sites_off
                 || reloaded.sites_other != cfg.sites_other;
             let screen_changed = reloaded.screen != cfg.screen;
+            let template_changed = reloaded.edit_template != cfg.edit_template;
+            let notch_disabled = !reloaded.card.enabled && cfg.card.enabled;
             let hotkeys_changed = reloaded.hotkeys != cfg.hotkeys;
             let discord_changed = reloaded.discord != cfg.discord;
             let layout_changed = reloaded.mode != cfg.mode
@@ -171,6 +161,13 @@ pub(crate) fn poll_config_and_ipc(
             if layout_changed {
                 stage.reset_layout();
                 screensaver.stage.reset_layout();
+            }
+            if template_changed {
+                renderer.clear_inactive_template_caches(cfg.edit_template);
+                platform.trim_memory();
+            }
+            if notch_disabled {
+                renderer.clear_notch_cache();
             }
             screensaver.sync_config(cfg);
             if discord_changed {
@@ -232,6 +229,9 @@ pub(crate) fn poll_config_and_ipc(
             overlay.set_visible(*overlay_visible);
             renderer.set_visible(*overlay_visible && !screensaver.open);
             overlay.set_tray_visible_label(*overlay_visible);
+            if !*overlay_visible {
+                platform.trim_memory();
+            }
             *needs_redraw = *overlay_visible;
         }
     }

@@ -368,8 +368,11 @@ pub(super) fn get_or_build_sub(
     let line_h = spec.line_h * scale;
     let content_w = spec.width_px * scale;
     let content_h = spec.height_px * scale;
-    let bw = (content_w.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
-    let bh = (content_h.ceil() + edge_pad * 2.0 + 4.0).max(16.0) as usize;
+    const MAX_SPRITE_DIM: usize = 4096;
+    const MAX_SPRITE_PIXELS: usize = 4 * 1024 * 1024;
+    let bh = (content_h.ceil() + edge_pad * 2.0 + 4.0).clamp(16.0, MAX_SPRITE_DIM as f32) as usize;
+    let max_bw = (MAX_SPRITE_PIXELS / bh).clamp(16, MAX_SPRITE_DIM);
+    let bw = (content_w.ceil() + edge_pad * 2.0 + 4.0).clamp(16.0, max_bw as f32) as usize;
     let glyph_pad = (fpx * 0.25).ceil().max(4.0);
 
     let mut mask_canvas = vec![0u8; bw * bh];

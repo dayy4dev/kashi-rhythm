@@ -194,13 +194,15 @@ fn main() {
         error: None,
     }));
     let media_running = Arc::new(AtomicBool::new(true));
+    let media_wake = Arc::new((Mutex::new(()), std::sync::Condvar::new()));
     let media_state_bg = Arc::clone(&media_state);
     let media_running_bg = Arc::clone(&media_running);
+    let media_wake_bg = Arc::clone(&media_wake);
     let cache_dir = dir.join("cache");
     let skip_smtc = demo_line.is_some();
 
     let smtc_thread = (!skip_smtc)
-        .then(|| spawn_media_worker(media_state_bg, media_running_bg, cache_dir))
+        .then(|| spawn_media_worker(media_state_bg, media_running_bg, media_wake_bg, cache_dir))
         .flatten();
     let mut discord = DiscordHandle::new(dir.clone());
     if !skip_smtc {
@@ -272,6 +274,11 @@ fn main() {
     let mut last_tray_progress = -1.0_f32;
     let mut last_tray_playing = false;
     let mut last_ipc_poll_secs = -1.0_f64;
+    #[cfg(feature = "software-render")]
+    let mut last_idle_check_secs = -1.0_f64;
+    let mut last_trim_secs = -10.0_f64;
+    let mut prev_playing = false;
+    let mut startup_trimmed = false;
     let mut card_since: Option<f64> = preview_notch.then_some(0.0);
     let mut last_notch_track_key: Option<String> = None;
     let mut preview_track_active = preview_notch;
@@ -344,14 +351,14 @@ fn main() {
 
         let (track_opt, track_at, rev_changed) = if demo_storage.is_some() {
             (None, started, false)
-        } else if let Ok(guard) = media_state.lock() {
+        } else if let Ok(mut guard) = media_state.lock() {
             let changed = guard.track_revision != local_rev;
             if guard.cover_revision != local_cover_rev {
                 local_cover_rev = guard.cover_revision;
+                let raw_cover = guard.cover_bytes.take();
                 #[cfg(feature = "software-render")]
                 {
-                    let decoded = guard
-                        .cover_bytes
+                    let decoded = raw_cover
                         .as_deref()
                         .and_then(kr_render::cover::DecodedCover::decode)
                         .map(Arc::new);
@@ -371,10 +378,9 @@ fn main() {
                 }
                 #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
                 {
-                    renderer.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
-                    screensaver.set_cover(guard.cover_bytes.as_deref(), cfg.card.blur_radius);
-                    if let Some((cw, ch, rgba, primary)) = guard
-                        .cover_bytes
+                    renderer.set_cover(raw_cover.as_deref(), cfg.card.blur_radius);
+                    screensaver.set_cover(raw_cover.as_deref(), cfg.card.blur_radius);
+                    if let Some((cw, ch, rgba, primary)) = raw_cover
                         .as_deref()
                         .and_then(|bytes| kr_render::cover::decode_cover_thumb(bytes, 64))
                     {
@@ -387,6 +393,11 @@ fn main() {
                         overlay.set_tray_cover(None);
                         overlay.set_tray_accent(acc, btn, deep);
                     }
+                }
+                drop(raw_cover);
+                if now_secs - last_trim_secs >= 3.0 {
+                    platform.trim_memory();
+                    last_trim_secs = now_secs;
                 }
                 needs_redraw = true;
             }
@@ -595,6 +606,20 @@ fn main() {
                 false
             };
 
+        if let Some(ref mut listener) = beat_listener {
+            listener.set_active(cfg.beat && playing && (overlay_visible || screensaver.open));
+        }
+        if prev_playing && !playing && now_secs - last_trim_secs >= 1.5 {
+            platform.trim_memory();
+            last_trim_secs = now_secs;
+        }
+        prev_playing = playing;
+        if !startup_trimmed && now_secs >= 6.0 {
+            platform.trim_memory();
+            startup_trimmed = true;
+            last_trim_secs = now_secs;
+        }
+
         let want_lyrics = overlay_visible
             && (demo_storage.is_some()
                 || (track_opt.is_some() && playing && !local_lines.is_empty())
@@ -609,7 +634,7 @@ fn main() {
         let stage_animating = if demo_storage.is_some() {
             now_secs < 1.5 || stage.toast_active(now_secs)
         } else {
-            stage.is_animating(&local_lines, now_secs, pos_secs, &cfg)
+            (overlay_visible && stage.is_animating(&local_lines, now_secs, pos_secs, &cfg))
                 || (screensaver.open
                     && (screensaver
                         .stage
@@ -637,10 +662,13 @@ fn main() {
             if !screensaver.open
                 && cfg.screensaver.auto_idle_mins > 0
                 && playing
-                && platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60
+                && now_secs - last_idle_check_secs >= 1.0
             {
-                screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
-                renderer.set_visible(false);
+                last_idle_check_secs = now_secs;
+                if platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60 {
+                    screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
+                    renderer.set_visible(false);
+                }
             }
             if screensaver.open && (redraw_lyrics || redraw_notch || playing) {
                 let beat_pulse = if cfg.beat {
@@ -795,13 +823,13 @@ fn main() {
         let pace = |target: u32| Some((target as f64 - frame_ms).round().max(1.0) as u32);
         let wait_ms = if vinyl_active {
             pace(22)
-        } else if stage_animating || alpha_fading {
+        } else if stage_animating || (overlay_visible && alpha_fading) {
             pace(16)
-        } else if notch_morphing {
+        } else if overlay_visible && notch_morphing {
             pace(33)
-        } else if notch_visible && playing {
+        } else if overlay_visible && notch_visible && playing {
             pace(50)
-        } else if playing && !local_lines.is_empty() {
+        } else if overlay_visible && playing && !local_lines.is_empty() {
             pace(120)
         } else {
             Some(500)
@@ -1024,6 +1052,9 @@ fn main() {
     drop(beat_listener);
     discord.shutdown();
     media_running.store(false, Ordering::Relaxed);
+    if let Ok(_g) = media_wake.0.lock() {
+        media_wake.1.notify_all();
+    }
     if let Some(handle) = smtc_thread {
         let _ = handle.join();
     }

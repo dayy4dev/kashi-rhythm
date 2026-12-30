@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,7 @@ use crate::media::{BgEnrichJob, SharedMedia, fetch_track_lyrics, spawn_backgroun
 pub(crate) fn spawn_media_worker(
     media_state_bg: Arc<Mutex<SharedMedia>>,
     media_running_bg: Arc<AtomicBool>,
+    media_wake: Arc<(Mutex<()>, Condvar)>,
     cache_dir: PathBuf,
 ) -> Option<JoinHandle<()>> {
     thread::Builder::new()
@@ -40,7 +41,8 @@ pub(crate) fn spawn_media_worker(
                 .unwrap_or_default();
             let mut site_guard = SiteGuard::new(bg_cfg.sites_off.clone(), bg_cfg.sites_other);
             let mut cached_lines: Vec<Line> = Vec::new();
-            let mut cached_cover: Option<Vec<u8>> = None;
+            let mut has_cover = false;
+            let mut cached_site: (String, bool, String) = (String::new(), false, String::new());
             let mut cover_retries: u8 = 0;
             let mut last_cover_retry = Instant::now() - Duration::from_secs(10);
             let mut last_sources_poll = Instant::now() - Duration::from_secs(10);
@@ -61,18 +63,30 @@ pub(crate) fn spawn_media_worker(
                 let track = raw_track.and_then(|mut np| {
                     if !np.site.is_empty() {
                         site_guard.enabled(&np.site).then_some(np)
-                    } else {
-                        let tab_titles = if is_browser(&np.app_id) {
-                            session.browser_titles()
-                        } else {
-                            Vec::new()
-                        };
+                    } else if !is_browser(&np.app_id) {
                         let (allowed, sid) =
-                            site_guard.allows(&np.app_id, &np.title, &np.artist, &tab_titles);
+                            site_guard.allows(&np.app_id, &np.title, &np.artist, &[]);
                         if !sid.is_empty() {
                             np.site = sid;
                         }
                         allowed.then_some(np)
+                    } else {
+                        let site_key = np.cache_key();
+                        if !cfg_changed && cached_site.0 == site_key {
+                            if !cached_site.2.is_empty() {
+                                np.site = cached_site.2.clone();
+                            }
+                            cached_site.1.then_some(np)
+                        } else {
+                            let tab_titles = session.browser_titles();
+                            let (allowed, sid) =
+                                site_guard.allows(&np.app_id, &np.title, &np.artist, &tab_titles);
+                            cached_site = (site_key, allowed, sid.clone());
+                            if !sid.is_empty() {
+                                np.site = sid;
+                            }
+                            allowed.then_some(np)
+                        }
                     }
                 });
                 if last_sources_poll.elapsed() >= Duration::from_secs(5) {
@@ -82,7 +96,7 @@ pub(crate) fn spawn_media_worker(
                 let sources = cached_sources.clone();
                 let read_at = Instant::now();
                 let mut rev_bump = false;
-                let mut cover_rev_bump = false;
+                let mut cover_update: Option<Option<Vec<u8>>> = None;
                 let mut enrich_job: Option<BgEnrichJob> = None;
 
                 if let Some(ref np) = track {
@@ -93,7 +107,8 @@ pub(crate) fn spawn_media_worker(
                         if new_track {
                             // Clear old lyrics immediately so the previous song never lingers during fetch.
                             cached_lines.clear();
-                            cached_cover = session.cover_bytes(&bg_cfg.sources_blocked);
+                            let bytes = session.cover_bytes(&bg_cfg.sources_blocked);
+                            has_cover = bytes.is_some();
                             cover_retries = 0;
                             last_cover_retry = Instant::now();
                             if let Ok(mut guard) = media_state_bg.lock() {
@@ -101,7 +116,7 @@ pub(crate) fn spawn_media_worker(
                                 guard.track_at = read_at;
                                 guard.sources = sources.clone();
                                 guard.lines.clear();
-                                guard.cover_bytes = cached_cover.clone();
+                                guard.cover_bytes = bytes;
                                 guard.cover_revision += 1;
                                 guard.track_revision += 1;
                             }
@@ -123,24 +138,25 @@ pub(crate) fn spawn_media_worker(
                             });
                         }
                         rev_bump = true;
-                    } else if cached_cover.is_none()
+                    } else if !has_cover
                         && cover_retries < 5
                         && last_cover_retry.elapsed() >= Duration::from_secs(2)
                     {
                         cover_retries += 1;
                         last_cover_retry = Instant::now();
                         if let Some(bytes) = session.cover_bytes(&bg_cfg.sources_blocked) {
-                            cached_cover = Some(bytes);
-                            cover_rev_bump = true;
+                            has_cover = true;
+                            cover_update = Some(Some(bytes));
                         }
                     }
                 } else if !last_key.is_empty() {
                     last_key.clear();
                     cached_lines.clear();
-                    cached_cover = None;
+                    cached_site.0.clear();
+                    has_cover = false;
                     cover_retries = 0;
                     rev_bump = true;
-                    cover_rev_bump = true;
+                    cover_update = Some(None);
                 }
 
                 if let Ok(mut guard) = media_state_bg.lock() {
@@ -151,8 +167,8 @@ pub(crate) fn spawn_media_worker(
                         guard.lines = cached_lines.clone();
                         guard.track_revision += 1;
                     }
-                    if cover_rev_bump {
-                        guard.cover_bytes = cached_cover.clone();
+                    if let Some(bytes) = cover_update {
+                        guard.cover_bytes = bytes;
                         guard.cover_revision += 1;
                     }
                 }
@@ -164,11 +180,11 @@ pub(crate) fn spawn_media_worker(
                         job,
                     );
                 }
-                for _ in 0..10 {
-                    if !media_running_bg.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(100));
+                if media_running_bg.load(Ordering::Relaxed)
+                    && let Ok(guard) = media_wake.0.lock()
+                    && media_running_bg.load(Ordering::Relaxed)
+                {
+                    drop(media_wake.1.wait_timeout(guard, Duration::from_secs(1)));
                 }
             }
         })

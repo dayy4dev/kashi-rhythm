@@ -194,6 +194,30 @@ impl SoftwareRenderer {
         self.stage_renderer.clear_cache();
     }
 
+    pub fn clear_inactive_template_caches(&mut self, active: kr_core::config::EditTemplate) {
+        self.stage_renderer.clear_inactive_template_caches(active);
+    }
+
+    pub fn clear_notch_cache(&mut self) {
+        self.cached_notch_bg_key = None;
+        self.cached_notch_bg = None;
+        self.cached_notch_clip = None;
+        self.cached_notch_key = (String::new(), String::new(), 0);
+        self.notch_title_buf = None;
+        self.notch_artist_buf = None;
+        self.notch_time_key = (-1, -1, 0);
+        self.notch_elapsed_buf = None;
+        self.notch_total_buf = None;
+    }
+
+    pub fn clear_caches_for_hide(&mut self) {
+        self.stage_renderer.clear_cache();
+        self.swash_cache = SwashCache::new();
+        self.cached_lyrics_key = None;
+        self.cached_lyrics_base = None;
+        self.clear_notch_cache();
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render_stage_lyrics(
         &mut self,

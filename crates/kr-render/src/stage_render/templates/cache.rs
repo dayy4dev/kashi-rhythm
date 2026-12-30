@@ -242,10 +242,31 @@ impl TemplateRenderer {
     pub(crate) fn clear_cache(&mut self) {
         self.plans.clear();
         self.em_widths.clear();
+        self.cap_ratios.clear();
         self.sprites.clear();
         self.papers.clear();
         self.paper_strips.clear();
         self.block_subs.clear();
+    }
+
+    pub(crate) fn clear_inactive(&mut self, active: EditTemplate) {
+        self.plans.clear();
+        match active {
+            EditTemplate::Original => {
+                self.sprites.clear();
+                self.papers.clear();
+                self.paper_strips.clear();
+                self.block_subs.clear();
+            }
+            EditTemplate::Paper => {
+                self.sprites.clear();
+                self.block_subs.clear();
+            }
+            EditTemplate::Block | EditTemplate::Editorial => {
+                self.papers.clear();
+                self.paper_strips.clear();
+            }
+        }
     }
 
     pub(super) fn cap_ratio(
