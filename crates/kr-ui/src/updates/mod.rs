@@ -14,7 +14,7 @@ use modals::{UpdatePromptAction, render_changelog_modal, render_update_prompt_mo
 
 use crate::theme::{
     accent_button_sm, card_row, card_row_sep, card_row_stack, danger_text, ghost_button_sm,
-    text_muted, toggle_switch,
+    toggle_switch,
 };
 
 const CURRENT_RELEASE_NOTES: &str = include_str!("../../../../RELEASE_NOTES.md");
@@ -367,7 +367,7 @@ impl UpdatesState {
                     ui.label(
                         egui::RichText::new("Preview states (debug):")
                             .size(11.5)
-                            .color(text_muted()),
+                            .color(crate::theme::text_muted()),
                     );
                     if ghost_button_sm(ui, "Mock Update").clicked() {
                         self.available = Some(mock_release());
