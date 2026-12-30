@@ -86,19 +86,19 @@ impl SettingsApp {
                     egui::Color32::from_rgb(0x1E, 0x1E, 0x24),
                 )
             };
-            let banner_h_id = egui::Id::unique("kr_fx_tpl_banner_h");
+            let banner_h_id = egui::Id::unique("kr_fx_tpl_banner_h_v2");
             let prev_h = ui
                 .ctx()
                 .data(|d| d.get_temp::<f32>(banner_h_id))
-                .unwrap_or(38.0);
+                .unwrap_or(40.0);
             let resp = egui::Frame::new()
                 .corner_radius(CARD_RADIUS)
-                .inner_margin(egui::Margin::symmetric(16, 11))
+                .inner_margin(egui::Margin::symmetric(16, 12))
                 .show(ui, |ui| {
                     let inner_w = ui.available_width().max(120.0);
                     ui.set_width(inner_w);
                     let full_rect = egui::Rect::from_min_size(
-                        ui.cursor().min - egui::vec2(16.0, 11.0),
+                        ui.cursor().min - egui::vec2(16.0, 12.0),
                         egui::vec2(inner_w + 32.0, prev_h),
                     );
                     paint_stage_gradient(ui, full_rect, CARD_RADIUS, grad_kind);
@@ -108,13 +108,16 @@ impl SettingsApp {
                         egui::Stroke::new(1.0, border_hover()),
                         egui::StrokeKind::Inside,
                     );
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let font_id = egui::FontId::proportional(12.5);
+                    let line_h = ui.fonts_mut(|f| f.row_height(&font_id)).max(15.0);
+                    // Use horizontal() instead of left_to_right(Align::Center) so the frame shrinks to content height.
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         let (dot_rect, _) =
-                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            ui.allocate_exact_size(egui::vec2(8.0, line_h), egui::Sense::hover());
                         ui.painter().circle_filled(dot_rect.center(), 3.5, accent());
                         ui.add(
-                            egui::Label::new(egui::RichText::new(msg).size(12.5).color(msg_col))
+                            egui::Label::new(egui::RichText::new(msg).font(font_id).color(msg_col))
                                 .wrap(),
                         );
                     });
