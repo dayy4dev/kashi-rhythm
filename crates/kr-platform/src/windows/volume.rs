@@ -4,7 +4,7 @@ use windows::Win32::Media::Audio::{
     IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -93,13 +93,25 @@ fn device_volumes(device: &IMMDevice, app_id: &str) -> Vec<ISimpleAudioVolume> {
     out
 }
 
+struct ComGuard(bool);
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
 fn matching_volumes(app_id: &str) -> Vec<ISimpleAudioVolume> {
     if app_id.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _com = ComGuard(CoInitializeEx(None, COINIT_MULTITHREADED).is_ok());
         let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
         else {

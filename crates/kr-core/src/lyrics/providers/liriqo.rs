@@ -147,12 +147,18 @@ fn liriqo_segments(text: &str, words: &[Value], glue: Option<&[bool]>) -> Vec<(f
     for (txt, start, end) in valid {
         let needle_chars: Vec<char> = fold_quotes(txt).chars().collect();
         let search_end = (pos + LIRIQO_RESYNC + needle_chars.len()).min(folded_chars.len());
-        let found = (!needle_chars.is_empty())
-            .then(|| {
-                (pos..=search_end.saturating_sub(needle_chars.len()))
-                    .find(|&idx| folded_chars[idx..idx + needle_chars.len()] == needle_chars[..])
-            })
-            .flatten();
+        let found = if !needle_chars.is_empty() && folded_chars.len() >= needle_chars.len() {
+            let max_start = search_end.saturating_sub(needle_chars.len());
+            (pos <= max_start)
+                .then(|| {
+                    (pos..=max_start).find(|&idx| {
+                        folded_chars[idx..idx + needle_chars.len()] == needle_chars[..]
+                    })
+                })
+                .flatten()
+        } else {
+            None
+        };
         let mut piece = txt.to_owned();
         let spaced = if let Some(at) = found {
             let before_space = at > 0 && orig_chars[at - 1].is_whitespace();
@@ -292,5 +298,16 @@ mod tests {
             "metadata": { "title": "Blue Bird", "duration": 216.0 }
         });
         assert!(liriqo_matches(&valid, "Blue Bird", 215.0));
+    }
+
+    #[test]
+    fn align_segments_handles_needle_longer_than_line() {
+        let words = vec![json!({
+            "text": "superlongword",
+            "start": 0.0,
+            "end": 100.0
+        })];
+        let segs = liriqo_segments("hi", &words, None);
+        assert_eq!(segs.len(), 1);
     }
 }

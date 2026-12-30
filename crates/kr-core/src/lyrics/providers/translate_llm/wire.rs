@@ -54,6 +54,9 @@ pub(super) fn extract_json_translations(
         .or_else(|_| {
             let start = cleaned.find(['{', '[']).ok_or("no JSON")?;
             let end = cleaned.rfind(['}', ']']).ok_or("no JSON end")?;
+            if start > end {
+                return Err("no JSON");
+            }
             serde_json::from_str(&cleaned[start..=end]).map_err(|_| "invalid JSON")
         })
         .map_err(|_| "LLM returned invalid JSON.".to_owned())?;
@@ -350,6 +353,7 @@ mod tests {
             vec!["Satu".to_owned(), "Dua".to_owned()]
         );
         assert!(extract_json_translations(r#"{"translations":["Only one"]}"#, 2).is_err());
+        assert!(extract_json_translations("} {", 1).is_err());
     }
 
     #[test]

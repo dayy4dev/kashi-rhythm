@@ -126,8 +126,11 @@ pub(super) fn rasterize_text_mask(
     };
     let text_w = ((raw_w + step_extra * glyph_count.saturating_sub(1) as f32) * stretch_x).max(2.0);
     let ascent = px * 0.86;
-    let bw = (text_w.ceil() + pad * 2.0 + 6.0) as usize;
-    let bh = ((px * 1.30).ceil() + pad * 2.0 + 6.0) as usize;
+    const MAX_SPRITE_DIM: usize = 4096;
+    const MAX_SPRITE_PIXELS: usize = 4 * 1024 * 1024;
+    let bh = ((px * 1.30).ceil() + pad * 2.0 + 6.0).clamp(1.0, MAX_SPRITE_DIM as f32) as usize;
+    let max_bw = (MAX_SPRITE_PIXELS / bh).clamp(1, MAX_SPRITE_DIM);
+    let bw = (text_w.ceil() + pad * 2.0 + 6.0).clamp(1.0, max_bw as f32) as usize;
     let mut mask = vec![0u8; bw * bh];
 
     if let Some(run) = buf.layout_runs().next() {
@@ -377,11 +380,9 @@ pub(super) fn get_or_build_tpl_sprite(
         super::super::helpers::composite_mask_rgba(&mut rgba, bw, bh, &mask, 0, 0, fill_rgb, 1.0);
     }
 
-    let pixmap = Pixmap::from_vec(
-        rgba,
-        tiny_skia::IntSize::from_wh(bw as u32, bh as u32).expect("valid template sprite"),
-    )
-    .expect("valid template pixmap");
+    let pixmap = tiny_skia::IntSize::from_wh(bw as u32, bh as u32)
+        .and_then(|size| Pixmap::from_vec(rgba, size))
+        .unwrap_or_else(|| Pixmap::new(1, 1).expect("1x1 fallback pixmap"));
     let sp = TplSprite {
         pixmap: Arc::new(pixmap),
         pad,

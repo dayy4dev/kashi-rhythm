@@ -35,23 +35,37 @@ impl LlmTranslateConfig {
     }
 }
 
+fn strip_http_scheme_ci(raw: &str) -> Option<&str> {
+    raw.get(..7)
+        .filter(|s| s.eq_ignore_ascii_case("http://"))
+        .and_then(|_| raw.get(7..))
+}
+
+fn has_http_or_https_ci(raw: &str) -> bool {
+    strip_http_scheme_ci(raw).is_some()
+        || raw
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+}
+
 pub fn is_loopback_endpoint(raw: &str) -> bool {
     let trimmed = raw.trim();
-    let Some(rest) = trimmed.strip_prefix("http://") else {
+    let Some(rest) = strip_http_scheme_ci(trimmed) else {
         return false;
     };
-    let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
     let host = if let Some(after_bracket) = host_port.strip_prefix('[') {
         after_bracket.split(']').next().unwrap_or("")
     } else {
         host_port.split(':').next().unwrap_or("")
     };
-    matches!(host, "localhost" | "127.0.0.1" | "::1")
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
 }
 
 pub fn is_insecure_remote_http(raw: &str) -> bool {
     let trimmed = raw.trim();
-    trimmed.starts_with("http://") && !is_loopback_endpoint(trimmed)
+    strip_http_scheme_ci(trimmed).is_some() && !is_loopback_endpoint(trimmed)
 }
 
 // Strip pasted request suffixes so callers always work with the `/v1` base URL.
@@ -63,7 +77,7 @@ pub fn normalize_llm_endpoint(raw: &str) -> Result<String, String> {
     if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Endpoint URL cannot contain spaces.".to_owned());
     }
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+    if !has_http_or_https_ci(trimmed) {
         return Err("Endpoint URL must start with https:// or http://.".to_owned());
     }
     let base = trimmed
@@ -287,8 +301,12 @@ mod tests {
             "http://38.102.126.42:10161/v1"
         );
         assert!(is_insecure_remote_http("http://38.102.126.42:10161/v1"));
+        assert!(is_insecure_remote_http("HTTP://localhost:80@evil.com/v1"));
+        assert!(!is_loopback_endpoint("http://localhost:80@evil.com/v1"));
+        assert!(is_loopback_endpoint("HTTP://LOCALHOST:11434/v1"));
         assert!(!is_insecure_remote_http("http://localhost:11434/v1"));
         assert!(!is_insecure_remote_http("https://api.openai.com/v1"));
+        assert!(normalize_llm_endpoint("HTTPS://api.openai.com/v1").is_ok());
         assert!(normalize_llm_endpoint("ftp://example.com/v1").is_err());
         assert!(normalize_llm_endpoint("").is_err());
     }

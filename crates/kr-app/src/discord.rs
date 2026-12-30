@@ -24,6 +24,7 @@ struct DiscordShared {
     cfg: DiscordSettings,
     track: Option<PresenceTrack>,
     stop: bool,
+    finished: bool,
     dirty: bool,
 }
 
@@ -47,6 +48,7 @@ impl DiscordHandle {
                     cfg: DiscordSettings::default(),
                     track: None,
                     stop: false,
+                    finished: false,
                     dirty: false,
                 }),
                 Condvar::new(),
@@ -61,7 +63,7 @@ impl DiscordHandle {
 
     pub(crate) fn sync_config(&mut self, cfg: &DiscordSettings) {
         if !cfg.enabled {
-            self.stop_worker();
+            self.stop_worker(false);
             self.last_cfg = cfg.clone();
             let _ = write_discord_state(&self.data_dir, "off");
             return;
@@ -69,12 +71,18 @@ impl DiscordHandle {
         let changed = *cfg != self.last_cfg;
         self.last_cfg = cfg.clone();
         if self.thread.is_none() {
-            let (lock, _) = &*self.shared;
-            if let Ok(mut guard) = lock.lock() {
-                guard.cfg = cfg.clone();
-                guard.stop = false;
-                guard.dirty = true;
-            }
+            let prev_track = self.shared.0.lock().ok().and_then(|g| g.track.clone());
+            // Use a fresh shared state so a slow stopping worker cannot collide with a new one.
+            self.shared = Arc::new((
+                Mutex::new(DiscordShared {
+                    cfg: cfg.clone(),
+                    track: prev_track,
+                    stop: false,
+                    finished: false,
+                    dirty: true,
+                }),
+                Condvar::new(),
+            ));
             let shared = Arc::clone(&self.shared);
             let dir = self.data_dir.clone();
             self.thread = thread::Builder::new()
@@ -136,26 +144,39 @@ impl DiscordHandle {
         }
     }
 
-    fn stop_worker(&mut self) {
-        if let Some(handle) = self.thread.take() {
+    fn stop_worker(&mut self, wait_briefly: bool) {
+        if self.thread.take().is_some() {
             let (lock, cvar) = &*self.shared;
             if let Ok(mut guard) = lock.lock() {
                 guard.stop = true;
-                cvar.notify_one();
+                cvar.notify_all();
+                if wait_briefly && !guard.finished {
+                    let deadline = Instant::now() + Duration::from_millis(250);
+                    let mut g = guard;
+                    while !g.finished {
+                        let rem = deadline.saturating_duration_since(Instant::now());
+                        if rem.is_zero() {
+                            break;
+                        }
+                        match cvar.wait_timeout(g, rem) {
+                            Ok((next, _)) => g = next,
+                            Err(_) => break,
+                        }
+                    }
+                }
             }
-            let _ = handle.join();
         }
     }
 
     pub(crate) fn shutdown(&mut self) {
-        self.stop_worker();
+        self.stop_worker(true);
         let _ = write_discord_state(&self.data_dir, "off");
     }
 }
 
 impl Drop for DiscordHandle {
     fn drop(&mut self) {
-        self.stop_worker();
+        self.stop_worker(false);
     }
 }
 
@@ -304,6 +325,9 @@ fn run_worker(shared: Arc<(Mutex<DiscordShared>, Condvar)>, data_dir: PathBuf) {
         }
 
         let meta = lookup_meta(&mut cover_lookup, track.as_ref(), &cfg);
+        if lock.lock().ok().is_some_and(|g| g.stop) {
+            break;
+        }
         let activity = build_activity(track.as_ref(), meta.as_ref(), &cfg);
 
         if has_sent && same_activity(last_sent.as_ref(), activity.as_ref()) {
@@ -333,6 +357,9 @@ fn run_worker(shared: Arc<(Mutex<DiscordShared>, Condvar)>, data_dir: PathBuf) {
             break;
         }
         let meta_now = lookup_meta(&mut cover_lookup, track_now.as_ref(), &cfg_now);
+        if lock.lock().ok().is_some_and(|g| g.stop) {
+            break;
+        }
         let activity_now = build_activity(track_now.as_ref(), meta_now.as_ref(), &cfg_now);
 
         if let Some(ref mut active_pipe) = pipe {
@@ -359,4 +386,8 @@ fn run_worker(shared: Arc<(Mutex<DiscordShared>, Condvar)>, data_dir: PathBuf) {
         let _ = send_activity(active_pipe.as_mut(), None);
     }
     set_status(&data_dir, &mut last_status, "off");
+    if let Ok(mut guard) = lock.lock() {
+        guard.finished = true;
+        cvar.notify_all();
+    }
 }

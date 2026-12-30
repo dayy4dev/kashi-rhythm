@@ -4,7 +4,9 @@ mod raster;
 
 use std::cell::RefCell;
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    GlobalFree, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{
     DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     DwmSetWindowAttribute,
@@ -617,6 +619,7 @@ pub fn copy_text_to_clipboard(hwnd: HWND, text: &str) -> bool {
         };
         let ptr = GlobalLock(hmem) as *mut u16;
         if ptr.is_null() {
+            let _ = GlobalFree(Some(hmem));
             let _ = CloseClipboard();
             return false;
         }
@@ -626,6 +629,9 @@ pub fn copy_text_to_clipboard(hwnd: HWND, text: &str) -> bool {
             CF_UNICODETEXT_ID,
             Some(windows::Win32::Foundation::HANDLE(hmem.0)),
         );
+        if res.is_err() {
+            let _ = GlobalFree(Some(hmem));
+        }
         let _ = CloseClipboard();
         res.is_ok()
     }

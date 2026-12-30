@@ -230,13 +230,86 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
     actual.eq_ignore_ascii_case(expected_hex.trim())
 }
 
+fn is_trusted_github_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some(rest) = trimmed
+        .get(..8)
+        .filter(|s| s.eq_ignore_ascii_case("https://"))
+        .and_then(|_| trimmed.get(8..))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let host = match authority.split_once(':') {
+        Some((h, "443")) => h,
+        Some(_) => return false,
+        None => authority,
+    }
+    .to_ascii_lowercase();
+    matches!(
+        host.as_str(),
+        "github.com"
+            | "api.github.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+    ) || (host.ends_with(".githubusercontent.com") && !host.starts_with('.'))
+}
+
+fn sanitize_update_filename(raw: &str) -> String {
+    let leaf = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let cleaned: String = leaf
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect();
+    if cleaned.is_empty()
+        || cleaned == "."
+        || cleaned == ".."
+        || cleaned.contains("..")
+        || !cleaned.to_ascii_lowercase().ends_with(".exe")
+    {
+        "kashi-rhythm-update.exe".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+fn validate_open_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Invalid URL.".to_owned());
+    }
+    let ok_scheme = trimmed
+        .get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+        || trimmed
+            .get(..7)
+            .is_some_and(|s| s.eq_ignore_ascii_case("http://"));
+    if !ok_scheme {
+        return Err("Only http and https URLs can be opened.".to_owned());
+    }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '&' | '|' | '^' | '%' | '"' | '<' | '>' | '`' | '$' | ';'))
+    {
+        return Err("URL contains unsupported characters.".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
 pub fn open_url(url: &str) -> Result<(), String> {
+    let safe_url = validate_open_url(url)?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         Command::new("cmd")
-            .args(["/C", "start", "", url])
+            .args(["/C", "start", "", &safe_url])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
@@ -245,7 +318,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         Command::new("xdg-open")
-            .arg(url)
+            .arg(&safe_url)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
         Ok(())
@@ -257,11 +330,12 @@ fn portable_update_script(tmp_path: &std::path::Path, current_exe: &std::path::P
     let tmp = tmp_path.display().to_string().replace('\'', "''");
     let exe = current_exe.display().to_string().replace('\'', "''");
     format!(
-        "Start-Sleep -Milliseconds 900; Stop-Process -Name 'kashi-rhythm' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath '{tmp}' -Destination '{exe}' -Force; Remove-Item -LiteralPath '{tmp}' -Force -ErrorAction SilentlyContinue; Start-Process -FilePath '{exe}' -ArgumentList '--open-settings'",
+        "Start-Sleep -Milliseconds 900; Stop-Process -Name 'kashi-rhythm' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; try {{ Copy-Item -LiteralPath '{tmp}' -Destination '{exe}' -Force -ErrorAction Stop; Remove-Item -LiteralPath '{tmp}' -Force -ErrorAction SilentlyContinue }} catch {{}}; Start-Process -FilePath '{exe}' -ArgumentList '--open-settings'",
     )
 }
 
 const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
+const MAX_CHECKSUM_BYTES: u64 = 1024 * 1024;
 
 pub fn download_and_install(release: &ReleaseInfo) -> Result<PathBuf, String> {
     download_and_install_with_progress(release, |_, _| {})
@@ -277,6 +351,15 @@ where
     let Some(url) = release.asset_url.as_deref() else {
         return Err("No downloadable binary found for this release.".to_owned());
     };
+    if !is_trusted_github_url(url) {
+        return Err("Refusing to download update from an untrusted URL.".to_owned());
+    }
+    let Some(checksum_url) = release.checksum_url.as_deref() else {
+        return Err("Release is missing SHA256SUMS.txt checksum verification.".to_owned());
+    };
+    if !is_trusted_github_url(checksum_url) {
+        return Err("Refusing to download checksums from an untrusted URL.".to_owned());
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(180)))
         .build()
@@ -330,27 +413,30 @@ where
         return Err("Downloaded file was empty.".to_owned());
     }
 
-    let file_name = release
+    let raw_name = release
         .asset_name
         .as_deref()
         .unwrap_or("kashi-rhythm-update.exe");
-    if let Some(checksum_url) = release.checksum_url.as_deref() {
-        let mut c_resp = agent
-            .get(checksum_url)
-            .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
-            .call()
-            .map_err(|e| format!("Checksum download failed: {e}"))?;
-        let sums_text = c_resp
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| format!("Checksum read failed: {e}"))?;
-        if let Some(expected) = parse_sha256sum(&sums_text, file_name) {
-            if !verify_sha256(&bytes, &expected) {
-                return Err("SHA-256 verification failed for downloaded update.".to_owned());
-            }
-        } else {
-            return Err(format!("No SHA-256 entry found for {file_name}."));
-        }
+    let file_name = sanitize_update_filename(raw_name);
+    let mut c_resp = agent
+        .get(checksum_url)
+        .header("User-Agent", &format!("kashi-rhythm/{CURRENT_VERSION}"))
+        .call()
+        .map_err(|e| format!("Checksum download failed: {e}"))?;
+    let mut c_bytes = Vec::new();
+    let mut c_reader = std::io::Read::take(c_resp.body_mut().as_reader(), MAX_CHECKSUM_BYTES + 1);
+    std::io::Read::read_to_end(&mut c_reader, &mut c_bytes)
+        .map_err(|e| format!("Checksum read failed: {e}"))?;
+    if c_bytes.len() as u64 > MAX_CHECKSUM_BYTES {
+        return Err("Checksum file exceeds size limit.".to_owned());
+    }
+    let sums_text =
+        String::from_utf8(c_bytes).map_err(|_| "Checksum file is not valid UTF-8.".to_owned())?;
+    let expected = parse_sha256sum(&sums_text, raw_name)
+        .or_else(|| parse_sha256sum(&sums_text, &file_name))
+        .ok_or_else(|| format!("No SHA-256 entry found for {file_name}."))?;
+    if !verify_sha256(&bytes, &expected) {
+        return Err("SHA-256 verification failed for downloaded update.".to_owned());
     }
     let tmp_path = std::env::temp_dir().join(format!("kr-update-{file_name}"));
     let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Temp create failed: {e}"))?;
@@ -361,7 +447,7 @@ where
 
     #[cfg(windows)]
     {
-        if is_installer_asset(file_name) {
+        if is_installer_asset(&file_name) {
             Command::new(&tmp_path)
                 .args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
                 .spawn()
@@ -412,6 +498,29 @@ mod tests {
             pick_windows_asset(&assets).map(|a| a.name.as_str()),
             Some("kashi-rhythm.exe")
         );
+    }
+
+    #[test]
+    fn validates_updater_urls_and_filenames() {
+        assert!(is_trusted_github_url(
+            "https://github.com/dayy4dev/kashi-rhythm/releases/download/v0.8.0/kashi-rhythm.exe"
+        ));
+        assert!(is_trusted_github_url(
+            "https://objects.githubusercontent.com/some/path"
+        ));
+        assert!(!is_trusted_github_url("http://github.com/foo/bar.exe"));
+        assert!(!is_trusted_github_url(
+            "https://github.com@evil.com/foo.exe"
+        ));
+        assert!(!is_trusted_github_url("https://evil.com/kashi-rhythm.exe"));
+        assert_eq!(sanitize_update_filename("../../evil.exe"), "evil.exe");
+        assert_eq!(
+            sanitize_update_filename("..\\..\\bad"),
+            "kashi-rhythm-update.exe"
+        );
+        assert!(validate_open_url("https://github.com/dayy4dev/kashi-rhythm").is_ok());
+        assert!(validate_open_url("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(validate_open_url("https://example.com/?a=1&calc").is_err());
     }
 
     #[test]

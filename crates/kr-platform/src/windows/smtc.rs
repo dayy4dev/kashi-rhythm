@@ -26,6 +26,7 @@ const FILETIME_UNIX_EPOCH_DIFF: i64 = 116_444_736_000_000_000;
 pub struct SmtcMediaSession {
     manager: SessionManager,
     com_initialized: bool,
+    com_thread: std::thread::ThreadId,
     clock_key: Option<(String, String, String)>,
     clock_pos_secs: f64,
     clock_at: Option<Instant>,
@@ -38,12 +39,14 @@ impl SmtcMediaSession {
     pub fn open() -> Result<Self, String> {
         let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let com_initialized = com_hr.is_ok();
+        let com_thread = std::thread::current().id();
         let manager = SessionManager::RequestAsync()
             .and_then(|op| op.join())
             .map_err(|err| format!("failed to open SMTC SessionManager: {err}"))?;
         Ok(Self {
             manager,
             com_initialized,
+            com_thread,
             clock_key: None,
             clock_pos_secs: 0.0,
             clock_at: None,
@@ -102,7 +105,8 @@ impl SmtcMediaSession {
 
 impl Drop for SmtcMediaSession {
     fn drop(&mut self) {
-        if self.com_initialized {
+        // Only uninitialize COM on the same thread that initialized it.
+        if self.com_initialized && std::thread::current().id() == self.com_thread {
             unsafe {
                 CoUninitialize();
             }

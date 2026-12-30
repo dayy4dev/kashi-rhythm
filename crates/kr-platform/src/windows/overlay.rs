@@ -18,15 +18,16 @@ use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND,
-    GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HTTRANSPARENT, HWND_TOPMOST, IDI_APPLICATION,
-    LoadIconW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
-    PostMessageW, PostQuitMessage, QS_ALLINPUT, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY,
-    WM_DPICHANGED, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW,
+    EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HICON,
+    HTTRANSPARENT, HWND_TOPMOST, IDI_APPLICATION, LoadIconW, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    QS_ALLINPUT, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, WM_APP, WM_DESTROY, WM_DPICHANGED, WM_LBUTTONUP, WM_NCHITTEST,
+    WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -228,6 +229,7 @@ pub struct Win32OverlayWindow {
     scale_factor: f32,
     events_rx: Receiver<PlatformEvent>,
     tray_attached: bool,
+    tray_icon: Option<HICON>,
     fg_hook: Option<HWINEVENTHOOK>,
 }
 
@@ -320,6 +322,7 @@ impl Win32OverlayWindow {
                 scale_factor: dpi as f32 / 96.0,
                 events_rx: rx,
                 tray_attached: false,
+                tray_icon: None,
                 fg_hook,
             })
         }
@@ -458,7 +461,7 @@ impl OverlayWindow for Win32OverlayWindow {
         }
         unsafe {
             let png = include_bytes!("../../../../assets/icon_64.png");
-            let icon = windows::Win32::UI::WindowsAndMessaging::CreateIconFromResourceEx(
+            let custom_icon = windows::Win32::UI::WindowsAndMessaging::CreateIconFromResourceEx(
                 png,
                 true,
                 0x0003_0000,
@@ -466,8 +469,12 @@ impl OverlayWindow for Win32OverlayWindow {
                 32,
                 windows::Win32::UI::WindowsAndMessaging::LR_DEFAULTCOLOR,
             )
-            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
-            .map_err(|err| format!("LoadIconW failed: {err}"))?;
+            .ok();
+            let icon = match custom_icon {
+                Some(h) => h,
+                None => LoadIconW(None, IDI_APPLICATION)
+                    .map_err(|err| format!("LoadIconW failed: {err}"))?,
+            };
             let mut data = NOTIFYICONDATAW {
                 cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
                 hWnd: self.hwnd,
@@ -479,8 +486,12 @@ impl OverlayWindow for Win32OverlayWindow {
             };
             copy_wide_fixed(&mut data.szTip, tooltip);
             if !Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
+                if let Some(h) = custom_icon {
+                    let _ = DestroyIcon(h);
+                }
                 return Err("Shell_NotifyIconW(NIM_ADD) failed".to_owned());
             }
+            self.tray_icon = custom_icon;
         }
         self.tray_attached = true;
         Ok(())
@@ -549,6 +560,9 @@ impl Drop for Win32OverlayWindow {
                     ..Default::default()
                 };
                 let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+            }
+            if let Some(h) = self.tray_icon.take() {
+                let _ = DestroyIcon(h);
             }
             if let Some(hook) = self.fg_hook.take() {
                 let _ = UnhookWinEvent(hook);

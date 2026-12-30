@@ -204,8 +204,7 @@ impl ScreensaverHost {
                 self.close(overlay);
             }
             ScreensaverAction::Closed => {
-                self.open = false;
-                overlay.set_tray_screensaver_open(false);
+                self.close(overlay);
             }
             ScreensaverAction::Resized { width, height } => {
                 if let Some(ref win) = self.window {

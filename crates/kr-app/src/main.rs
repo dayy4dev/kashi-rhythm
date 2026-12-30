@@ -188,6 +188,7 @@ fn main() {
         track_revision: 0,
         cfg: cfg.clone(),
         cfg_revision: 0,
+        enrich_gen: 0,
         upgrading: false,
         sources: Vec::new(),
         error: None,

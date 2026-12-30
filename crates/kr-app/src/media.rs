@@ -25,6 +25,7 @@ pub(crate) struct SharedMedia {
     pub(crate) track_revision: u64,
     pub(crate) cfg: Config,
     pub(crate) cfg_revision: u64,
+    pub(crate) enrich_gen: u64,
     pub(crate) upgrading: bool,
     pub(crate) sources: Vec<String>,
     pub(crate) error: Option<String>,
@@ -109,9 +110,9 @@ fn run_bg_translation(
     cache_dir: &Path,
     job: &BgEnrichJob,
     mut active_lines: Vec<Line>,
-    meta: (&str, f64),
+    meta: (&str, f64, u64),
 ) {
-    let (active_source, active_dur) = meta;
+    let (active_source, active_dur, gen_id) = meta;
     let target = job.cfg.translation.target.resolve(&job.cfg.lang);
     let (desired_tag, llm_cfg) = translation_plan(&job.cfg, target);
 
@@ -125,7 +126,7 @@ fn run_bg_translation(
         if !has_any_tr {
             let mut quick_lines = active_lines.clone();
             if client.translate_lines(&mut quick_lines, target).is_some()
-                && is_still_active(media_state, running, &job.key)
+                && is_still_active(media_state, running, &job.key, gen_id)
                 && tr_cfg_matches(media_state, &job.cfg)
             {
                 quick_google_ok = true;
@@ -144,13 +145,15 @@ fn run_bg_translation(
                         tr_lang: target,
                         source: active_source,
                         lyrics_dur: active_dur,
+                        save_cache: true,
+                        gen_id,
                         clear_upgrading: false,
                     },
                 );
             }
         }
 
-        if !is_still_active(media_state, running, &job.key)
+        if !is_still_active(media_state, running, &job.key, gen_id)
             || !tr_cfg_matches(media_state, &job.cfg)
         {
             return;
@@ -164,7 +167,7 @@ fn run_bg_translation(
             llm,
         ) {
             Ok(()) => {
-                if is_still_active(media_state, running, &job.key)
+                if is_still_active(media_state, running, &job.key, gen_id)
                     && tr_cfg_matches(media_state, &job.cfg)
                 {
                     log_tr_info(
@@ -182,6 +185,8 @@ fn run_bg_translation(
                             tr_lang: &desired_tag,
                             source: active_source,
                             lyrics_dur: active_dur,
+                            save_cache: true,
+                            gen_id,
                             clear_upgrading: false,
                         },
                     );
@@ -191,7 +196,7 @@ fn run_bg_translation(
                 log_llm_warning(cache_dir, &err);
                 if !quick_google_ok
                     && client.translate_lines(&mut active_lines, target).is_some()
-                    && is_still_active(media_state, running, &job.key)
+                    && is_still_active(media_state, running, &job.key, gen_id)
                     && tr_cfg_matches(media_state, &job.cfg)
                 {
                     finish_and_publish(
@@ -205,6 +210,8 @@ fn run_bg_translation(
                             tr_lang: target,
                             source: active_source,
                             lyrics_dur: active_dur,
+                            save_cache: true,
+                            gen_id,
                             clear_upgrading: false,
                         },
                     );
@@ -215,7 +222,7 @@ fn run_bg_translation(
     }
 
     if client.translate_lines(&mut active_lines, target).is_some()
-        && is_still_active(media_state, running, &job.key)
+        && is_still_active(media_state, running, &job.key, gen_id)
         && tr_cfg_matches(media_state, &job.cfg)
     {
         finish_and_publish(
@@ -229,6 +236,8 @@ fn run_bg_translation(
                 tr_lang: target,
                 source: active_source,
                 lyrics_dur: active_dur,
+                save_cache: true,
+                gen_id,
                 clear_upgrading: false,
             },
         );
@@ -239,14 +248,13 @@ fn is_still_active(
     media_state: &Arc<Mutex<SharedMedia>>,
     running: &Arc<AtomicBool>,
     key: &str,
+    gen_id: u64,
 ) -> bool {
     running.load(Ordering::Relaxed)
-        && media_state
-            .lock()
-            .ok()
-            .and_then(|g| g.track.as_ref().map(|t| t.cache_key()))
-            .as_deref()
-            == Some(key)
+        && media_state.lock().ok().is_some_and(|g| {
+            g.enrich_gen == gen_id
+                && g.track.as_ref().map(|t| t.cache_key()).as_deref() == Some(key)
+        })
 }
 
 struct PublishPayload<'a> {
@@ -257,6 +265,8 @@ struct PublishPayload<'a> {
     tr_lang: &'a str,
     source: &'a str,
     lyrics_dur: f64,
+    save_cache: bool,
+    gen_id: u64,
     clear_upgrading: bool,
 }
 
@@ -266,17 +276,19 @@ fn finish_and_publish(
     mut p: PublishPayload<'_>,
 ) {
     let is_final = has_word_timings(&p.lines);
-    let _ = cache_save_meta(
-        cache_dir,
-        &p.track.title,
-        &p.track.artist,
-        p.track.duration_secs,
-        Some(&p.lines),
-        is_final,
-        p.tr_lang,
-        p.source,
-        p.lyrics_dur,
-    );
+    if p.save_cache {
+        let _ = cache_save_meta(
+            cache_dir,
+            &p.track.title,
+            &p.track.artist,
+            p.track.duration_secs,
+            Some(&p.lines),
+            is_final,
+            p.tr_lang,
+            p.source,
+            p.lyrics_dur,
+        );
+    }
     publish_track_sync(cache_dir, p.track, p.source, p.lyrics_dur, &p.lines);
     if p.cfg.romaji.enabled {
         let romaji = default_romaji_provider();
@@ -288,11 +300,13 @@ fn finish_and_publish(
         );
     }
     if let Ok(mut guard) = media_state.lock() {
-        if guard.track.as_ref().map(|t| t.cache_key()).as_deref() == Some(p.key) {
+        if guard.enrich_gen == p.gen_id
+            && guard.track.as_ref().map(|t| t.cache_key()).as_deref() == Some(p.key)
+        {
             guard.lines = p.lines;
             guard.track_revision += 1;
         }
-        if p.clear_upgrading {
+        if p.clear_upgrading && guard.enrich_gen == p.gen_id {
             guard.upgrading = false;
         }
     }
@@ -439,12 +453,16 @@ pub(crate) fn spawn_background_enrich(
     if !job.want_upgrade && !job.want_translation {
         return;
     }
-    if job.want_upgrade
-        && let Ok(mut guard) = media_state.lock()
-    {
-        guard.upgrading = true;
-    }
-    let _ = thread::Builder::new()
+    let my_gen = {
+        let Ok(mut guard) = media_state.lock() else {
+            return;
+        };
+        guard.enrich_gen = guard.enrich_gen.wrapping_add(1);
+        guard.upgrading = job.want_upgrade;
+        guard.enrich_gen
+    };
+    let media_state_err = Arc::clone(&media_state);
+    let spawn_res = thread::Builder::new()
         .name("kr-enrich".to_owned())
         .spawn(move || {
             let client = LyricsClient::new();
@@ -452,6 +470,10 @@ pub(crate) fn spawn_background_enrich(
             let mut active_source = job.source.clone();
             let mut active_dur = job.lyrics_duration;
             let had_lines = !active_lines.is_empty();
+            let had_cached_tr = active_lines
+                .iter()
+                .any(|l| !l.translation.trim().is_empty());
+            let mut need_translation = job.want_translation;
 
             if job.want_upgrade {
                 let outcome = client.fetch_liriqo(
@@ -460,8 +482,10 @@ pub(crate) fn spawn_background_enrich(
                     job.track.duration_secs,
                     had_lines,
                 );
-                if !is_still_active(&media_state, &running, &job.key) {
-                    if let Ok(mut guard) = media_state.lock() {
+                if !is_still_active(&media_state, &running, &job.key, my_gen) {
+                    if let Ok(mut guard) = media_state.lock()
+                        && guard.enrich_gen == my_gen
+                    {
                         guard.upgrading = false;
                     }
                     return;
@@ -472,7 +496,10 @@ pub(crate) fn spawn_background_enrich(
                     active_lines = better;
                     active_source = outcome.source.unwrap_or_else(|| "LiriQo".to_owned());
                     active_dur = outcome.duration_secs.unwrap_or(0.0);
-                    // Publish word-synced lines immediately before waiting on translation.
+                    if job.cfg.translation.enabled && had_cached_tr {
+                        need_translation = true;
+                    }
+                    // Publish word-synced lines immediately without wiping translated disk cache.
                     finish_and_publish(
                         &media_state,
                         &cache_dir,
@@ -484,13 +511,15 @@ pub(crate) fn spawn_background_enrich(
                             tr_lang: "",
                             source: &active_source,
                             lyrics_dur: active_dur,
+                            save_cache: !need_translation,
+                            gen_id: my_gen,
                             clear_upgrading: false,
                         },
                     );
                 }
             }
 
-            if job.want_translation && is_still_active(&media_state, &running, &job.key) {
+            if need_translation && is_still_active(&media_state, &running, &job.key, my_gen) {
                 run_bg_translation(
                     &media_state,
                     &running,
@@ -498,14 +527,21 @@ pub(crate) fn spawn_background_enrich(
                     &cache_dir,
                     &job,
                     active_lines,
-                    (&active_source, active_dur),
+                    (&active_source, active_dur, my_gen),
                 );
             }
 
             if job.want_upgrade
                 && let Ok(mut guard) = media_state.lock()
+                && guard.enrich_gen == my_gen
             {
                 guard.upgrading = false;
             }
         });
+    if spawn_res.is_err()
+        && let Ok(mut guard) = media_state_err.lock()
+        && guard.enrich_gen == my_gen
+    {
+        guard.upgrading = false;
+    }
 }
