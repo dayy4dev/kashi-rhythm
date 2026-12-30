@@ -50,6 +50,26 @@ pub(super) struct ScreensaverCache {
     vinyl: VinylCache,
 }
 
+impl ScreensaverCache {
+    pub(super) fn clear_text_caches(&mut self) {
+        self.clock_key.0.clear();
+        self.clock_img = None;
+        self.track_key.0.clear();
+        self.track_img = None;
+        self.title_key = None;
+        self.title_text_img = None;
+        self.vinyl.clear_text();
+    }
+
+    pub(super) fn clear_vinyl(&mut self) {
+        self.vinyl.clear();
+    }
+
+    pub(super) fn clear_all(&mut self) {
+        *self = Self::default();
+    }
+}
+
 impl SoftwareRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn render_screensaver_frame(
@@ -69,6 +89,19 @@ impl SoftwareRenderer {
     ) -> (u32, u32, &[u8]) {
         let w = self.screen_w.max(1);
         let h = self.screen_h.max(1);
+        self.ensure_text_fonts(track_title);
+        self.ensure_text_fonts(track_artist);
+        if let Some(ref cur) = stage.cur
+            && let Some(line) = lines.get(cur.idx)
+        {
+            self.ensure_text_fonts(&line.text);
+            if !line.translation.is_empty() {
+                self.ensure_text_fonts(&line.translation);
+            }
+        }
+        if cfg.screensaver.bg_mode != ScreensaverBgMode::Vinyl {
+            self.ss_cache.clear_vinyl();
+        }
         let pulse = if cfg.screensaver.beat_pulse {
             beat_energy.clamp(0.0, 1.0)
         } else {

@@ -13,7 +13,7 @@ use tiny_skia::{Mask, Pixmap};
 
 use crate::colors::NEUTRAL_PALETTE;
 use crate::cover::{ART_SIZE, DecodedCover, FROST_SIZE};
-use crate::fonts::create_font_system;
+use crate::fonts::{create_font_system, ensure_script_fonts};
 use crate::stage_render::{StageRenderInput, StageRenderer};
 use crate::{FrameInput, LayerFrame, NotchInput};
 
@@ -121,6 +121,7 @@ pub struct SoftwareRenderer {
     notch_elapsed_buf: Option<Buffer>,
     notch_total_buf: Option<Buffer>,
     ss_cache: screensaver::ScreensaverCache,
+    loaded_script_bits: u8,
     frame_count: u64,
 }
 
@@ -152,6 +153,7 @@ impl SoftwareRenderer {
             notch_elapsed_buf: None,
             notch_total_buf: None,
             ss_cache: screensaver::ScreensaverCache::default(),
+            loaded_script_bits: 0,
             frame_count: 0,
         }
     }
@@ -180,6 +182,16 @@ impl SoftwareRenderer {
         self.palette
     }
 
+    pub(super) fn ensure_text_fonts(&mut self, text: &str) {
+        if ensure_script_fonts(&mut self.font_system, text, &mut self.loaded_script_bits) {
+            self.stage_renderer.clear_cache();
+            self.cached_lyrics_key = None;
+            self.cached_lyrics_base = None;
+            self.clear_notch_cache();
+            self.ss_cache.clear_text_caches();
+        }
+    }
+
     pub fn measure_block(
         &mut self,
         cfg: &Config,
@@ -187,6 +199,13 @@ impl SoftwareRenderer {
         line: &Line,
         maxw: f32,
     ) -> (f32, f32) {
+        self.ensure_text_fonts(&line.text);
+        if !line.romaji.is_empty() {
+            self.ensure_text_fonts(&line.romaji);
+        }
+        if !line.translation.is_empty() {
+            self.ensure_text_fonts(&line.translation);
+        }
         StageRenderer::measure_block(&mut self.font_system, cfg, scale, line, maxw)
     }
 
@@ -210,6 +229,14 @@ impl SoftwareRenderer {
         self.notch_total_buf = None;
     }
 
+    pub fn clear_screensaver_cache(&mut self) {
+        self.ss_cache.clear_all();
+    }
+
+    pub fn clear_vinyl_cache(&mut self) {
+        self.ss_cache.clear_vinyl();
+    }
+
     pub fn clear_caches_for_hide(&mut self) {
         self.stage_renderer.clear_cache();
         self.swash_cache = SwashCache::new();
@@ -229,6 +256,17 @@ impl SoftwareRenderer {
         overlay_alpha: f32,
         card_rect: Option<kr_core::stage::RectF>,
     ) -> Option<LayerFrame> {
+        if let Some(ref cur) = stage.cur
+            && let Some(line) = lines.get(cur.idx)
+        {
+            self.ensure_text_fonts(&line.text);
+            if !line.adlib.is_empty() {
+                self.ensure_text_fonts(&line.adlib);
+            }
+            if !line.translation.is_empty() {
+                self.ensure_text_fonts(&line.translation);
+            }
+        }
         let mut s_input = StageRenderInput {
             screen_w: self.screen_w,
             screen_h: self.screen_h,

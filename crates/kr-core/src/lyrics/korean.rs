@@ -233,7 +233,7 @@ const MIN_SEGMENT_SYLLABLES: usize = 5;
 mod kodic {
     use std::borrow::Cow;
     use std::path::PathBuf;
-    use std::sync::OnceLock;
+    use std::sync::Mutex;
 
     use lindera::dictionary::load_dictionary_with_options;
     use lindera::mode::Mode;
@@ -241,7 +241,13 @@ mod kodic {
 
     use crate::ipc::default_data_dir;
 
-    static SEGMENTER: OnceLock<Option<Segmenter>> = OnceLock::new();
+    static SEGMENTER: Mutex<Option<Option<Segmenter>>> = Mutex::new(None);
+
+    pub(super) fn evict_dict() {
+        if let Ok(mut slot) = SEGMENTER.lock() {
+            *slot = None;
+        }
+    }
 
     pub(super) fn external_dict_candidates() -> Vec<PathBuf> {
         let mut out = Vec::new();
@@ -259,24 +265,20 @@ mod kodic {
         out
     }
 
-    fn get_segmenter() -> Option<&'static Segmenter> {
-        SEGMENTER
-            .get_or_init(|| {
-                for dir in external_dict_candidates() {
-                    if dir.join("metadata.json").is_file()
-                        && let Some(path_str) = dir.to_str()
-                        && let Ok(dict) = load_dictionary_with_options(path_str, true)
-                    {
-                        return Some(Segmenter::new(Mode::Normal, dict, None));
-                    }
-                }
-                #[cfg(feature = "ko-dic")]
-                if let Ok(dict) = load_dictionary_with_options("embedded://ko-dic", false) {
-                    return Some(Segmenter::new(Mode::Normal, dict, None));
-                }
-                None
-            })
-            .as_ref()
+    fn load_segmenter() -> Option<Segmenter> {
+        for dir in external_dict_candidates() {
+            if dir.join("metadata.json").is_file()
+                && let Some(path_str) = dir.to_str()
+                && let Ok(dict) = load_dictionary_with_options(path_str, true)
+            {
+                return Some(Segmenter::new(Mode::Normal, dict, None));
+            }
+        }
+        #[cfg(feature = "ko-dic")]
+        if let Ok(dict) = load_dictionary_with_options("embedded://ko-dic", false) {
+            return Some(Segmenter::new(Mode::Normal, dict, None));
+        }
+        None
     }
 
     fn should_attach_to_prev(pos: &str) -> bool {
@@ -285,7 +287,8 @@ mod kodic {
     }
 
     pub(super) fn segment_ranges(chunk: &str) -> Option<Vec<(usize, usize)>> {
-        let seg = get_segmenter()?;
+        let mut slot = SEGMENTER.lock().ok()?;
+        let seg = slot.get_or_insert_with(load_segmenter).as_ref()?;
         let mut tokens = seg.segment(Cow::Borrowed(chunk)).ok()?;
         let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(tokens.len());
         for tok in &mut tokens {
@@ -376,6 +379,67 @@ pub fn romanize_korean(text: &str) -> String {
         push_romanized_chunk(&mut out, &text[start..]);
     }
     out.trim().to_owned()
+}
+
+pub fn evict_korean_dict() {
+    #[cfg(feature = "ko-dic-mmap")]
+    kodic::evict_dict();
+}
+
+pub fn korean_spans_and_full(text: &str) -> (Vec<RomajiSpan>, String) {
+    if text.is_empty() || !has_hangul(text) {
+        return (Vec::new(), String::new());
+    }
+    let mut spans = Vec::new();
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut word_start: Option<usize> = None;
+    let flush = |start: usize, chunk: &str, spans: &mut Vec<RomajiSpan>, out: &mut String| {
+        #[cfg(feature = "ko-dic-mmap")]
+        if chunk.chars().count() >= MIN_SEGMENT_SYLLABLES
+            && let Some(ranges) = kodic::segment_ranges(chunk)
+        {
+            for (i, (s, e)) in ranges.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(' ');
+                }
+                let reading = romanize_word(&chunk[s..e]);
+                out.push_str(&reading);
+                if !reading.is_empty() {
+                    spans.push(RomajiSpan {
+                        byte_start: start + s,
+                        byte_end: start + e,
+                        reading,
+                    });
+                }
+            }
+            return;
+        }
+        let reading = romanize_word(chunk);
+        out.push_str(&reading);
+        if !reading.is_empty() {
+            spans.push(RomajiSpan {
+                byte_start: start,
+                byte_end: start + chunk.len(),
+                reading,
+            });
+        }
+    };
+    for (idx, ch) in text.char_indices() {
+        if is_hangul_syllable(ch) {
+            if word_start.is_none() {
+                word_start = Some(idx);
+            }
+        } else {
+            if let Some(start) = word_start.take() {
+                flush(start, &text[start..idx], &mut spans, &mut out);
+            }
+            out.push(ch);
+        }
+    }
+    if let Some(start) = word_start {
+        flush(start, &text[start..], &mut spans, &mut out);
+    }
+    (spans, out.trim().to_owned())
 }
 
 pub fn korean_spans(text: &str) -> Vec<RomajiSpan> {

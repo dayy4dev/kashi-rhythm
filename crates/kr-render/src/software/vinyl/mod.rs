@@ -60,6 +60,17 @@ pub(super) struct VinylCache {
 }
 
 impl VinylCache {
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(super) fn clear_text(&mut self) {
+        self.last_layout_sig = None;
+        self.line_cache.clear();
+        self.romaji_cache = None;
+        self.tr_cache = None;
+    }
+
     pub(super) fn tick(&mut self, now_secs: f64, pos_secs: f64, active_idx: Option<usize>) {
         let dt = self
             .last_now

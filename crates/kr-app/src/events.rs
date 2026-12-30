@@ -113,7 +113,13 @@ pub(crate) fn dispatch_hotkey(
         );
         *needs_redraw = *overlay_visible;
     } else if id == "screensaver" {
-        screensaver.toggle(platform, overlay, cfg);
+        screensaver.toggle(
+            platform,
+            overlay,
+            renderer,
+            (rect.width, rect.height, eff_s / cfg.scale.max(0.1)),
+            cfg,
+        );
         renderer.set_visible(*overlay_visible && !screensaver.open);
         *needs_redraw = true;
     } else if id == "refetch" {
@@ -184,6 +190,7 @@ pub(crate) fn handle_tray_action(
     pos_secs: f64,
     has_track: bool,
     now_secs: f64,
+    restore_size: (u32, u32, f32),
     stage: &mut Stage,
     overlay: &mut dyn OverlayWindow,
     renderer: &mut RenderBackend,
@@ -242,7 +249,7 @@ pub(crate) fn handle_tray_action(
         TrayAction::OpenUpdate => spawn_settings_tab(settings_child, Some(dir), Some("updates")),
         TrayAction::OpenSettings => spawn_settings_tab(settings_child, Some(dir), None),
         TrayAction::ToggleScreensaver => {
-            screensaver.toggle(platform, overlay, cfg);
+            screensaver.toggle(platform, overlay, renderer, restore_size, cfg);
             renderer.set_visible(*overlay_visible && !screensaver.open);
             *needs_redraw = true;
         }

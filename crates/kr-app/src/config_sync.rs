@@ -116,7 +116,6 @@ pub(crate) fn poll_config_and_ipc(
                 || reloaded.sites_other != cfg.sites_other;
             let screen_changed = reloaded.screen != cfg.screen;
             let template_changed = reloaded.edit_template != cfg.edit_template;
-            let notch_disabled = !reloaded.card.enabled && cfg.card.enabled;
             let hotkeys_changed = reloaded.hotkeys != cfg.hotkeys;
             let discord_changed = reloaded.discord != cfg.discord;
             let layout_changed = reloaded.mode != cfg.mode
@@ -166,8 +165,19 @@ pub(crate) fn poll_config_and_ipc(
                 renderer.clear_inactive_template_caches(cfg.edit_template);
                 platform.trim_memory();
             }
-            if notch_disabled {
+            if !cfg.card.enabled {
                 renderer.clear_notch_cache();
+            }
+            if !cfg.romaji.enabled {
+                kr_core::lyrics::romaji::evict_romaji_dicts();
+                platform.trim_memory();
+            } else {
+                if !cfg.romaji.japanese {
+                    kr_core::lyrics::romaji::evict_japanese_dict();
+                }
+                if !cfg.romaji.korean {
+                    kr_core::lyrics::romaji::evict_korean_dict();
+                }
             }
             screensaver.sync_config(cfg);
             if discord_changed {

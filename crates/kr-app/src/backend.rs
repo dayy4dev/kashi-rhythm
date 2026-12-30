@@ -202,6 +202,49 @@ impl RenderBackend {
         self.renderer.clear_notch_cache();
     }
 
+    #[cfg(feature = "software-render")]
+    pub(crate) fn clear_screensaver_cache(&mut self) {
+        self.renderer.clear_screensaver_cache();
+    }
+
+    #[cfg(feature = "software-render")]
+    pub(crate) fn clear_vinyl_cache(&mut self) {
+        self.renderer.clear_vinyl_cache();
+    }
+
+    #[cfg(feature = "software-render")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_screensaver_frame(
+        &mut self,
+        cfg: &Config,
+        lines: &[Line],
+        stage: &mut Stage,
+        now_secs: f64,
+        pos_secs: f64,
+        track_title: &str,
+        track_artist: &str,
+        clock_text: Option<&str>,
+        beat_energy: f32,
+        show_title_bar: bool,
+        is_maximized: bool,
+        hover_button: u8,
+    ) -> (u32, u32, &[u8]) {
+        self.renderer.render_screensaver_frame(
+            cfg,
+            lines,
+            stage,
+            now_secs,
+            pos_secs,
+            track_title,
+            track_artist,
+            clock_text,
+            beat_energy,
+            show_title_bar,
+            is_maximized,
+            hover_button,
+        )
+    }
+
     pub(crate) fn raise_topmost(&mut self) {
         #[cfg(feature = "software-render")]
         {

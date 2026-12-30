@@ -2,7 +2,7 @@
 
 use wana_kana::ConvertJapanese;
 
-use crate::lyrics::korean::{has_hangul, korean_spans, romanize_korean};
+use crate::lyrics::korean::{has_hangul, korean_spans_and_full, romanize_korean};
 use crate::lyrics::model::{Line, RomajiSpan, normalize_text};
 
 const KATAKANA_EXTENDED_DIGRAPHS: &[(&str, &str)] = &[
@@ -130,6 +130,9 @@ fn clean_full_line(parts: &[String]) -> String {
 pub trait RomajiProvider: Send + Sync {
     fn spans(&self, text: &str) -> Vec<RomajiSpan>;
     fn full_line(&self, text: &str) -> String;
+    fn spans_and_full_line(&self, text: &str) -> (Vec<RomajiSpan>, String) {
+        (self.spans(text), self.full_line(text))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -192,7 +195,7 @@ impl RomajiProvider for KanaFallbackProvider {
 mod ipadic {
     use std::borrow::Cow;
     use std::path::PathBuf;
-    use std::sync::OnceLock;
+    use std::sync::Mutex;
 
     use lindera::dictionary::load_dictionary_with_options;
     use lindera::mode::Mode;
@@ -217,7 +220,13 @@ mod ipadic {
         is_particle: bool,
     }
 
-    static SEGMENTER: OnceLock<Option<Segmenter>> = OnceLock::new();
+    static SEGMENTER: Mutex<Option<Option<Segmenter>>> = Mutex::new(None);
+
+    pub(super) fn evict_dict() {
+        if let Ok(mut slot) = SEGMENTER.lock() {
+            *slot = None;
+        }
+    }
 
     pub(super) fn external_dict_candidates() -> Vec<PathBuf> {
         let mut out = Vec::new();
@@ -235,24 +244,20 @@ mod ipadic {
         out
     }
 
-    fn get_segmenter() -> Option<&'static Segmenter> {
-        SEGMENTER
-            .get_or_init(|| {
-                for dir in external_dict_candidates() {
-                    if dir.join("metadata.json").is_file()
-                        && let Some(path_str) = dir.to_str()
-                        && let Ok(dict) = load_dictionary_with_options(path_str, true)
-                    {
-                        return Some(Segmenter::new(Mode::Normal, dict, None));
-                    }
-                }
-                #[cfg(feature = "romaji-ipadic")]
-                if let Ok(dict) = load_dictionary_with_options("embedded://ipadic", false) {
-                    return Some(Segmenter::new(Mode::Normal, dict, None));
-                }
-                None
-            })
-            .as_ref()
+    fn load_segmenter() -> Option<Segmenter> {
+        for dir in external_dict_candidates() {
+            if dir.join("metadata.json").is_file()
+                && let Some(path_str) = dir.to_str()
+                && let Ok(dict) = load_dictionary_with_options(path_str, true)
+            {
+                return Some(Segmenter::new(Mode::Normal, dict, None));
+            }
+        }
+        #[cfg(feature = "romaji-ipadic")]
+        if let Ok(dict) = load_dictionary_with_options("embedded://ipadic", false) {
+            return Some(Segmenter::new(Mode::Normal, dict, None));
+        }
+        None
     }
 
     fn particle_override(surface: &str) -> Option<&'static str> {
@@ -335,12 +340,11 @@ mod ipadic {
         }
     }
 
-    fn tokenize_merged(text: &str) -> Vec<(usize, usize, String, String)> {
-        let Some(segmenter) = get_segmenter() else {
-            return Vec::new();
-        };
+    fn tokenize_merged(text: &str) -> Option<Vec<(usize, usize, String, String)>> {
+        let mut slot = SEGMENTER.lock().ok()?;
+        let segmenter = slot.get_or_insert_with(load_segmenter).as_ref()?;
         let Ok(mut tokens) = segmenter.segment(Cow::Borrowed(text)) else {
-            return Vec::new();
+            return Some(Vec::new());
         };
 
         let mut raw = Vec::with_capacity(tokens.len());
@@ -455,7 +459,49 @@ mod ipadic {
             merged.push((byte_start, byte_end, surface, roma));
             i += 1;
         }
-        merged
+        Some(merged)
+    }
+
+    fn spans_from_tokens(tokens: &[(usize, usize, String, String)]) -> Vec<RomajiSpan> {
+        let mut out = Vec::new();
+        for (start, end, surface, reading) in tokens {
+            let trimmed = surface.trim();
+            if trimmed.is_empty()
+                || !has_japanese(trimmed)
+                || reading.is_empty()
+                || reading.eq_ignore_ascii_case(trimmed)
+            {
+                continue;
+            }
+            let lead = surface.len() - surface.trim_start().len();
+            let trail = surface.len() - surface.trim_end().len();
+            out.push(RomajiSpan {
+                byte_start: start + lead,
+                byte_end: end - trail,
+                reading: reading.clone(),
+            });
+        }
+        out
+    }
+
+    fn full_from_tokens(text: &str, tokens: Vec<(usize, usize, String, String)>) -> String {
+        let parts: Vec<String> = tokens
+            .into_iter()
+            .filter_map(|(_, _, surface, reading)| {
+                let chosen = if reading.is_empty() { surface } else { reading };
+                let trimmed = chosen.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            })
+            .collect();
+        if parts.is_empty() {
+            return String::new();
+        }
+        let joined = clean_full_line(&parts);
+        if joined.is_empty() || joined.eq_ignore_ascii_case(&normalize_text(text)) {
+            String::new()
+        } else {
+            joined
+        }
     }
 
     #[derive(Debug, Default)]
@@ -466,55 +512,33 @@ mod ipadic {
             if text.is_empty() || !has_japanese(text) {
                 return Vec::new();
             }
-            if get_segmenter().is_none() {
-                return KanaFallbackProvider.spans(text);
+            match tokenize_merged(text) {
+                Some(tokens) => spans_from_tokens(&tokens),
+                None => KanaFallbackProvider.spans(text),
             }
-            let tokens = tokenize_merged(text);
-            let mut out = Vec::new();
-            for (start, end, surface, reading) in tokens {
-                let trimmed = surface.trim();
-                if trimmed.is_empty()
-                    || !has_japanese(trimmed)
-                    || reading.is_empty()
-                    || reading.eq_ignore_ascii_case(trimmed)
-                {
-                    continue;
-                }
-                let lead = surface.len() - surface.trim_start().len();
-                let trail = surface.len() - surface.trim_end().len();
-                out.push(RomajiSpan {
-                    byte_start: start + lead,
-                    byte_end: end - trail,
-                    reading,
-                });
-            }
-            out
         }
 
         fn full_line(&self, text: &str) -> String {
             if text.is_empty() || !has_japanese(text) {
                 return String::new();
             }
-            if get_segmenter().is_none() {
-                return KanaFallbackProvider.full_line(text);
+            match tokenize_merged(text) {
+                Some(tokens) => full_from_tokens(text, tokens),
+                None => KanaFallbackProvider.full_line(text),
             }
-            let tokens = tokenize_merged(text);
-            let parts: Vec<String> = tokens
-                .into_iter()
-                .filter_map(|(_, _, surface, reading)| {
-                    let chosen = if reading.is_empty() { surface } else { reading };
-                    let trimmed = chosen.trim();
-                    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-                })
-                .collect();
-            if parts.is_empty() {
-                return String::new();
+        }
+
+        fn spans_and_full_line(&self, text: &str) -> (Vec<RomajiSpan>, String) {
+            if text.is_empty() || !has_japanese(text) {
+                return (Vec::new(), String::new());
             }
-            let joined = clean_full_line(&parts);
-            if joined.is_empty() || joined.eq_ignore_ascii_case(&normalize_text(text)) {
-                String::new()
-            } else {
-                joined
+            match tokenize_merged(text) {
+                Some(tokens) => {
+                    let spans = spans_from_tokens(&tokens);
+                    let full = full_from_tokens(text, tokens);
+                    (spans, full)
+                }
+                None => KanaFallbackProvider.spans_and_full_line(text),
             }
         }
     }
@@ -564,6 +588,20 @@ pub fn fill_romaji(lines: &mut [Line], provider: &dyn RomajiProvider) -> usize {
     fill_romaji_scripts(lines, provider, true, true)
 }
 
+pub fn evict_japanese_dict() {
+    #[cfg(feature = "romaji-ipadic-mmap")]
+    ipadic::evict_dict();
+}
+
+pub fn evict_korean_dict() {
+    crate::lyrics::korean::evict_korean_dict();
+}
+
+pub fn evict_romaji_dicts() {
+    evict_japanese_dict();
+    evict_korean_dict();
+}
+
 pub fn fill_romaji_scripts(
     lines: &mut [Line],
     provider: &dyn RomajiProvider,
@@ -580,20 +618,31 @@ pub fn fill_romaji_scripts(
             let has_kr = korean && has_hangul(&line.text);
             let has_jp = japanese && has_japanese(&line.text);
             if has_kr || has_jp {
-                if line.romaji_spans.is_empty() {
-                    if has_jp && has_kr {
-                        let mut merged = provider.spans(&line.text);
-                        merged.extend(korean_spans(&line.text));
-                        merged.sort_by_key(|sp| sp.byte_start);
-                        line.romaji_spans = merged;
+                let need_spans = line.romaji_spans.is_empty();
+                let need_full = line.romaji.is_empty();
+                if need_spans || need_full {
+                    let (spans, full) = if has_jp && has_kr {
+                        let (mut jp_spans, jp_full) = provider.spans_and_full_line(&line.text);
+                        let (kr_spans, _) = korean_spans_and_full(&line.text);
+                        jp_spans.extend(kr_spans);
+                        jp_spans.sort_by_key(|sp| sp.byte_start);
+                        let full = if need_full {
+                            romanize_korean(&jp_full)
+                        } else {
+                            String::new()
+                        };
+                        (jp_spans, full)
                     } else if has_kr {
-                        line.romaji_spans = korean_spans(&line.text);
+                        korean_spans_and_full(&line.text)
                     } else {
-                        line.romaji_spans = provider.spans(&line.text);
+                        provider.spans_and_full_line(&line.text)
+                    };
+                    if need_spans {
+                        line.romaji_spans = spans;
                     }
-                }
-                if line.romaji.is_empty() {
-                    line.romaji = romanize_text(&line.text, provider, japanese, korean);
+                    if need_full {
+                        line.romaji = full;
+                    }
                 }
                 filled |= !line.romaji_spans.is_empty() || !line.romaji.is_empty();
             }

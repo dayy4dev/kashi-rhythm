@@ -362,8 +362,6 @@ fn main() {
                         .as_deref()
                         .and_then(kr_render::cover::DecodedCover::decode)
                         .map(Arc::new);
-                    renderer.set_decoded_cover(decoded.clone(), cfg.card.blur_radius);
-                    screensaver.set_decoded_cover(decoded.clone(), cfg.card.blur_radius);
                     if let Some(ref d) = decoded {
                         let (cw, ch, rgba) = d.thumbnail_64();
                         let (acc, btn, deep) =
@@ -375,11 +373,11 @@ fn main() {
                         overlay.set_tray_cover(None);
                         overlay.set_tray_accent(acc, btn, deep);
                     }
+                    renderer.set_decoded_cover(decoded, cfg.card.blur_radius);
                 }
                 #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
                 {
                     renderer.set_cover(raw_cover.as_deref(), cfg.card.blur_radius);
-                    screensaver.set_cover(raw_cover.as_deref(), cfg.card.blur_radius);
                     if let Some((cw, ch, rgba, primary)) = raw_cover
                         .as_deref()
                         .and_then(|bytes| kr_render::cover::decode_cover_thumb(bytes, 64))
@@ -666,8 +664,7 @@ fn main() {
             {
                 last_idle_check_secs = now_secs;
                 if platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60 {
-                    screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
-                    renderer.set_visible(false);
+                    screensaver.open(platform.as_ref(), overlay.as_mut(), &mut renderer, &cfg);
                 }
             }
             if screensaver.open && (redraw_lyrics || redraw_notch || playing) {
@@ -681,6 +678,7 @@ fn main() {
                     .map_or(("", ""), |t| (t.title.as_str(), t.artist.as_str()));
                 screensaver.render_if_open(
                     platform.as_ref(),
+                    &mut renderer,
                     &cfg,
                     &local_lines,
                     now_secs,
@@ -932,6 +930,7 @@ fn main() {
                         pos_secs,
                         track_opt.is_some(),
                         started.elapsed().as_secs_f64(),
+                        (cur_width, cur_height, cur_scale),
                         &mut stage,
                         overlay.as_mut(),
                         &mut renderer,
@@ -948,7 +947,14 @@ fn main() {
                 }
                 PlatformEvent::Screensaver(action) => {
                     let was_open = screensaver.open;
-                    if screensaver.handle_action(action, overlay.as_mut(), &mut cfg, &cfg_path) {
+                    if screensaver.handle_action(
+                        action,
+                        overlay.as_mut(),
+                        &mut renderer,
+                        (cur_width, cur_height, cur_scale),
+                        &mut cfg,
+                        &cfg_path,
+                    ) {
                         needs_redraw = true;
                     }
                     if screensaver.open != was_open {
