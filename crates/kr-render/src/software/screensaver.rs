@@ -40,7 +40,7 @@ pub(super) struct ScreensaverCache {
     bg_base: Vec<u8>,
     frame_buf: Vec<u8>,
     clock_key: (String, u32),
-    clock_img: Option<(u32, u32, Vec<u8>)>,
+    clock_img: Option<(u32, u32, u32, Vec<u8>)>,
     track_key: (String, String, u32, u32),
     track_img: Option<(u32, u32, Vec<u8>)>,
     title_key: Option<TitleBarCacheKey>,
@@ -286,9 +286,14 @@ impl SoftwareRenderer {
                     None,
                 );
                 buf.shape_until_scroll(&mut self.font_system, false);
-                let tw = (220.0 * scale).ceil() as u32;
+                let cw = buf
+                    .layout_runs()
+                    .map(|run| run.line_w)
+                    .fold(0.0_f32, f32::max)
+                    .ceil() as u32;
+                let tw = cw.max(1).min((220.0 * scale).ceil() as u32);
                 let th = (px * 1.8).ceil() as u32;
-                self.ss_cache.clock_img = Some(rasterize_text_bgra(
+                let (iw, ih, img) = rasterize_text_bgra(
                     &mut self.font_system,
                     &mut self.swash_cache,
                     &buf,
@@ -296,11 +301,12 @@ impl SoftwareRenderer {
                     th,
                     [255, 255, 255],
                     0.78,
-                ));
+                );
+                self.ss_cache.clock_img = Some((cw.min(tw), iw, ih, img));
                 self.ss_cache.clock_key = (clock.to_owned(), scale_x100);
             }
-            if let Some((tw, th, ref img)) = self.ss_cache.clock_img {
-                let x = (w as i32) - (116.0 * scale).round() as i32 + drift_x;
+            if let Some((cw, tw, th, ref img)) = self.ss_cache.clock_img {
+                let x = (w as i32) - cw as i32 - (32.0 * scale).round() as i32 + drift_x;
                 let y_base = if show_title_bar { 50.0 } else { 28.0 };
                 let y = (y_base * scale).round() as i32 + drift_y;
                 blend_premul_bgra(&mut bgra, w, h, img, tw, th, x, y, 255);

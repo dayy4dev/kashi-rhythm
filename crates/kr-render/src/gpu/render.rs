@@ -1,5 +1,5 @@
 use glyphon::{Attrs, Color, Family, Metrics, Resolution, Shaping, TextArea, TextBounds, Weight};
-use kr_core::config::Position;
+use kr_core::config::{ColorMode, Position};
 
 use super::{WgpuRenderer, fmt_time};
 use crate::{FrameInput, Renderer};
@@ -120,6 +120,11 @@ impl Renderer for WgpuRenderer {
                 .round() as u8;
             let ruby_color = Color::rgba(ruby_col.r, ruby_col.g, ruby_col.b, ruby_alpha);
 
+            let main_rgb = if cfg.color == ColorMode::Custom {
+                cfg.text_color
+            } else {
+                kr_core::config::RgbColor::WHITE
+            };
             // Main lyric line alone enters main_mask so glow/outline never bleed onto ruby or translation.
             let main_areas = vec![TextArea {
                 buffer: &self.main_buffer,
@@ -127,7 +132,7 @@ impl Renderer for WgpuRenderer {
                 top,
                 scale: 1.0,
                 bounds,
-                default_color: Color::rgba(255, 255, 255, 255),
+                default_color: Color::rgba(main_rgb.r, main_rgb.g, main_rgb.b, 255),
                 custom_glyphs: &[],
             }];
             let mut sub_shadow_areas = Vec::new();
@@ -247,7 +252,15 @@ impl Renderer for WgpuRenderer {
                     .map_err(|err| format!("glyphon sub render failed: {err:?}"))?;
             }
 
-            let glow_rgb = self.notch.accent_rgb();
+            let glow_rgb = if cfg.color == ColorMode::Custom {
+                [
+                    cfg.text_color.r as f32 / 255.0,
+                    cfg.text_color.g as f32 / 255.0,
+                    cfg.text_color.b as f32 / 255.0,
+                ]
+            } else {
+                self.notch.accent_rgb()
+            };
             self.text_fx.encode_composite(
                 &self.queue,
                 &mut encoder,
@@ -291,15 +304,13 @@ impl Renderer for WgpuRenderer {
                     .render(&self.atlas, &self.viewport, &mut direct_pass)
                     .map_err(|err| format!("glyphon direct sub render failed: {err:?}"))?;
             }
-
-            self.atlas.trim();
         }
 
         if let Some(ref notch_in) = input.notch
             && input.config.card.enabled
         {
             let cfg = input.config;
-            let s = cfg.scale * self.scale_factor;
+            let s = cfg.card.scale * self.scale_factor;
             let s_key = (s * 100.0).round() as u32;
             let layout = self.notch.encode(
                 &self.queue,
@@ -487,10 +498,10 @@ impl Renderer for WgpuRenderer {
                 self.notch_text_renderer
                     .render(&self.atlas, &self.viewport, &mut notch_pass)
                     .map_err(|err| format!("glyphon notch render failed: {err:?}"))?;
-                self.atlas.trim();
             }
         }
 
+        self.atlas.trim();
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(output);
         self.frame_count += 1;

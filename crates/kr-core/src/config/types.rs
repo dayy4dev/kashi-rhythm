@@ -31,7 +31,7 @@ pub fn source_label(app_id: &str) -> String {
         ("brave", "Brave"),
         ("opera", "Opera"),
         ("vivaldi", "Vivaldi"),
-        ("arc", "Arc"),
+        ("thebrowsercompany", "Arc"),
         ("music", "Music"),
         ("vlc", "VLC"),
         ("foobar", "foobar2000"),
@@ -42,6 +42,13 @@ pub fn source_label(app_id: &str) -> String {
         if lower.contains(needle) {
             return label.to_owned();
         }
+    }
+    if lower == "arc"
+        || lower == "arc.exe"
+        || lower.ends_with("\\arc.exe")
+        || lower.ends_with("/arc.exe")
+    {
+        return "Arc".to_owned();
     }
     let trimmed = app_id.split('!').next().unwrap_or(app_id);
     let base = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);

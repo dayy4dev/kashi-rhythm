@@ -401,13 +401,16 @@ impl SoftwareRenderer {
                         );
                     }
                     if let Some(ref ab) = self.notch_artist_buf {
-                        stamp_buffer_single_line_clipped(
+                        let artist_w = ab.layout_runs().map(|r| r.line_w).fold(0.0_f32, f32::max);
+                        let fade_w = if artist_w > text_w { 28.0 * s } else { 0.0 };
+                        stamp_buffer_single_line_clipped_fade(
                             &mut self.font_system,
                             &mut self.swash_cache,
                             ab,
                             text_x.round() as i32,
                             (cov_y + 28.0 * s).round() as i32,
                             (text_x + text_w).round() as i32,
+                            fade_w,
                             win_w as usize,
                             win_h as usize,
                             [152, 152, 157],

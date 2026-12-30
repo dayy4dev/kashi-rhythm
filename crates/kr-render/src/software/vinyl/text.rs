@@ -131,7 +131,6 @@ fn box_blur_alpha(alpha: &mut [u8], w: usize, h: usize, r: usize) {
         return;
     }
     let mut tmp = vec![0u8; w * h];
-    let win = (r * 2 + 1) as u32;
     for y in 0..h {
         let row = y * w;
         for x in 0..w {
@@ -141,7 +140,8 @@ fn box_blur_alpha(alpha: &mut [u8], w: usize, h: usize, r: usize) {
             for xx in x0..=x1 {
                 sum += alpha[row + xx] as u32;
             }
-            tmp[row + x] = (sum / win) as u8;
+            let count = (x1 - x0 + 1) as u32;
+            tmp[row + x] = (sum / count) as u8;
         }
     }
     for y in 0..h {
@@ -153,7 +153,8 @@ fn box_blur_alpha(alpha: &mut [u8], w: usize, h: usize, r: usize) {
             for yy in y0..=y1 {
                 sum += tmp[yy * w + x] as u32;
             }
-            alpha[row + x] = (sum / win) as u8;
+            let count = (y1 - y0 + 1) as u32;
+            alpha[row + x] = (sum / count) as u8;
         }
     }
 }

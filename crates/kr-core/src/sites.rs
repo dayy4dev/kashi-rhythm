@@ -106,7 +106,7 @@ pub fn site_of_host(artist: &str) -> Option<&'static str> {
     for (sid, dom) in DOMAINS {
         if host == *dom
             || host.ends_with(&format!(".{dom}"))
-            || (dom.ends_with('.') && host.contains(dom))
+            || (dom.ends_with('.') && (host.starts_with(dom) || host.contains(&format!(".{dom}"))))
         {
             return Some(sid);
         }
@@ -275,6 +275,7 @@ mod tests {
         assert_eq!(site_of_host("music.youtube.com"), Some("ytmusic"));
         assert_eq!(site_of_host("open.spotify.com"), Some("spotify"));
         assert_eq!(site_of_host("music.amazon.fr"), Some("amazon"));
+        assert_eq!(site_of_host("evilmusic.amazon.com"), Some(OTHER));
         assert_eq!(site_of_host("example.org"), Some(OTHER));
         assert_eq!(site_of_host("Ado"), None);
     }

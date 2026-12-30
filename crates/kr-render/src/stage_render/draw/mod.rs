@@ -166,7 +166,7 @@ impl StageRenderer {
         } else {
             glow_color(effective_palette[0], white_mode)
         };
-        let base_glow = if white_mode || custom_mode {
+        let base_glow = if white_mode {
             0.85
         } else if is_drop {
             1.28
@@ -264,16 +264,6 @@ impl StageRenderer {
                     x0,
                     row.row_w.max(1.0),
                 ));
-
-                let mut karaoke_fill_x: Option<f32> = None;
-                if is_current && cfg.style == AnimationStyle::Karaoke && timed {
-                    for w in &row.words {
-                        let wf = word_fill(line, w.cstart, w.text.chars().count(), pos_secs);
-                        if wf > 0.0 {
-                            karaoke_fill_x = Some(x0 + w.x + w.w * wf);
-                        }
-                    }
-                }
 
                 for w in &row.words {
                     let wx = x0 + w.x;
@@ -530,7 +520,7 @@ impl StageRenderer {
                                             eff_alpha,
                                         );
                                     } else {
-                                        let fill_x = karaoke_fill_x.unwrap_or(wx + w.w * wf);
+                                        let fill_x = wx + w.w * wf;
                                         let local_cut =
                                             (fill_x - wx) * lit_sp.raster_scale + lit_sp.pad;
                                         let feather =

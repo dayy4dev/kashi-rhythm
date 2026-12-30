@@ -551,4 +551,12 @@ mod tests {
         let clean_json = clean.to_json_pretty().expect("serialize");
         assert!(!clean_json.contains("translation_llm_api_key"));
     }
+
+    #[test]
+    fn source_label_avoids_arc_false_positives() {
+        assert_eq!(source_label("StarCraft II.exe"), "StarCraft II");
+        assert_eq!(source_label("archive_player.exe"), "archive_player");
+        assert_eq!(source_label("Arc.exe"), "Arc");
+        assert_eq!(source_label("TheBrowserCompany.Arc_abc!App"), "Arc");
+    }
 }
