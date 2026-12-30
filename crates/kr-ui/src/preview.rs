@@ -10,6 +10,7 @@ use kr_render::{NotchInput, SoftwareRenderer};
 pub(crate) struct LiveNotchPreview {
     renderer: SoftwareRenderer,
     last_cover_rev: u64,
+    last_blur_radius: i32,
     tex: Option<TextureHandle>,
     started: Instant,
 }
@@ -19,6 +20,7 @@ impl LiveNotchPreview {
         Self {
             renderer: SoftwareRenderer::new(620, 200, 1.0),
             last_cover_rev: u64::MAX,
+            last_blur_radius: i32::MIN,
             tex: None,
             started: Instant::now(),
         }
@@ -37,8 +39,9 @@ impl LiveNotchPreview {
         duration_secs: f64,
         playing: bool,
     ) -> Option<(TextureHandle, egui::Vec2)> {
-        if cover_rev != self.last_cover_rev {
+        if cover_rev != self.last_cover_rev || cfg.card.blur_radius != self.last_blur_radius {
             self.last_cover_rev = cover_rev;
+            self.last_blur_radius = cfg.card.blur_radius;
             self.renderer.set_cover(cover_bytes, cfg.card.blur_radius);
         }
         // Render using the independent notch scale so slider changes update live.

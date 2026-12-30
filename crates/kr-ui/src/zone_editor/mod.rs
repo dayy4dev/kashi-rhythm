@@ -390,6 +390,12 @@ impl ZoneEditorState {
             }
             if ghost_button_sm(ui, "Reload").clicked() {
                 self.profiles = ProfileStore::load_or_create(profiles_path);
+                if self.selected_key != "jeu_inconnu"
+                    && self.selected_key != "bureau"
+                    && !self.profiles.jeux.contains_key(&self.selected_key)
+                {
+                    self.selected_key = "jeu_inconnu".to_owned();
+                }
                 self.bg_loaded_mtime = None;
                 self.selected_zone = None;
                 self.undo_stack.clear();
@@ -605,10 +611,12 @@ impl ZoneEditorState {
                         .changed();
                 });
                 if changed {
-                    z.x = round3((x_pct / 100.0).clamp(0.0, 1.0));
-                    z.y = round3((y_pct / 100.0).clamp(0.0, 1.0));
-                    z.l = round3((w_pct / 100.0).clamp(MIN_ZONE_SIZE, 1.0));
-                    z.h = round3((h_pct / 100.0).clamp(MIN_ZONE_SIZE, 1.0));
+                    let nl = round3((w_pct / 100.0).clamp(MIN_ZONE_SIZE, 1.0));
+                    let nh = round3((h_pct / 100.0).clamp(MIN_ZONE_SIZE, 1.0));
+                    z.l = nl;
+                    z.h = nh;
+                    z.x = round3((x_pct / 100.0).clamp(0.0, (1.0 - nl).max(0.0)));
+                    z.y = round3((y_pct / 100.0).clamp(0.0, (1.0 - nh).max(0.0)));
                     need_save = true;
                 }
             }

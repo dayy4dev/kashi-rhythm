@@ -327,11 +327,11 @@ impl HeldStyle {
         match code {
             "float" => Self::Float,
             "glow" => Self::Glow,
-            "stretch" => Self::Stretch,
+            "kinetic" => Self::Kinetic,
             "shimmer" => Self::Shimmer,
             "wave" => Self::Wave,
             "off" => Self::Off,
-            _ => Self::Kinetic,
+            _ => Self::default(),
         }
     }
 }
@@ -359,11 +359,11 @@ impl InterludeStyle {
 
     pub fn from_code(code: &str) -> Self {
         match code {
+            "dots" => Self::Dots,
             "ring" | "countdown_ring" => Self::CountdownRing,
             "waveform" => Self::Waveform,
-            "spectrum" => Self::Spectrum,
             "spark" => Self::Spark,
-            _ => Self::Dots,
+            _ => Self::default(),
         }
     }
 }
@@ -387,9 +387,9 @@ impl TitleDropMode {
 
     pub fn from_code(code: &str) -> Self {
         match code {
+            "always" => Self::Always,
             "desktop" => Self::Desktop,
-            "never" => Self::Never,
-            _ => Self::Always,
+            _ => Self::default(),
         }
     }
 }
@@ -754,10 +754,10 @@ impl ScreensaverBgMode {
 
     pub fn from_code(s: &str) -> Self {
         match s {
+            "solid" => Self::Solid,
             "gradient" => Self::Gradient,
             "cover" => Self::Cover,
-            "vinyl" => Self::Vinyl,
-            _ => Self::Solid,
+            _ => Self::default(),
         }
     }
 }

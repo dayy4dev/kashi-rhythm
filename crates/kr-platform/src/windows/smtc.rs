@@ -188,6 +188,10 @@ impl MediaSession for SmtcMediaSession {
 
         if position_secs <= 0.0 {
             position_secs = self.own_clock(&app_id, &title, &raw_artist, playing);
+        } else {
+            self.clock_key = None;
+            self.clock_pos_secs = 0.0;
+            self.clock_at = None;
         }
 
         Some(NowPlaying {

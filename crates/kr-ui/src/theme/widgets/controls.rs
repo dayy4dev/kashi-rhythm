@@ -335,6 +335,7 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
     pill_h: f32,
 ) -> bool {
     let mut changed = false;
+    let enabled = ui.is_enabled();
     let tray = mix_color(surface_elevated(), field_bg(), 0.35);
     egui::Frame::new()
         .fill(tray)
@@ -346,7 +347,9 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
                 ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
                 for &(value, label) in options {
                     let active = *current == value;
-                    let fg = if active {
+                    let fg = if !enabled {
+                        text_muted()
+                    } else if active {
                         text_primary()
                     } else {
                         text_secondary()
@@ -359,7 +362,12 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
                     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, fg);
                     let desired = Vec2::new(galley.size().x + pad_x, pill_h);
                     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-                    if active {
+                    let key_activate = enabled
+                        && resp.has_focus()
+                        && ui.input(|i| {
+                            i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)
+                        });
+                    if active && enabled {
                         let (top, bot, border) = active_tint_gradient();
                         paint_rounded_vgrad(ui.painter(), rect, INNER_RADIUS, top, bot);
                         ui.painter().rect_stroke(
@@ -368,7 +376,10 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
                             Stroke::new(1.0, border),
                             egui::StrokeKind::Inside,
                         );
-                    } else if resp.hovered() {
+                    } else if active {
+                        ui.painter()
+                            .rect_filled(rect, INNER_RADIUS, surface_strong());
+                    } else if enabled && resp.hovered() {
                         ui.painter().rect_filled(rect, INNER_RADIUS, nav_hover());
                     }
                     let text_pos = Pos2::new(
@@ -376,7 +387,7 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
                         rect.center().y - galley.size().y * 0.5,
                     );
                     ui.painter().galley(text_pos, galley, fg);
-                    if show_focus_ring(&resp) {
+                    if enabled && show_focus_ring(&resp) {
                         ui.painter().rect_stroke(
                             rect,
                             INNER_RADIUS,
@@ -384,8 +395,8 @@ fn segmented_bar_inner<T: Copy + PartialEq>(
                             egui::StrokeKind::Inside,
                         );
                     }
-                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if resp.clicked() && !active {
+                    let resp = resp.on_hover_cursor(button_cursor(enabled));
+                    if enabled && (resp.clicked() || key_activate) && !active {
                         *current = value;
                         changed = true;
                     }

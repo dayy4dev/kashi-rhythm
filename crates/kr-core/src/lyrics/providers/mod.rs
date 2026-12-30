@@ -405,7 +405,9 @@ impl LyricsClient {
             }
         }
 
-        let tidied = lines.map(|l| tidy(l, title, artist));
+        let tidied = lines
+            .map(|l| tidy(l, title, artist))
+            .filter(|l| !l.is_empty());
         let cacheable = !(tidied.is_none() && failed);
         FetchOutcome {
             lines: tidied,

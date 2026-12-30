@@ -292,7 +292,7 @@ pub(super) fn draw(
         screen_w,
     );
     (
-        center,
+        clamped_center,
         (
             settled.0.max(settled.2) - (0.30 * plan.unit).max(6.0),
             settled.1.max(settled.3),

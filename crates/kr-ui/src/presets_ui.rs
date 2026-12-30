@@ -70,17 +70,22 @@ impl SettingsApp {
             .is_some_and(|name| !self.presets.matches_config(name, &self.cfg))
     }
 
-    fn apply_preset(&mut self, name: &str) {
+    fn apply_preset(&mut self, name: &str, ctx: &egui::Context) {
         let Some(mut loaded) = self.presets.get_config(name) else {
             return;
         };
+        let dark_changed = loaded.settings_dark != self.cfg.settings_dark;
         loaded.translation.llm_endpoint = self.cfg.translation.llm_endpoint.clone();
         loaded.translation.llm_mode = self.cfg.translation.llm_mode;
         loaded.translation.llm_model = self.cfg.translation.llm_model.clone();
         loaded.translation.llm_key_rev = self.cfg.translation.llm_key_rev;
         loaded.translation.llm_saved_models = self.cfg.translation.llm_saved_models.clone();
         self.cfg = loaded;
+        self.discord_icon_draft = self.cfg.discord.small_image_url.clone();
         self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
+        if dark_changed {
+            apply_visuals(ctx, self.cfg.settings_dark);
+        }
         self.active_preset = Some(name.to_owned());
         self.save_now();
         self.status = format!("Applied preset \"{name}\"");
@@ -170,7 +175,7 @@ impl SettingsApp {
                                                     target: name.clone(),
                                                 };
                                         } else {
-                                            self.apply_preset(name);
+                                            self.apply_preset(name, ui.ctx());
                                         }
                                     }
                                 }
@@ -219,7 +224,7 @@ impl SettingsApp {
                                 .clicked()
                                 && let Some(active) = self.active_preset.clone()
                             {
-                                self.apply_preset(&active);
+                                self.apply_preset(&active, ui.ctx());
                                 self.status = format!("Reverted to preset \"{active}\"");
                             }
                             if ghost_button_sm(ui, "Rename").clicked()
@@ -290,7 +295,7 @@ impl SettingsApp {
                                 });
                             } else if self.save_preset_as(&trimmed, "Saved") {
                                 if let Some(target) = switch_after {
-                                    self.apply_preset(&target);
+                                    self.apply_preset(&target, ui.ctx());
                                 }
                                 next_dialog = Some(PresetDialog::None);
                             }
@@ -327,7 +332,7 @@ impl SettingsApp {
                         if accent_button(ui, "Overwrite").clicked() {
                             if self.save_preset_as(&name, "Overwrote") {
                                 if let Some(target) = switch_after {
-                                    self.apply_preset(&target);
+                                    self.apply_preset(&target, ui.ctx());
                                 }
                                 next_dialog = Some(PresetDialog::None);
                             }
@@ -446,13 +451,17 @@ impl SettingsApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                         if accent_button(ui, "Save & Switch").clicked() {
-                            if let Some(active) = self.active_preset.clone() {
-                                self.save_preset_as(&active, "Updated");
+                            let saved_ok = if let Some(active) = self.active_preset.clone() {
+                                self.save_preset_as(&active, "Updated")
+                            } else {
+                                true
+                            };
+                            if saved_ok {
+                                self.apply_preset(&target, ui.ctx());
+                                next_dialog = Some(PresetDialog::None);
                             }
-                            self.apply_preset(&target);
-                            next_dialog = Some(PresetDialog::None);
                         } else if ghost_button(ui, "Discard & Switch").clicked() {
-                            self.apply_preset(&target);
+                            self.apply_preset(&target, ui.ctx());
                             next_dialog = Some(PresetDialog::None);
                         } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
@@ -478,7 +487,7 @@ impl SettingsApp {
                                 switch_after: Some(target),
                             });
                         } else if ghost_button(ui, "Discard & Switch").clicked() {
-                            self.apply_preset(&target);
+                            self.apply_preset(&target, ui.ctx());
                             next_dialog = Some(PresetDialog::None);
                         } else if ghost_button(ui, "Cancel").clicked() {
                             next_dialog = Some(PresetDialog::None);
@@ -590,6 +599,8 @@ impl SettingsApp {
                                             restored.translation.llm_key_rev =
                                                 self.cfg.translation.llm_key_rev;
                                             self.cfg = restored;
+                                            self.discord_icon_draft =
+                                                self.cfg.discord.small_image_url.clone();
                                             self.tr_llm_ui
                                                 .sync_from_settings(&self.cfg.translation);
                                             apply_visuals(ui.ctx(), self.cfg.settings_dark);

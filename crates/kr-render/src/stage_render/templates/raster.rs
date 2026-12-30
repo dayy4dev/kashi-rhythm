@@ -256,8 +256,8 @@ pub(super) fn get_or_build_tpl_sprite(
 ) -> TplSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
     let px_q = px.clamp(8.0, 320.0).round() as u32;
-    let out_w = if outline_w >= 0.3 {
-        outline_w.clamp(0.3, 6.0)
+    let out_w = if outline_w >= 0.2 {
+        outline_w.clamp(0.2, 6.0)
     } else {
         0.0
     };

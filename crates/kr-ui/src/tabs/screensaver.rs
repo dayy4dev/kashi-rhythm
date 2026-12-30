@@ -18,8 +18,12 @@ fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) ->
     let gap = 6.0;
     let desired = egui::vec2(galley.size().x + pad_x * 2.0 + swatch + gap, 27.0);
     let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
-    let hovered = resp.hovered();
-    if active {
+    let enabled = ui.is_enabled();
+    let hovered = enabled && resp.hovered();
+    let key_activate = enabled
+        && resp.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+    if active && enabled {
         let (top, bot, border) = active_tint_gradient();
         paint_rounded_vgrad(ui.painter(), rect, CONTROL_RADIUS, top, bot);
         ui.painter().rect_stroke(
@@ -80,7 +84,7 @@ fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) ->
         galley,
         fg,
     );
-    if crate::theme::show_focus_ring(&resp) {
+    if enabled && crate::theme::show_focus_ring(&resp) {
         ui.painter().rect_stroke(
             rect.expand(1.5),
             CONTROL_RADIUS + 1.0,
@@ -88,7 +92,15 @@ fn swatch_chip(ui: &mut egui::Ui, label: &str, color: RgbColor, active: bool) ->
             egui::StrokeKind::Outside,
         );
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    let mut resp = resp.on_hover_cursor(if enabled {
+        egui::CursorIcon::PointingHand
+    } else {
+        egui::CursorIcon::NotAllowed
+    });
+    if key_activate {
+        resp.flags |= egui::response::Flags::CLICKED;
+    }
+    resp
 }
 
 const BG_SWATCHES: [(&str, RgbColor); 4] = [

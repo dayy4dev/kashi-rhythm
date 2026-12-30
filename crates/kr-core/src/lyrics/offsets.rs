@@ -53,7 +53,11 @@ pub fn set_track_offset(
     }
     let mut map = load_track_offsets(data_dir);
     let key = cache_hash(title, artist);
-    let clamped = offset_secs.clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS);
+    let clamped = if offset_secs.is_finite() {
+        offset_secs.clamp(MIN_TRACK_OFFSET_SECS, MAX_TRACK_OFFSET_SECS)
+    } else {
+        0.0
+    };
     if clamped.abs() < ZERO_EPSILON {
         map.remove(&key);
     } else {

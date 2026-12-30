@@ -43,6 +43,9 @@ fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egu
     let pad_x = ui.spacing().button_padding.x;
     let desired = Vec2::new(galley.size().x + pad_x * 2.0, h);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    let key_activate = enabled
+        && resp.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
     let hovered = enabled && resp.hovered();
     let fill = if !enabled {
         surface_elevated()
@@ -69,7 +72,11 @@ fn accent_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) -> egu
     if show_focus_ring(&resp) {
         paint_focus_ring(ui, rect, CONTROL_RADIUS);
     }
-    resp.on_hover_cursor(button_cursor(enabled))
+    let mut resp = resp.on_hover_cursor(button_cursor(enabled));
+    if key_activate {
+        resp.flags |= egui::response::Flags::CLICKED;
+    }
+    resp
 }
 
 pub fn ghost_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
@@ -121,6 +128,9 @@ fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) 
     let pad_x = ui.spacing().button_padding.x;
     let desired = Vec2::new(galley.size().x + pad_x * 2.0, h);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    let key_activate = enabled
+        && resp.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
     let hovered = enabled && resp.hovered();
 
     let (top, bot, border, fg) = if !enabled {
@@ -151,7 +161,11 @@ fn danger_ghost_button_sized(ui: &mut egui::Ui, label: &str, h: f32, size: f32) 
     if show_focus_ring(&resp) {
         paint_focus_ring(ui, rect, CONTROL_RADIUS);
     }
-    resp.on_hover_cursor(button_cursor(enabled))
+    let mut resp = resp.on_hover_cursor(button_cursor(enabled));
+    if key_activate {
+        resp.flags |= egui::response::Flags::CLICKED;
+    }
+    resp
 }
 
 fn chip_painted(
@@ -167,7 +181,10 @@ fn chip_painted(
     } else {
         0.0
     };
-    let fg = if active {
+    let enabled = ui.is_enabled();
+    let fg = if !enabled {
+        text_muted()
+    } else if active {
         if hide_style {
             danger_text()
         } else {
@@ -180,9 +197,12 @@ fn chip_painted(
     let pad_x = 11.0;
     let desired = Vec2::new(galley.size().x + pad_x * 2.0 + icon_w, 27.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-    let hovered = resp.hovered();
+    let hovered = enabled && resp.hovered();
+    let key_activate = enabled
+        && resp.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
 
-    if active {
+    if active && enabled {
         let (top, bot, border) = if hide_style {
             hide_tint_gradient()
         } else {
@@ -237,10 +257,14 @@ fn chip_painted(
     }
     let text_pos = Pos2::new(text_x, rect.center().y - galley.size().y * 0.5);
     ui.painter().galley(text_pos, galley, fg);
-    if show_focus_ring(&resp) {
+    if enabled && show_focus_ring(&resp) {
         paint_focus_ring(ui, rect, CONTROL_RADIUS);
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    let mut resp = resp.on_hover_cursor(button_cursor(enabled));
+    if key_activate {
+        resp.flags |= egui::response::Flags::CLICKED;
+    }
+    resp
 }
 
 pub fn chip_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {

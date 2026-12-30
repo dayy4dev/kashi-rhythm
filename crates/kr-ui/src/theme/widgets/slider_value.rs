@@ -13,6 +13,16 @@ use super::{
 const RESET_CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
 const RESET_BTN_SIZE: Vec2 = Vec2::new(26.0, 26.0);
 
+pub(crate) fn mark_escape_consumed(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("kr_esc_consumed_frame"), frame));
+}
+
+pub(crate) fn escape_consumed_this_frame(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("kr_esc_consumed_frame"))) == Some(frame)
+}
+
 fn parse_numeric_input(raw: &str, allow_off_zero: bool) -> Option<f64> {
     let mut s = raw.trim().replace(',', ".");
     if allow_off_zero && s.eq_ignore_ascii_case("off") {
@@ -71,6 +81,7 @@ pub fn reset_icon_button(
     let confirming = confirm_at.is_some();
     let enabled = ui.is_enabled() && !at_default;
     if confirming && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        mark_escape_consumed(ui.ctx());
         ui.ctx()
             .data_mut(|d| d.remove::<Option<Instant>>(confirm_id));
         return false;
@@ -243,6 +254,7 @@ fn editable_slider_value(
         let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
         let submitted = ui.input(|i| i.key_pressed(egui::Key::Enter)) || resp.lost_focus();
         if cancelled {
+            mark_escape_consumed(ui.ctx());
             editing = false;
         } else if submitted {
             if let Some(parsed) = parse_numeric_input(&buf, allow_off_zero) {

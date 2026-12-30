@@ -112,6 +112,7 @@ impl SettingsApp {
             ConfirmAction::ResetDefaults => {
                 let keep_lang = self.cfg.lang.clone();
                 self.cfg = Config::default();
+                self.discord_icon_draft = self.cfg.discord.small_image_url.clone();
                 self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
                 self.cfg.lang = keep_lang;
                 self.cfg.settings_dark = kr_platform::current_platform()
@@ -189,6 +190,7 @@ impl SettingsApp {
                                 "kr_cache_stats",
                             ));
                         });
+                        self.logs_panel.refresh_logs(&self.data_dir);
                         let _ = kr_core::ipc::send_reload_signal(&self.data_dir);
                         self.status = format!("Cleared {removed} cached track(s)");
                         self.status_error = false;
@@ -239,7 +241,7 @@ impl SettingsApp {
             });
 
         let mut close = false;
-        let mut confirmed = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut confirmed = false;
         egui::Area::new(egui::Id::unique("kr_confirm_dialog"))
             .order(egui::Order::Tooltip)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)

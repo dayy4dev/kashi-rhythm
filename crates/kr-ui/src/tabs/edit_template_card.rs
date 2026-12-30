@@ -107,7 +107,7 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
                 0.0,
                 |v| format!("{v:.1} px"),
             );
-            if cfg.block_outline >= 0.3 {
+            if cfg.block_outline >= 0.2 {
                 card_row_sep(ui);
                 card_row(ui, "Outline color", None, |ui| {
                     changed |= color_row(ui, &mut cfg.block_outline_color);
@@ -282,7 +282,7 @@ pub(crate) fn render_edit_template_card(ui: &mut egui::Ui, cfg: &mut Config) -> 
                 0.0,
                 |v| format!("{v:.1} px"),
             );
-            if cfg.editorial_outline >= 0.3 {
+            if cfg.editorial_outline >= 0.2 {
                 card_row_sep(ui);
                 card_row(ui, "Outline color", None, |ui| {
                     changed |= color_row(ui, &mut cfg.editorial_outline_color);

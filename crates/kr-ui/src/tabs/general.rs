@@ -318,23 +318,23 @@ impl SettingsApp {
                         self.cfg.tilt_strength = (pct / 100.0).clamp(0.0, 2.0);
                         changed = true;
                     }
+                    card_row_sep(ui);
+                    let mut rot_pct = (self.cfg.tilt_rotation * 100.0).round();
+                    if card_slider_row_f32(
+                        ui,
+                        "gen_tilt_rot",
+                        "Tilt rotation",
+                        None,
+                        &mut rot_pct,
+                        0.0..=250.0,
+                        Some(5.0),
+                        100.0,
+                        |v| format!("{v:.0}%"),
+                    ) {
+                        self.cfg.tilt_rotation = (rot_pct / 100.0).clamp(0.0, 2.5);
+                        changed = true;
+                    }
                 });
-                card_row_sep(ui);
-                let mut rot_pct = (self.cfg.tilt_rotation * 100.0).round();
-                if card_slider_row_f32(
-                    ui,
-                    "gen_tilt_rot",
-                    "Tilt rotation",
-                    None,
-                    &mut rot_pct,
-                    0.0..=250.0,
-                    Some(5.0),
-                    100.0,
-                    |v| format!("{v:.0}%"),
-                ) {
-                    self.cfg.tilt_rotation = (rot_pct / 100.0).clamp(0.0, 2.5);
-                    changed = true;
-                }
                 card_row_sep(ui);
                 changed |= card_toggle_row(
                     ui,

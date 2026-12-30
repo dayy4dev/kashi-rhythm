@@ -20,6 +20,7 @@ struct BgCacheKey {
     mode: ScreensaverBgMode,
     bg_rgb: [u8; 3],
     cover_rev: u64,
+    blur_radius: i32,
     p0: [u8; 3],
     p1: [u8; 3],
 }
@@ -83,9 +84,22 @@ impl SoftwareRenderer {
                 cfg.screensaver.bg_color.b,
             ],
             cover_rev: self.cover_rev,
+            blur_radius: cfg.card.blur_radius,
             p0: self.palette[0],
             p1: self.palette[1],
         };
+        if self.decoded_cover.is_some() && self.cached_blur_radius != cfg.card.blur_radius {
+            if let Some(ref decoded) = self.decoded_cover {
+                let frosted = decoded.frosted_rgba(cfg.card.blur_radius);
+                self.frosted_pixmap = crate::software::rgba_to_premul_pixmap(
+                    crate::software::FROST_SIZE,
+                    crate::software::FROST_SIZE,
+                    &frosted,
+                );
+            }
+            self.cached_blur_radius = cfg.card.blur_radius;
+            self.ss_cache.bg_key = None;
+        }
         if self.ss_cache.bg_key.as_ref() != Some(&bg_key) {
             self.ss_cache.bg_base = build_bg_base(
                 w,

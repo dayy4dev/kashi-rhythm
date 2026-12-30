@@ -498,7 +498,7 @@ impl SettingsApp {
                         &mut app.cfg.depth.layers,
                         1..=8,
                         2,
-                        |v| format!("{v} px"),
+                        |v| format!("{v}"),
                     );
                     card_row_sep(ui);
                     *changed |= card_slider_row_i32(

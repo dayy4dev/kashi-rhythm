@@ -140,11 +140,23 @@ impl PlayerControl for SmtcPlayerControl {
             .Position()
             .map(|t| t.duration as f64 / TICKS_PER_SEC)
             .unwrap_or(0.0);
-        let playing = session
+        let (playing, speed) = session
             .GetPlaybackInfo()
-            .and_then(|info| info.PlaybackStatus())
-            .map(|s| s == PlaybackStatus::Playing)
-            .unwrap_or(false);
+            .ok()
+            .map(|info| {
+                let p = info
+                    .PlaybackStatus()
+                    .map(|s| s == PlaybackStatus::Playing)
+                    .unwrap_or(false);
+                let spd = info
+                    .PlaybackRate()
+                    .ok()
+                    .and_then(|r| r.Value().ok())
+                    .filter(|&v| v.is_finite() && v > 0.0)
+                    .unwrap_or(1.0);
+                (p, spd)
+            })
+            .unwrap_or((false, 1.0));
         if playing && let Ok(updated) = timeline.LastUpdatedTime() {
             let updated_unix =
                 (updated.universal_time - FILETIME_UNIX_EPOCH_DIFF) as f64 / TICKS_PER_SEC;
@@ -154,7 +166,7 @@ impl PlayerControl for SmtcPlayerControl {
                 .unwrap_or(0.0);
             let elapsed = now_unix - updated_unix;
             if elapsed > 0.0 && elapsed < 3600.0 {
-                pos += elapsed;
+                pos += elapsed * speed;
             }
         }
         let start = timeline

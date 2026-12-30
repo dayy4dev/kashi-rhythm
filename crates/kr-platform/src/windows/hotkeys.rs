@@ -126,8 +126,11 @@ impl HotkeyManager for Win32HotkeyManager {
             *guard = bindings.to_vec();
         }
         if self.thread_id != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(self.thread_id, WM_RELOAD_HOTKEYS, WPARAM(0), LPARAM(0));
+            let posted = unsafe {
+                PostThreadMessageW(self.thread_id, WM_RELOAD_HOTKEYS, WPARAM(0), LPARAM(0)).is_ok()
+            };
+            if !posted {
+                return bindings.iter().map(|b| b.id.clone()).collect();
             }
             self.failed_rx.recv().unwrap_or_default()
         } else {
@@ -190,7 +193,7 @@ fn hotkey_loop(shared: Arc<SharedState>, ready_tx: Sender<u32>) {
         let _ = ready_tx.send(tid);
 
         let mut registered: HashMap<i32, String> = HashMap::new();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             match msg.message {
                 WM_HOTKEY => {
                     let id = msg.wParam.0 as i32;

@@ -341,7 +341,17 @@ fn walk_mp4(f: &mut File, stop: u64, depth: &[&[u8; 4]], tags: &mut BTreeMap<Str
             }
             continue;
         }
-        if matches!(&kind, b"moov" | b"udta" | b"meta" | b"ilst") {
+        if matches!(&kind, b"moov" | b"udta" | b"meta" | b"ilst") && depth.len() < 4 {
+            let expected_parent: Option<&[u8; 4]> = match &kind {
+                b"moov" => None,
+                b"udta" => Some(b"moov"),
+                b"meta" => Some(b"udta"),
+                b"ilst" => Some(b"meta"),
+                _ => None,
+            };
+            if depth.last().copied() != expected_parent {
+                continue;
+            }
             let header_skip = if &kind == b"meta" { 12 } else { 8 };
             if f.seek(SeekFrom::Start(start + header_skip)).is_ok() {
                 let mut next_depth = depth.to_vec();

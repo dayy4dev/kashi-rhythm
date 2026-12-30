@@ -154,13 +154,18 @@ impl LyricsToolsState {
         self.rx = Some(rx);
         self.searching = true;
         self.results.clear();
-        let _ = thread::Builder::new()
+        if thread::Builder::new()
             .name("kr-ui-lyric-search".to_owned())
             .spawn(move || {
                 let client = LyricsClient::new();
                 let candidates = client.search_candidates(&query, 6);
                 let _ = tx.send(SearchMessage::Results(candidates));
-            });
+            })
+            .is_err()
+        {
+            self.searching = false;
+            self.rx = None;
+        }
     }
 
     fn start_apply(
@@ -180,7 +185,7 @@ impl LyricsToolsState {
         let cache_dir = data_dir.join("cache");
         let ipc_dir = data_dir.to_path_buf();
         let provider_name = candidate.provider.label().to_owned();
-        let _ = thread::Builder::new()
+        if thread::Builder::new()
             .name("kr-ui-lyric-apply".to_owned())
             .spawn(move || {
                 let client = LyricsClient::new();
@@ -232,7 +237,12 @@ impl LyricsToolsState {
                     provider: provider_name,
                     count,
                 });
-            });
+            })
+            .is_err()
+        {
+            self.applying = false;
+            self.rx = None;
+        }
     }
 }
 
@@ -314,13 +324,13 @@ pub(crate) fn render_lyrics_tools(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().slider_width =
                         crate::theme::responsive_slider_width(ui, 154.0);
-                    themed_slider_f32(
+                    let slider_resp = themed_slider_f32(
                         ui,
                         &mut state.offset_value,
                         MIN_TRACK_OFFSET_SECS..=MAX_TRACK_OFFSET_SECS,
                         Some(0.05),
                     );
-                    let (_, was_reset) = offset_value_editor(
+                    let (ed_changed, was_reset) = offset_value_editor(
                         ui,
                         "sources_track_offset",
                         &mut state.offset_value,
@@ -336,6 +346,19 @@ pub(crate) fn render_lyrics_tools(
                             }
                             Err(err) => {
                                 feedback = Some((format!("Failed to clear offset: {err}"), true));
+                            }
+                        }
+                    } else if slider_resp.drag_stopped() || ed_changed {
+                        let next = (state.offset_value * 100.0).round() / 100.0;
+                        state.offset_value = next;
+                        match set_track_offset(data_dir, title, artist, next) {
+                            Ok(()) => {
+                                let _ = send_reload_signal(data_dir);
+                                feedback =
+                                    Some((format!("Saved track offset ({next:+.2} s)"), false));
+                            }
+                            Err(err) => {
+                                feedback = Some((format!("Failed to save offset: {err}"), true));
                             }
                         }
                     }

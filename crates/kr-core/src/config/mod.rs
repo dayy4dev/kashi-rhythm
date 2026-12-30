@@ -197,103 +197,47 @@ impl Config {
     }
 
     pub fn clamp(&mut self) {
-        self.scale = self.scale.clamp(0.4, 1.6);
-        self.edit_x = if self.edit_x.is_finite() {
-            self.edit_x.clamp(0.10, 0.90)
-        } else {
-            0.5
+        let cf = |v: f32, lo: f32, hi: f32, def: f32| {
+            if v.is_finite() { v.clamp(lo, hi) } else { def }
         };
-        self.edit_y = if self.edit_y.is_finite() {
-            self.edit_y.clamp(0.11, 0.89)
-        } else {
-            0.30
-        };
-        self.block_scale = if self.block_scale.is_finite() {
-            self.block_scale.clamp(0.3, 1.6)
-        } else {
-            1.0
-        };
-        self.paper_scale = if self.paper_scale.is_finite() {
-            self.paper_scale.clamp(0.3, 1.6)
-        } else {
-            0.9
-        };
-        self.editorial_scale = if self.editorial_scale.is_finite() {
-            self.editorial_scale.clamp(0.3, 1.6)
-        } else {
-            1.0
-        };
-        self.block_shadow = if self.block_shadow.is_finite() {
-            self.block_shadow.clamp(0.0, 1.0)
-        } else {
-            0.32
-        };
-        self.block_outline = if self.block_outline.is_finite() {
-            self.block_outline.clamp(0.0, 6.0)
-        } else {
-            0.0
-        };
-        self.paper_tilt = if self.paper_tilt.is_finite() {
-            self.paper_tilt.clamp(0.0, 1.5)
-        } else {
-            1.0
-        };
-        self.editorial_shadow = if self.editorial_shadow.is_finite() {
-            self.editorial_shadow.clamp(0.0, 1.0)
-        } else {
-            0.30
-        };
-        self.editorial_outline = if self.editorial_outline.is_finite() {
-            self.editorial_outline.clamp(0.0, 6.0)
-        } else {
-            0.0
-        };
-        self.column_x = if self.column_x.is_finite() {
-            self.column_x.clamp(0.0, 1.0)
-        } else {
-            0.02
-        };
-        self.column_y = if self.column_y.is_finite() {
-            self.column_y.clamp(0.0, 1.0)
-        } else {
-            0.04
-        };
-        self.column_width = if self.column_width.is_finite() {
-            self.column_width.clamp(0.18, 0.90)
-        } else {
-            0.36
-        };
-        self.shadow.opacity = self.shadow.opacity.clamp(0.0, 1.0);
-        self.shadow.blur = self.shadow.blur.clamp(0.0, 2.0);
+        self.scale = cf(self.scale, 0.4, 1.6, 0.7);
+        self.offset = cf(self.offset, -5.0, 5.0, 0.0);
+        self.edit_x = cf(self.edit_x, 0.10, 0.90, 0.5);
+        self.edit_y = cf(self.edit_y, 0.11, 0.89, 0.30);
+        self.block_scale = cf(self.block_scale, 0.3, 1.6, 1.0);
+        self.paper_scale = cf(self.paper_scale, 0.3, 1.6, 0.9);
+        self.editorial_scale = cf(self.editorial_scale, 0.3, 1.6, 1.0);
+        self.block_shadow = cf(self.block_shadow, 0.0, 1.0, 0.32);
+        self.block_outline = cf(self.block_outline, 0.0, 6.0, 0.0);
+        self.paper_tilt = cf(self.paper_tilt, 0.0, 1.5, 1.0);
+        self.editorial_shadow = cf(self.editorial_shadow, 0.0, 1.0, 0.30);
+        self.editorial_outline = cf(self.editorial_outline, 0.0, 6.0, 0.0);
+        self.column_x = cf(self.column_x, 0.0, 1.0, 0.02);
+        self.column_y = cf(self.column_y, 0.0, 1.0, 0.04);
+        self.column_width = cf(self.column_width, 0.18, 0.90, 0.36);
+        self.shadow.opacity = cf(self.shadow.opacity, 0.0, 1.0, 0.7);
+        self.shadow.blur = cf(self.shadow.blur, 0.0, 2.0, 0.6);
         self.shadow.offset_x = self.shadow.offset_x.clamp(-16, 16);
         self.shadow.offset_y = self.shadow.offset_y.clamp(-16, 16);
-        self.glow.intensity = self.glow.intensity.clamp(0.0, 2.0);
-        self.outline.width = self.outline.width.clamp(0.5, 4.0);
+        self.glow.intensity = cf(self.glow.intensity, 0.0, 2.0, 0.8);
+        self.outline.width = cf(self.outline.width, 0.5, 4.0, 1.5);
         self.depth.layers = self.depth.layers.clamp(1, 8);
         self.depth.offset_x = self.depth.offset_x.clamp(-4, 4);
         self.depth.offset_y = self.depth.offset_y.clamp(-4, 4);
-        self.romaji.scale = self.romaji.scale.clamp(0.2, 0.6);
+        self.romaji.scale = cf(self.romaji.scale, 0.2, 0.6, 0.32);
         self.romaji.gap = self.romaji.gap.clamp(-6, 16);
-        self.romaji.opacity = self.romaji.opacity.clamp(0.2, 1.0);
-        self.translation.scale = self.translation.scale.clamp(0.15, 0.8);
+        self.romaji.opacity = cf(self.romaji.opacity, 0.2, 1.0, 0.8);
+        self.translation.scale = cf(self.translation.scale, 0.15, 0.8, 0.5);
         self.translation.gap = self.translation.gap.clamp(-4, 24);
-        self.translation.opacity = self.translation.opacity.clamp(0.2, 1.0);
-        self.card.scale = self.card.scale.clamp(0.6, 1.6);
-        self.screensaver.font_scale = self.screensaver.font_scale.clamp(0.6, 2.2);
+        self.translation.opacity = cf(self.translation.opacity, 0.2, 1.0, 0.82);
+        self.card.scale = cf(self.card.scale, 0.6, 1.6, 0.6);
+        self.screensaver.font_scale = cf(self.screensaver.font_scale, 0.6, 2.2, 1.15);
         self.card.blur_radius = self.card.blur_radius.clamp(0, 32);
-        self.card.opacity = self.card.opacity.clamp(0.35, 1.0);
-        self.card.frost = self.card.frost.clamp(0.0, 0.4);
-        self.card.duration = self.card.duration.clamp(2.0, 15.0);
-        self.tilt_strength = if self.tilt_strength.is_finite() {
-            self.tilt_strength.clamp(0.0, 2.0)
-        } else {
-            1.0
-        };
-        self.tilt_rotation = if self.tilt_rotation.is_finite() {
-            self.tilt_rotation.clamp(0.0, 2.5)
-        } else {
-            1.0
-        };
+        self.card.opacity = cf(self.card.opacity, 0.35, 1.0, 0.78);
+        self.card.frost = cf(self.card.frost, 0.0, 0.4, 0.1);
+        self.card.duration = cf(self.card.duration, 2.0, 15.0, 5.0);
+        self.tilt_strength = cf(self.tilt_strength, 0.0, 2.0, 1.0);
+        self.tilt_rotation = cf(self.tilt_rotation, 0.0, 2.5, 1.0);
         self.screensaver.auto_idle_mins = self.screensaver.auto_idle_mins.min(60);
         self.discord.client_id = self.discord.client_id.trim().to_owned();
         self.translation.llm_endpoint = self.translation.llm_endpoint.trim().to_owned();
@@ -545,7 +489,7 @@ mod tests {
         assert_eq!(reparsed.edit_x, 0.90);
         assert_eq!(reparsed.edit_y, 0.11);
         assert_eq!(reparsed.block_scale, 0.3);
-        assert!(reparsed.block_album);
+        assert!(!reparsed.block_album);
         assert_eq!(reparsed.block_color, BlockColorMode::Accent);
         assert_eq!(reparsed.block_camera, BlockCameraFeel::Calm);
         assert!(!reparsed.block_glitch);

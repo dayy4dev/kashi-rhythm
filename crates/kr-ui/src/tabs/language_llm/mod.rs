@@ -158,10 +158,18 @@ impl TranslationLlmUiState {
         }
     }
 
+    pub(crate) fn has_active_overlay(&self) -> bool {
+        self.model_menu_open || !matches!(self.saved_dialog, SavedModelDialog::None)
+    }
+
     pub(crate) fn sync_from_settings(&mut self, settings: &TranslationSettings) {
+        let ep_changed = self.endpoint_draft.trim() != settings.llm_endpoint.trim();
         self.endpoint_draft = settings.llm_endpoint.clone();
         self.mode_draft = settings.llm_mode;
         self.model_draft = settings.llm_model.clone();
+        if ep_changed {
+            self.fetched_models.clear();
+        }
         self.api_key_draft.clear();
         self.show_key = false;
         self.model_menu_open = false;
@@ -452,6 +460,9 @@ impl TranslationLlmUiState {
             && dd_rect.is_none_or(|r| !ui.rect_contains_pointer(r));
         let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if clicked_outside || esc {
+            if esc {
+                crate::theme::mark_escape_consumed(ui.ctx());
+            }
             self.model_menu_open = false;
             self.model_menu_filter = false;
         }

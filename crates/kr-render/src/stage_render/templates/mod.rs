@@ -35,6 +35,8 @@ const PROBE_PX: f32 = 100.0;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct PlanKey {
     line_bits: u64,
+    end_bits: u64,
+    chars_len: usize,
     text_hash: u64,
     adlib_hash: u64,
     idx: usize,
@@ -257,6 +259,8 @@ impl TemplateRenderer {
         let line = lines.get(idx)?;
         let key = PlanKey {
             line_bits: line.time_secs.to_bits(),
+            end_bits: line.end_secs.map_or(0, f64::to_bits),
+            chars_len: line.chars.as_ref().map_or(0, Vec::len),
             text_hash: kr_core::stage::edit_template::line_seed(idx, &line.text),
             adlib_hash: kr_core::stage::edit_template::line_seed(idx, &line.adlib),
             idx,

@@ -145,6 +145,7 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
         ui.ctx().set_cursor_icon(icon);
     }
 
+    let snap_id = egui::Id::unique("kr_zone_drag_snap");
     if resp.drag_started()
         && let Some(pos) = ptr_pos
     {
@@ -153,12 +154,14 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
             let zr = to_screen(&state.zones[i]);
             let mask = hit_resize_mask(zr, pos);
             if mask.any() {
-                push_undo_snapshot = Some(state.zones.clone());
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(snap_id, state.zones.clone()));
                 *state.selected_zone = Some(i);
                 *state.drag = Some(DragMode::Resize(i, mask));
                 break;
             } else if zr.contains(pos) {
-                push_undo_snapshot = Some(state.zones.clone());
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(snap_id, state.zones.clone()));
                 *state.selected_zone = Some(i);
                 *state.drag = Some(DragMode::Move(i));
                 *state.drag_offset = pos - zr.min;
@@ -253,7 +256,15 @@ pub(super) fn draw_canvas(ui: &mut egui::Ui, state: CanvasState<'_>) -> CanvasRe
                 }
             }
             Some(DragMode::Move(_)) | Some(DragMode::Resize(_, _)) => {
-                committed = true;
+                let prev = ui
+                    .ctx()
+                    .data_mut(|d| d.remove_temp::<Vec<ForbiddenZone>>(snap_id));
+                if let Some(snap) = prev
+                    && snap != *state.zones
+                {
+                    push_undo_snapshot = Some(snap);
+                    committed = true;
+                }
             }
             None => {}
         }

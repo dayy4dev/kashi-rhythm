@@ -47,12 +47,17 @@ impl BeatDetector {
                 bins.push(DftBin { cos, sin });
             }
         }
-        // Fallback for very low sample rates where no bin falls inside 40-150 Hz.
+        // Fallback when no bin falls inside BAND_MIN_HZ..=BAND_MAX_HZ (e.g. 192 kHz -> pick k=1).
         if bins.is_empty() {
+            let k = if rate / BLOCK as f32 > 105.0 {
+                1.0
+            } else {
+                2.0
+            };
             let mut cos = Vec::with_capacity(BLOCK);
             let mut sin = Vec::with_capacity(BLOCK);
             for n in 0..BLOCK {
-                let phase = TAU * 2.0 * n as f32 / BLOCK as f32;
+                let phase = TAU * k * n as f32 / BLOCK as f32;
                 cos.push(phase.cos());
                 sin.push(phase.sin());
             }

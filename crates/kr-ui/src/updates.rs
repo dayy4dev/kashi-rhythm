@@ -69,11 +69,18 @@ impl UpdatesState {
         self.checking = true;
         self.status_text = "Checking GitHub releases...".to_owned();
         self.status_error = false;
-        let _ = thread::Builder::new()
+        if thread::Builder::new()
             .name("kr-update-check".to_owned())
             .spawn(move || {
                 let _ = tx.send(check_latest_release());
-            });
+            })
+            .is_err()
+        {
+            self.checking = false;
+            self.rx = None;
+            self.status_text = "Failed to start update check thread.".to_owned();
+            self.status_error = true;
+        }
     }
 
     pub fn poll(&mut self) -> Option<(String, bool)> {
@@ -204,7 +211,7 @@ impl UpdatesState {
         self.install_progress = Some((0, None));
         self.status_text = format!("Downloading {}... 0%", info.tag);
         self.status_error = false;
-        let _ = thread::Builder::new()
+        if thread::Builder::new()
             .name("kr-update-install".to_owned())
             .spawn(move || {
                 let tx_prog = tx.clone();
@@ -213,7 +220,15 @@ impl UpdatesState {
                 })
                 .map(|_| ());
                 let _ = tx.send(InstallEvent::Done(res));
-            });
+            })
+            .is_err()
+        {
+            self.installing = false;
+            self.install_rx = None;
+            self.install_progress = None;
+            self.status_text = "Failed to start update download thread.".to_owned();
+            self.status_error = true;
+        }
     }
 
     pub fn show(
@@ -221,6 +236,10 @@ impl UpdatesState {
         ui: &mut egui::Ui,
         auto_check: &mut bool,
     ) -> (bool, Option<(String, bool)>) {
+        if self.checking || self.installing {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
         let mut feedback = None;
 
         let sub = if self.status_error {

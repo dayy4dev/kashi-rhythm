@@ -423,6 +423,18 @@ impl OverlayWindow for Win32OverlayWindow {
             return events;
         }
         while let Ok(ev) = self.events_rx.try_recv() {
+            if let PlatformEvent::Resized {
+                width,
+                height,
+                scale_factor,
+            } = ev
+            {
+                if width > 0 && height > 0 {
+                    self.width = width;
+                    self.height = height;
+                }
+                self.scale_factor = scale_factor;
+            }
             events.push(ev);
         }
         if !events.is_empty() {

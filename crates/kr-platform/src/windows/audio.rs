@@ -92,7 +92,10 @@ fn detect_format(fmt: *const WAVEFORMATEX) -> Option<(u32, usize, SampleFmt)> {
     unsafe {
         let wf = &*fmt;
         let rate = wf.nSamplesPerSec;
-        let channels = (wf.nChannels as usize).max(1);
+        if wf.nChannels == 0 {
+            return None;
+        }
+        let channels = wf.nChannels as usize;
         let bits = wf.wBitsPerSample;
         let kind = match wf.wFormatTag {
             WAVE_FORMAT_IEEE_FLOAT if bits == 32 => SampleFmt::F32,
@@ -193,7 +196,8 @@ unsafe fn capture_session(
 
         while running.load(Ordering::Relaxed) {
             let Ok(mut packet_frames) = capture.GetNextPacketSize() else {
-                break;
+                let _ = audio_client.Stop();
+                return Err(());
             };
             if packet_frames == 0 {
                 thread::sleep(Duration::from_millis(10));

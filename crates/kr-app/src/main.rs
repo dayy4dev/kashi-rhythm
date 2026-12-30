@@ -481,6 +481,7 @@ fn main() {
         } else {
             pos_secs
         };
+        #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
         let eff_scale = cfg.scale * cur_scale;
         let lyric_scale = cfg.effective_edit_scale() * cur_scale;
         let main_lh = (34.0 * lyric_scale).max(11.0) * 1.05;
@@ -495,10 +496,14 @@ fn main() {
             {
                 line_started_at = now_secs;
             }
-            let card_rect_est = cfg.card.enabled.then(|| {
-                let w = (350.0 * eff_scale)
-                    .min((cur_width as f32 - 40.0 * eff_scale).max(220.0 * eff_scale));
-                RectF::new((cur_width as f32 - w) * 0.5, 0.0, w, 108.0 * eff_scale)
+            let card_rect_est = (cfg.card.enabled
+                && (cfg.card.always_show
+                    || card_since.is_some_and(|t0| ((now_secs - t0) as f32) < cfg.card.duration)))
+            .then(|| {
+                let notch_scale = cfg.card.scale * cur_scale;
+                let w = (350.0 * notch_scale)
+                    .min((cur_width as f32 - 40.0 * notch_scale).max(220.0 * notch_scale));
+                RectF::new((cur_width as f32 - w) * 0.5, 0.0, w, 108.0 * notch_scale)
             });
             #[cfg(feature = "software-render")]
             stage.advance(
@@ -602,7 +607,39 @@ fn main() {
         let redraw_lyrics = needs_redraw || stage_animating || alpha_fading;
         let redraw_notch = needs_redraw || notch_state_changed || notch_due;
 
-        if (redraw_lyrics || redraw_notch) && overlay_visible {
+        #[cfg(feature = "software-render")]
+        {
+            if !screensaver.open
+                && cfg.screensaver.auto_idle_mins > 0
+                && playing
+                && platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60
+            {
+                screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
+                renderer.set_visible(false);
+            }
+            if screensaver.open && (redraw_lyrics || redraw_notch || playing) {
+                let beat_pulse = if cfg.beat {
+                    stage.beat_pulse(now_secs)
+                } else {
+                    0.0
+                };
+                let (ss_title, ss_artist) = track_opt
+                    .as_ref()
+                    .map_or(("", ""), |t| (t.title.as_str(), t.artist.as_str()));
+                screensaver.render_if_open(
+                    platform.as_ref(),
+                    &cfg,
+                    &local_lines,
+                    now_secs,
+                    pos_secs,
+                    ss_title,
+                    ss_artist,
+                    beat_pulse,
+                );
+            }
+        }
+
+        if (redraw_lyrics || redraw_notch) && overlay_visible && !screensaver.open {
             if redraw_notch {
                 last_notch_draw_secs = now_secs;
                 last_notch_prog_sec = notch_prog_sec;
@@ -636,46 +673,22 @@ fn main() {
                 } else {
                     0.0
                 };
-                if !screensaver.open
-                    && cfg.screensaver.auto_idle_mins > 0
-                    && playing
-                    && platform.system_idle_secs() >= cfg.screensaver.auto_idle_mins as u64 * 60
-                {
-                    screensaver.open(platform.as_ref(), overlay.as_mut(), &cfg);
-                    renderer.set_visible(false);
-                }
-                if screensaver.open {
-                    let (ss_title, ss_artist) = track_opt
-                        .as_ref()
-                        .map_or(("", ""), |t| (t.title.as_str(), t.artist.as_str()));
-                    screensaver.render_if_open(
-                        platform.as_ref(),
-                        &cfg,
-                        &local_lines,
-                        now_secs,
-                        pos_secs,
-                        ss_title,
-                        ss_artist,
-                        beat_pulse,
-                    );
-                } else {
-                    renderer.render_stage(
-                        &cfg,
-                        &local_lines,
-                        &mut stage,
-                        now_secs,
-                        pos_secs,
-                        overlay_alpha,
-                        card_rect,
-                        notch_in.as_ref(),
-                        notch_pos_secs,
-                        duration_secs,
-                        playing,
-                        beat_pulse,
-                        redraw_lyrics,
-                        redraw_notch,
-                    );
-                }
+                renderer.render_stage(
+                    &cfg,
+                    &local_lines,
+                    &mut stage,
+                    now_secs,
+                    pos_secs,
+                    overlay_alpha,
+                    card_rect,
+                    notch_in.as_ref(),
+                    notch_pos_secs,
+                    duration_secs,
+                    playing,
+                    beat_pulse,
+                    redraw_lyrics,
+                    redraw_notch,
+                );
             }
             #[cfg(all(feature = "gpu-wgpu", not(feature = "software-render")))]
             {
@@ -784,6 +797,14 @@ fn main() {
                     }
                     cur_scale = scale_factor;
                     renderer.resize(cur_width, cur_height, cur_scale);
+                    let fg_now = foreground.current();
+                    let (_, prof) = profiles.current_profile(
+                        &fg_now.exe_name,
+                        &fg_now.title,
+                        fg_now.fullscreen,
+                    );
+                    active_zones = prof.zone_rects(cur_width as f32, cur_height as f32);
+                    stage.zones = active_zones.iter().map(|(_, r)| *r).collect();
                     needs_redraw = true;
                 }
                 PlatformEvent::RedrawRequested => {
@@ -841,6 +862,7 @@ fn main() {
                         &mut renderer,
                         &mut screensaver,
                         &mut overlay_visible,
+                        &mut last_overlay_ipc,
                         &mut needs_redraw,
                         &mut zones_until,
                         eff_s,
@@ -914,6 +936,7 @@ fn main() {
                 &mut renderer,
                 &mut screensaver,
                 &mut overlay_visible,
+                &mut last_overlay_ipc,
                 &mut needs_redraw,
                 &mut zones_until,
                 eff_s,

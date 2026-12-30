@@ -86,12 +86,30 @@ pub(crate) fn dispatch_hotkey(
     renderer: &mut RenderBackend,
     screensaver: &mut ScreensaverHost,
     overlay_visible: &mut bool,
+    last_overlay_ipc: &mut Option<bool>,
     needs_redraw: &mut bool,
     zones_until: &mut f64,
     eff_s: f32,
     now_h: f64,
 ) {
-    if id == "screensaver" {
+    if id == "toggle" {
+        *overlay_visible = !*overlay_visible;
+        #[cfg(not(feature = "software-render"))]
+        overlay.set_visible(*overlay_visible);
+        renderer.set_visible(*overlay_visible && !screensaver.open);
+        overlay.set_tray_visible_label(*overlay_visible);
+        let _ = send_overlay_enabled(dir, *overlay_visible);
+        *last_overlay_ipc = Some(*overlay_visible);
+        stage.toast(
+            if *overlay_visible {
+                "Lyrics: Shown"
+            } else {
+                "Lyrics: Hidden"
+            },
+            now_h,
+        );
+        *needs_redraw = *overlay_visible;
+    } else if id == "screensaver" {
         screensaver.toggle(platform, overlay, cfg);
         renderer.set_visible(*overlay_visible && !screensaver.open);
         *needs_redraw = true;

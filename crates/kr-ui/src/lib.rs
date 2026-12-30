@@ -334,7 +334,9 @@ impl SettingsApp {
                 let dark_changed = cur.settings_dark != prev.settings_dark;
                 self.cfg_redo.push(cur);
                 self.cfg = prev;
+                self.discord_icon_draft = self.cfg.discord.small_image_url.clone();
                 self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
+                self.active_preset = self.presets.find_matching(&self.cfg);
                 if dark_changed {
                     apply_visuals(ui.ctx(), self.cfg.settings_dark);
                 }
@@ -353,7 +355,9 @@ impl SettingsApp {
                 let dark_changed = cur.settings_dark != next.settings_dark;
                 self.cfg_undo.push(cur);
                 self.cfg = next;
+                self.discord_icon_draft = self.cfg.discord.small_image_url.clone();
                 self.tr_llm_ui.sync_from_settings(&self.cfg.translation);
+                self.active_preset = self.presets.find_matching(&self.cfg);
                 if dark_changed {
                     apply_visuals(ui.ctx(), self.cfg.settings_dark);
                 }
@@ -396,15 +400,23 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if ui.input(|i| i.key_pressed(egui::Key::Escape))
-            && !self.updates.handle_escape()
-            && !self.uninstall.handle_escape()
-        {
+        let esc_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let esc_blocked_before = self.hotkeys_ui.recording_id.is_some()
+            || self.tr_llm_ui.has_active_overlay()
+            || !matches!(self.preset_dialog, presets_ui::PresetDialog::None)
+            || ui.ctx().egui_wants_keyboard_input();
+        let mut esc_consumed = false;
+        if esc_pressed {
             if self.confirm_action.is_some() {
                 self.confirm_action = None;
-            } else {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                return;
+                esc_consumed = true;
+            } else if self.updates.handle_escape() || self.uninstall.handle_escape() {
+                esc_consumed = true;
+            } else if !matches!(self.preset_dialog, presets_ui::PresetDialog::None) {
+                self.preset_dialog = presets_ui::PresetDialog::None;
+                esc_consumed = true;
+            } else if esc_blocked_before {
+                esc_consumed = true;
             }
         }
         self.handle_undo_redo(ui);
@@ -894,13 +906,20 @@ impl eframe::App for SettingsApp {
                 ui.allocate_space(egui::vec2(full_w, full_h));
             });
 
+        let has_confirm = self.confirm_action.is_some();
         self.render_confirm_modal(ui);
-        if self.updates.show_modals(ui) {
-            self.tab = Tab::CyberLogs;
+        if !has_confirm {
+            if self.updates.show_modals(ui) {
+                self.tab = Tab::CyberLogs;
+            }
+            if let Some(err) = self.uninstall.show_modal(ui, &self.data_dir) {
+                self.status = err;
+                self.status_error = true;
+            }
         }
-        if let Some(err) = self.uninstall.show_modal(ui, &self.data_dir) {
-            self.status = err;
-            self.status_error = true;
+        if esc_pressed && !esc_consumed && !crate::theme::escape_consumed_this_frame(ui.ctx()) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
         }
 
         let border = ui.ctx().content_rect();

@@ -165,7 +165,7 @@ impl From<&Config> for RawConfig {
             edit_x: c.edit_x,
             edit_y: c.edit_y,
             block_scale: c.block_scale,
-            block_album: c.block_album || c.block_color == BlockColorMode::Album,
+            block_album: c.block_color == BlockColorMode::Album,
             block_color: c.block_color.as_str().to_owned(),
             block_camera: c.block_camera.as_str().to_owned(),
             block_glitch: c.block_glitch,

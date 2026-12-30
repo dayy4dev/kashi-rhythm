@@ -254,22 +254,27 @@ impl PlaybackClock {
     }
 
     fn steer(&mut self, shown: f64, error: f64, now: f64, stalled: bool, settled: bool) {
+        let speed = if self.speed.is_finite() && self.speed > 0.0 {
+            self.speed
+        } else {
+            1.0
+        };
         let holding = self.rate == 0.0 && now < self.slew_until;
         if stalled && error < 0.0 {
             self.anchor(shown, now, 0.0, f64::INFINITY);
         } else if (holding || settled) && error < 0.0 {
-            self.anchor(shown, now, 0.0, now - error / self.speed);
+            self.anchor(shown, now, 0.0, now - error / speed);
         } else if settled {
-            self.anchor(shown + error, now, self.speed, now);
+            self.anchor(shown + error, now, speed, now);
         } else if error.abs() <= DEADBAND {
-            self.anchor(shown, now, self.speed, now);
+            self.anchor(shown, now, speed, now);
         } else {
             let skew = (error / SLEW_SECONDS).clamp(-MAX_SKEW, MAX_SKEW);
             self.anchor(
                 shown,
                 now,
-                self.speed * (1.0 + skew),
-                now + error / (skew * self.speed),
+                speed * (1.0 + skew),
+                now + error / (skew * speed),
             );
         }
     }
