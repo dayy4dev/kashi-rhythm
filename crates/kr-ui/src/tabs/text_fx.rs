@@ -86,47 +86,53 @@ impl SettingsApp {
                     egui::Color32::from_rgb(0x1E, 0x1E, 0x24),
                 )
             };
-            let banner_h_id = egui::Id::unique("kr_fx_tpl_banner_h_v2");
-            let prev_h = ui
-                .ctx()
-                .data(|d| d.get_temp::<f32>(banner_h_id))
-                .unwrap_or(40.0);
-            let resp = egui::Frame::new()
-                .corner_radius(CARD_RADIUS)
-                .inner_margin(egui::Margin::symmetric(16, 12))
-                .show(ui, |ui| {
-                    let inner_w = ui.available_width().max(120.0);
-                    ui.set_width(inner_w);
-                    let full_rect = egui::Rect::from_min_size(
-                        ui.cursor().min - egui::vec2(16.0, 12.0),
-                        egui::vec2(inner_w + 32.0, prev_h),
-                    );
-                    paint_stage_gradient(ui, full_rect, CARD_RADIUS, grad_kind);
-                    ui.painter().rect_stroke(
-                        full_rect,
-                        CARD_RADIUS,
-                        egui::Stroke::new(1.0, border_hover()),
-                        egui::StrokeKind::Inside,
-                    );
-                    let font_id = egui::FontId::proportional(12.5);
-                    let line_h = ui.fonts_mut(|f| f.row_height(&font_id)).max(15.0);
-                    // Use horizontal() instead of left_to_right(Align::Center) so the frame shrinks to content height.
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        let (dot_rect, _) =
-                            ui.allocate_exact_size(egui::vec2(8.0, line_h), egui::Sense::hover());
-                        ui.painter().circle_filled(dot_rect.center(), 3.5, accent());
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(msg).font(font_id).color(msg_col))
-                                .wrap(),
-                        );
-                    });
-                });
-            let actual_h = resp.response.rect.height();
-            if (actual_h - prev_h).abs() > 0.5 {
-                ui.ctx().data_mut(|d| d.insert_temp(banner_h_id, actual_h));
-                ui.ctx().request_repaint();
-            }
+            let pad_x = 16.0;
+            let pad_y = 12.0;
+            let dot_r = 3.5;
+            let dot_gap = 10.0;
+            let text_off = dot_r * 2.0 + dot_gap;
+            let avail_w = ui.available_width().max(120.0);
+            let max_text_w = (avail_w - pad_x * 2.0 - text_off).max(60.0);
+            let font_id = egui::FontId::proportional(12.5);
+            let cap_galley = ui
+                .painter()
+                .layout_no_wrap("H".to_owned(), font_id.clone(), msg_col);
+            let cap_mid = if cap_galley.mesh_bounds.is_positive() {
+                cap_galley.mesh_bounds.center().y
+            } else {
+                cap_galley.rect.center().y
+            };
+            let galley = ui.painter().layout(msg, font_id, msg_col, max_text_w);
+            let (banner_h, text_y_offset) =
+                if galley.rows.len() <= 1 && cap_galley.mesh_bounds.is_positive() {
+                    let cap_h = cap_galley.mesh_bounds.height().max(9.0);
+                    let h = (cap_h + pad_y * 2.0).max(36.0);
+                    (h, h * 0.5 - cap_mid)
+                } else {
+                    let text_h = galley.size().y.max(15.0);
+                    let h = (text_h + pad_y * 2.0).max(36.0);
+                    (h, h * 0.5 - text_h * 0.5)
+                };
+            let (full_rect, _) =
+                ui.allocate_exact_size(egui::vec2(avail_w, banner_h), egui::Sense::hover());
+            paint_stage_gradient(ui, full_rect, CARD_RADIUS, grad_kind);
+            ui.painter().rect_stroke(
+                full_rect,
+                CARD_RADIUS,
+                egui::Stroke::new(1.0, border_hover()),
+                egui::StrokeKind::Inside,
+            );
+            // Align dot and text from cap-height metrics so horizontal() interact_size never skews centering.
+            let text_pos = egui::pos2(
+                full_rect.left() + pad_x + text_off,
+                full_rect.top() + text_y_offset,
+            );
+            ui.painter().circle_filled(
+                egui::pos2(full_rect.left() + pad_x + dot_r, text_pos.y + cap_mid),
+                dot_r,
+                accent(),
+            );
+            ui.painter().galley(text_pos, galley, msg_col);
             ui.add_space(12.0);
         }
 
