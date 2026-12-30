@@ -15,6 +15,9 @@ pub struct Config {
     pub mode: DisplayMode,
     pub edit_template: EditTemplate,
     pub edit_allow_bottom: bool,
+    pub edit_custom_pos: bool,
+    pub edit_x: f32,
+    pub edit_y: f32,
     pub block_scale: f32,
     pub block_album: bool,
     pub paper_scale: f32,
@@ -71,6 +74,9 @@ impl Default for Config {
             mode: DisplayMode::default(),
             edit_template: EditTemplate::default(),
             edit_allow_bottom: false,
+            edit_custom_pos: false,
+            edit_x: 0.5,
+            edit_y: 0.30,
             block_scale: 1.0,
             block_album: false,
             paper_scale: 0.9,
@@ -143,6 +149,16 @@ impl Config {
 
     pub fn clamp(&mut self) {
         self.scale = self.scale.clamp(0.4, 1.6);
+        self.edit_x = if self.edit_x.is_finite() {
+            self.edit_x.clamp(0.05, 0.95)
+        } else {
+            0.5
+        };
+        self.edit_y = if self.edit_y.is_finite() {
+            self.edit_y.clamp(0.05, 0.95)
+        } else {
+            0.30
+        };
         self.block_scale = if self.block_scale.is_finite() {
             self.block_scale.clamp(0.3, 1.6)
         } else {
@@ -400,6 +416,9 @@ mod tests {
     fn round_trips_edit_template_settings_and_clamps() {
         let mut cfg = Config {
             edit_template: EditTemplate::Paper,
+            edit_custom_pos: true,
+            edit_x: 1.8,
+            edit_y: -0.2,
             block_scale: 0.1,
             block_album: true,
             paper_scale: 0.3,
@@ -409,6 +428,8 @@ mod tests {
             ..Default::default()
         };
         cfg.clamp();
+        assert_eq!(cfg.edit_x, 0.95);
+        assert_eq!(cfg.edit_y, 0.05);
         assert_eq!(cfg.block_scale, 0.3);
         assert_eq!(cfg.paper_scale, 0.3);
         assert_eq!(cfg.editorial_scale, 1.6);
@@ -417,6 +438,9 @@ mod tests {
         let json = cfg.to_json_pretty().expect("serialize");
         let reparsed = Config::from_json_lossy(&json);
         assert_eq!(reparsed.edit_template, EditTemplate::Paper);
+        assert!(reparsed.edit_custom_pos);
+        assert_eq!(reparsed.edit_x, 0.95);
+        assert_eq!(reparsed.edit_y, 0.05);
         assert_eq!(reparsed.block_scale, 0.3);
         assert!(reparsed.block_album);
         assert_eq!(reparsed.paper_scale, 0.3);

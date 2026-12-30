@@ -291,9 +291,17 @@ pub fn anchor_center(
     room_h: f32,
     scale: f32,
     allow_bottom: bool,
+    custom_pos: Option<(f32, f32)>,
     card_rect: Option<RectF>,
     zones: &[RectF],
 ) -> (f32, f32) {
+    if let Some((nx, ny)) = custom_pos {
+        let pad_x = (room_w * 0.35).min(screen_w * 0.32).max(20.0);
+        let pad_y = (room_h * 0.35).min(screen_h * 0.32).max(20.0);
+        let cx = (screen_w * nx.clamp(0.0, 1.0)).clamp(pad_x, (screen_w - pad_x).max(pad_x));
+        let cy = (screen_h * ny.clamp(0.0, 1.0)).clamp(pad_y, (screen_h - pad_y).max(pad_y));
+        return (cx, cy);
+    }
     let margin = (28.0 * scale.max(0.5)).max(20.0);
     let max_y = (screen_h * if allow_bottom { 0.86 } else { 0.56 }).max(margin + room_h * 0.5);
     let cx = match align {
@@ -513,10 +521,26 @@ mod tests {
             180.0,
             1.0,
             false,
+            None,
             Some(card),
             &[],
         );
         assert!(cy > card.bottom());
+
+        let (cx_custom, cy_custom) = anchor_center(
+            1920.0,
+            1080.0,
+            Position::Center,
+            320.0,
+            180.0,
+            1.0,
+            false,
+            Some((0.75, 0.65)),
+            Some(card),
+            &[],
+        );
+        assert!((cx_custom - 1440.0).abs() < 1.0);
+        assert!((cy_custom - 702.0).abs() < 1.0);
     }
 
     #[test]

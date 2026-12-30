@@ -159,16 +159,25 @@ pub(super) fn rasterize_text_mask(
                     if dx < 0 || dx >= bw as i32 {
                         continue;
                     }
-                    let sx = ((ox as f32 / stretch_x) as usize).min(iw.saturating_sub(1));
-                    let cov = if img.content == SwashContent::Mask {
-                        img.data[py * iw + sx]
-                    } else {
-                        let base = (py * iw + sx) * 4;
-                        ((img.data[base] as u32
-                            + img.data[base + 1] as u32
-                            + img.data[base + 2] as u32)
-                            / 3) as u8
+                    let sf = (ox as f32 + 0.5) / stretch_x - 0.5;
+                    let s0 = sf.floor().max(0.0) as usize;
+                    let s1 = (s0 + 1).min(iw.saturating_sub(1));
+                    let frac = (sf - s0 as f32).clamp(0.0, 1.0);
+                    let sample = |sx: usize| -> f32 {
+                        let sx = sx.min(iw.saturating_sub(1));
+                        if img.content == SwashContent::Mask {
+                            img.data[py * iw + sx] as f32
+                        } else {
+                            let base = (py * iw + sx) * 4;
+                            (img.data[base] as u32
+                                + img.data[base + 1] as u32
+                                + img.data[base + 2] as u32) as f32
+                                / 3.0
+                        }
                     };
+                    let cov = (sample(s0) * (1.0 - frac) + sample(s1) * frac)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
                     let idx = dy as usize * bw + dx as usize;
                     if cov > mask[idx] {
                         mask[idx] = cov;
@@ -223,7 +232,7 @@ pub(super) fn get_or_build_tpl_sprite(
     shadow_alpha: f32,
 ) -> TplSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
-    let px_q = ((px.clamp(8.0, 160.0) * 0.5).round() as u32).max(4) * 2;
+    let px_q = ((px.clamp(8.0, 260.0) * 0.5).round() as u32).max(4) * 2;
     let key = TplSpriteKey {
         text: text.to_owned(),
         family,

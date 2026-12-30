@@ -12,7 +12,7 @@ use super::{PAPER_CACHE_CAP, PaperKey, PaperSprite, TemplateRenderer, rasterize_
 use crate::colors::mix_rgb;
 use crate::fonts::pick_installed_family;
 
-const PAPER_DETAIL: f32 = 44.0;
+const PAPER_DETAIL: f32 = 80.0;
 const HAND_STRETCH: f32 = 0.90;
 
 #[allow(clippy::too_many_arguments)]
@@ -185,7 +185,7 @@ fn get_or_build_paper(
     washi_rgb: [u8; 3],
 ) -> PaperSprite {
     renderer.lru_clock = renderer.lru_clock.wrapping_add(1);
-    let px = ((piece.size * unit * 1.15).round() as u32).clamp(12, 128);
+    let px = ((piece.size * unit * 1.25).round() as u32).clamp(18, 220);
     let px_q = (px / 2).max(6) * 2;
     let key = PaperKey {
         text: piece.word.text.clone(),
@@ -221,40 +221,17 @@ fn get_or_build_paper(
     let sw = ((bw as f32 * small / fpx).ceil() as usize).max(16);
     let sh = ((bh as f32 * small / fpx).ceil() as usize).max(12);
 
-    // Build low-resolution jittered torn-paper shape mask to keep CPU cost tiny.
-    let mut small_mask = vec![0u8; sw * sh];
-    let mut rng = SimpleRng::new(piece.seed);
-    let p_x0 = ((pad_small * 0.42).round() as usize).min(sw / 3);
-    let p_x1 = sw.saturating_sub(p_x0);
-    let p_y0 = ((pad_small * 0.46).round() as usize).min(sh / 3);
-    let p_y1 = sh.saturating_sub(p_y0);
-    let segments = piece.word.text.chars().count().clamp(1, 14);
-    let seg_w = (p_x1.saturating_sub(p_x0) as f32 / segments as f32).max(2.0);
-    for s in 0..segments {
-        let j_l = rng.range(-small * 0.13, small * 0.08);
-        let j_r = rng.range(-small * 0.08, small * 0.13);
-        let j_t = rng.range(-small * 0.14, small * 0.12);
-        let j_b = rng.range(-small * 0.12, small * 0.14);
-        let x0 =
-            ((p_x0 as f32 + s as f32 * seg_w + j_l).round() as isize).clamp(1, sw as isize - 2);
-        let x1 = ((p_x0 as f32 + (s + 1) as f32 * seg_w + j_r).round() as isize)
-            .clamp(x0 + 1, sw as isize - 1);
-        let y0 = ((p_y0 as f32 + j_t).round() as isize).clamp(1, sh as isize - 2);
-        let y1 = ((p_y1 as f32 + j_b).round() as isize).clamp(y0 + 1, sh as isize - 1);
-        for y in y0..y1 {
-            let row = y as usize * sw;
-            for x in x0..x1 {
-                small_mask[row + x as usize] = 255;
-            }
-        }
-    }
+    // Build a continuous torn-paper mask around actual ink bounds so scraps never split internally.
+    let small_mask = build_torn_paper_mask(&ink_mask, bw, bh, sw, sh, small, piece.seed);
+    let _ = pad_small;
+    let mut rng = SimpleRng::new(piece.seed ^ 0xA5A5_5A5A);
 
     let mut noise = vec![0u8; sw * sh];
     for v in &mut noise {
         *v = (rng.next_u64() & 0xFF) as u8;
     }
-    let rough_r = ((small * 0.045).round() as usize).max(1);
-    let soft_r = ((small * 0.075).round() as usize).max(1);
+    let rough_r = ((small * 0.036).round() as usize).max(1);
+    let soft_r = ((small * 0.065).round() as usize).max(1);
     let rough = box_blur_3pass(&noise, sw, sh, rough_r);
     let soft = box_blur_3pass(&small_mask, sw, sh, soft_r);
 
@@ -262,8 +239,8 @@ fn get_or_build_paper(
     let mut inner = vec![0.0_f32; sw * sh];
     for i in 0..sw * sh {
         let sf = soft[i] as f32 / 255.0;
-        let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.4;
-        let p = ((sf + rf * 0.12 - 0.45) * 8.5 + 0.5).clamp(0.0, 1.0);
+        let rf = (rough[i] as f32 / 255.0 - 0.5) * 2.2;
+        let p = ((sf + rf * 0.095 - 0.44) * 9.5 + 0.5).clamp(0.0, 1.0);
         paper_a[i] = (p * 255.0).round() as u8;
         inner[i] = ((sf - 0.62) * 5.0).clamp(0.0, 1.0);
     }
@@ -330,16 +307,21 @@ fn get_or_build_paper(
         paint_washi_tape(&mut out_pm, fpx, piece.seed, washi_rgb, dark);
     }
 
-    // Thickened felt-tip ink directly over crisp upscaled paper scrap.
-    let dilated = super::super::helpers::dilate_mask(
-        &ink_mask,
-        bw,
-        bh,
-        ((fpx * 0.025).round() as i32).max(1),
-    );
+    // Blend crisp glyph mask with a subtle thickening only at larger sizes to keep curves smooth.
+    let dilated = if fpx >= 56.0 {
+        super::super::helpers::dilate_mask(&ink_mask, bw, bh, 1)
+    } else {
+        ink_mask.clone()
+    };
     let ink_rgb = if dark { [244, 241, 234] } else { [22, 21, 24] };
     let data = out_pm.data_mut();
-    for (i, &ma) in dilated.iter().enumerate().take(bw * bh) {
+    for (i, (&raw_a, &dil_a)) in ink_mask
+        .iter()
+        .zip(dilated.iter())
+        .enumerate()
+        .take(bw * bh)
+    {
+        let ma = raw_a.max((dil_a as f32 * 0.55).round() as u8);
         if ma == 0 {
             continue;
         }
@@ -368,6 +350,98 @@ fn get_or_build_paper(
     }
     renderer.papers.insert(key, sp.clone());
     sp
+}
+
+fn build_torn_paper_mask(
+    ink_mask: &[u8],
+    bw: usize,
+    bh: usize,
+    sw: usize,
+    sh: usize,
+    small: f32,
+    seed: u64,
+) -> Vec<u8> {
+    let mut min_x = bw;
+    let mut max_x = 0usize;
+    let mut min_y = bh;
+    let mut max_y = 0usize;
+    for y in 0..bh {
+        let row = y * bw;
+        for x in 0..bw {
+            if ink_mask[row + x] > 18 {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if min_x >= max_x || min_y >= max_y {
+        min_x = bw / 4;
+        max_x = bw * 3 / 4;
+        min_y = bh / 4;
+        max_y = bh * 3 / 4;
+    }
+
+    let sx = sw as f32 / bw.max(1) as f32;
+    let sy = sh as f32 / bh.max(1) as f32;
+    let pad_x = (small * 0.22).max(4.0);
+    let pad_y = (small * 0.20).max(4.0);
+    let bx0 = ((min_x as f32 * sx - pad_x).floor() as isize).clamp(2, sw as isize - 3);
+    let bx1 = ((max_x as f32 * sx + pad_x).ceil() as isize).clamp(bx0 + 2, sw as isize - 2);
+    let by0 = ((min_y as f32 * sy - pad_y).floor() as isize).clamp(2, sh as isize - 3);
+    let by1 = ((max_y as f32 * sy + pad_y).ceil() as isize).clamp(by0 + 2, sh as isize - 2);
+
+    let mut mask = vec![0u8; sw * sh];
+    for y in by0..by1 {
+        let row = y as usize * sw;
+        for x in bx0..bx1 {
+            mask[row + x as usize] = 255;
+        }
+    }
+
+    // Add outward-only torn edge tabs so the core scrap stays 100% solid with zero interior slits.
+    let mut rng = SimpleRng::new(seed);
+    let h_steps = (((bx1 - bx0) as f32 / (small * 0.16).max(3.0)).ceil() as usize).clamp(3, 18);
+    let step_w = (bx1 - bx0) as f32 / h_steps as f32;
+    for s in 0..h_steps {
+        let x0 = (bx0 as f32 + s as f32 * step_w).floor() as isize;
+        let x1 = ((bx0 as f32 + (s + 1) as f32 * step_w).ceil() as isize + 1).min(sw as isize - 2);
+        let top_out = rng.range(0.0, small * 0.08).round() as isize;
+        let bot_out = rng.range(0.0, small * 0.08).round() as isize;
+        for y in (by0 - top_out).max(1)..by0 {
+            let row = y as usize * sw;
+            for x in x0.max(1)..x1 {
+                mask[row + x as usize] = 255;
+            }
+        }
+        for y in by1..(by1 + bot_out).min(sh as isize - 1) {
+            let row = y as usize * sw;
+            for x in x0.max(1)..x1 {
+                mask[row + x as usize] = 255;
+            }
+        }
+    }
+
+    let v_steps = (((by1 - by0) as f32 / (small * 0.18).max(3.0)).ceil() as usize).clamp(2, 10);
+    let step_h = (by1 - by0) as f32 / v_steps as f32;
+    for s in 0..v_steps {
+        let y0 = (by0 as f32 + s as f32 * step_h).floor() as isize;
+        let y1 = ((by0 as f32 + (s + 1) as f32 * step_h).ceil() as isize + 1).min(sh as isize - 2);
+        let left_out = rng.range(0.0, small * 0.07).round() as isize;
+        let right_out = rng.range(0.0, small * 0.07).round() as isize;
+        for y in y0.max(1)..y1 {
+            let row = y as usize * sw;
+            for x in (bx0 - left_out).max(1)..bx0 {
+                mask[row + x as usize] = 255;
+            }
+            for x in bx1..(bx1 + right_out).min(sw as isize - 1) {
+                mask[row + x as usize] = 255;
+            }
+        }
+    }
+
+    mask
 }
 
 // Kashi Rhythm signature: subtle translucent album-tinted washi tape tab.
@@ -407,5 +481,36 @@ fn paint_washi_tape(pixmap: &mut Pixmap, fpx: f32, seed: u64, accent: [u8; 3], d
             .pre_translate(cx, cy)
             .pre_rotate(angle);
         pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, tr, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn torn_paper_mask_stays_continuous_without_interior_splits() {
+        let bw = 200usize;
+        let bh = 100usize;
+        let mut ink = vec![0u8; bw * bh];
+        for y in 30..70 {
+            for x in 35..165 {
+                ink[y * bw + x] = 255;
+            }
+        }
+        let sw = 120usize;
+        let sh = 60usize;
+        for seed in 1u64..=20 {
+            let mask = build_torn_paper_mask(&ink, bw, bh, sw, sh, 60.0, seed);
+            for y in 20..40 {
+                for x in 25..95 {
+                    assert_eq!(
+                        mask[y * sw + x],
+                        255,
+                        "interior gap at ({x},{y}) for seed {seed}"
+                    );
+                }
+            }
+        }
     }
 }

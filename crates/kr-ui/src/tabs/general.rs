@@ -35,7 +35,7 @@ impl SettingsApp {
         section_label(ui, "Overlay Layout", None);
         group_card(ui, |ui| {
             card_row(ui, "Position", None, |ui| {
-                changed |= segmented_bar(
+                let pos_changed = segmented_bar(
                     ui,
                     &mut self.cfg.position,
                     &[
@@ -44,6 +44,10 @@ impl SettingsApp {
                         (Position::Right, "Right"),
                     ],
                 );
+                if pos_changed && self.cfg.active_edit_template().is_templated() {
+                    self.cfg.edit_custom_pos = false;
+                }
+                changed |= pos_changed;
             });
             card_row_sep(ui);
 
@@ -261,6 +265,16 @@ impl SettingsApp {
             );
             group_card_pad(ui, |ui| {
                 changed |= self.position_editor.show(ui, &mut self.cfg);
+            });
+        } else if self.cfg.active_edit_template().is_templated() {
+            ui.add_space(18.0);
+            section_label(
+                ui,
+                "Position (Edit Templates)",
+                Some("Drag anchor to move, Shift disables snap"),
+            );
+            group_card_pad(ui, |ui| {
+                changed |= self.position_editor.show_point_only(ui, &mut self.cfg);
             });
         }
 

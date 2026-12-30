@@ -164,7 +164,8 @@ pub(super) fn draw(
 
     // Small editorial track index number (e.g. "01", "02") tucked above the line.
     let num_text = format!("{:02}", plan.line_num.min(99));
-    let num_px = (0.42 * unit).clamp(10.0, 24.0);
+    let num_cap_r = renderer.cap_ratio(font_system, swash_cache, ed_sans, Weight::BOLD, false);
+    let num_px = (0.42 * unit / num_cap_r * 1.15).clamp(14.0, 48.0);
     let nsp = get_or_build_tpl_sprite(
         renderer,
         font_system,
@@ -219,7 +220,8 @@ pub(super) fn draw(
             ([246, 246, 250], None)
         };
 
-        let ref_px = (piece.size * unit * 1.12).clamp(14.0, 144.0);
+        let cap_r = renderer.cap_ratio(font_system, swash_cache, family, weight, is_serif);
+        let ref_px = (piece.size * unit / cap_r * 1.12).clamp(18.0, 260.0);
         let sprite = get_or_build_tpl_sprite(
             renderer,
             font_system,

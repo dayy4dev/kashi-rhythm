@@ -236,6 +236,7 @@ impl Stage {
         if Self::template_mode(cfg) {
             let (room_w, room_h) =
                 edit_template::room_box(cfg.edit_template, screen_w, screen_h, scale);
+            let custom_pos = cfg.edit_custom_pos.then_some((cfg.edit_x, cfg.edit_y));
             let (cx, cy) = edit_template::anchor_center(
                 screen_w,
                 screen_h,
@@ -244,6 +245,7 @@ impl Stage {
                 room_h,
                 scale,
                 self.screensaver || cfg.edit_allow_bottom,
+                custom_pos,
                 card_rect,
                 &self.zones,
             );

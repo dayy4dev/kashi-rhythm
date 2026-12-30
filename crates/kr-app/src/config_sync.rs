@@ -131,6 +131,9 @@ pub(crate) fn poll_config_and_ipc(
             let discord_changed = reloaded.discord != cfg.discord;
             let layout_changed = reloaded.mode != cfg.mode
                 || reloaded.edit_template != cfg.edit_template
+                || reloaded.edit_custom_pos != cfg.edit_custom_pos
+                || (reloaded.edit_x - cfg.edit_x).abs() > 0.0005
+                || (reloaded.edit_y - cfg.edit_y).abs() > 0.0005
                 || (reloaded.block_scale - cfg.block_scale).abs() > 0.0005
                 || (reloaded.paper_scale - cfg.paper_scale).abs() > 0.0005
                 || (reloaded.editorial_scale - cfg.editorial_scale).abs() > 0.0005

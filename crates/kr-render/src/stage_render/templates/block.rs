@@ -114,7 +114,8 @@ pub(super) fn draw(
             ([255, 255, 255], None)
         };
 
-        let ref_px = (piece.size * plan.unit * 1.15).clamp(14.0, 152.0);
+        let cap_r = renderer.cap_ratio(font_system, swash_cache, family, weight, false);
+        let ref_px = (piece.size * plan.unit / cap_r * 1.12).clamp(18.0, 260.0);
         let sprite = get_or_build_tpl_sprite(
             renderer,
             font_system,
