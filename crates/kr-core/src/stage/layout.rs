@@ -1,6 +1,4 @@
-use crate::animation::clamp01;
 use crate::config::{Config, DisplayMode, Position, TitleDropMode};
-use crate::lyrics::analysis::{is_common_word, word_key};
 use crate::lyrics::model::Line;
 
 use super::types::{BandCacheKey, EnterKind, FlashState, Placement, RectF, StageEntry, UPPER_FRAC};
@@ -60,22 +58,7 @@ impl Stage {
     }
 
     pub fn word_score(&self, line: &Line, word: &str, cstart: usize, word_index: usize) -> f32 {
-        let key = word_key(word);
-        let mut score = (key.len().min(12) as f32) * 0.04;
-        if let Some(meta) = line.word_meta_at(cstart) {
-            score += 3.0 * meta.intensity;
-        }
-        if let Some((ts, tn)) = line.title_span
-            && word_index >= ts
-            && word_index < ts + tn
-        {
-            score += 2.5;
-        }
-        if key.len() >= 4 && !is_common_word(&key) {
-            let line_cnt = self.word_lines.get(&key).copied().unwrap_or(1);
-            score += 1.5 * clamp01((line_cnt.saturating_sub(1) as f32) / 5.0);
-        }
-        score
+        edit_template::word_score(line, &self.word_lines, word, cstart, word_index)
     }
 
     pub fn row_scales(&mut self, line: &Line, rows: &[Vec<(String, usize)>]) -> (usize, Vec<f32>) {

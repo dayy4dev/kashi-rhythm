@@ -1,4 +1,5 @@
 mod raw;
+mod settings;
 mod types;
 
 use std::collections::BTreeMap;
@@ -7,6 +8,7 @@ use std::io;
 use std::path::Path;
 
 use self::raw::RawConfig;
+pub use self::settings::*;
 pub use self::types::*;
 
 /// Top-level application configuration.
